@@ -68,7 +68,10 @@ jobs:
       - name: Verify precompiled EF Core model is up to date
         run: |
           bash scripts/db/regenerate-compiled-model.sh
-          git diff --exit-code src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/Persistence/Generated/CompiledModel
+          git diff --ignore-matching-lines='modelId: new Guid\(' --exit-code \
+            src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/Persistence/Generated/CompiledModel
+          test -z "$(git ls-files --others --exclude-standard \
+            src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/Persistence/Generated/CompiledModel)"
 
       - name: Check idempotent migration SQL generation
         run: |
