@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+TestResults/
+artifacts/
+.git/
+.codegraph/
+.local-secrets/
+.local-certs/
+.local-backups/
+coverage/
+**/Internal/Generated/
+*.user
+*.suo
+.DS_Store

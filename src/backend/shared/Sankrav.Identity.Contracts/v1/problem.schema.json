@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "properties": {
+    "code": {
+      "enum": [
+        "interaction_required",
+        "link_required",
+        "contact_required",
+        "recovery_review",
+        "unavailable",
+        "local_access_denied",
+        "over_limit",
+        "invalid_proof",
+        "stale_evidence",
+        "invalid_client"
+      ]
+    },
+    "traceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "code",
+    "traceId"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://issuer.stage1.test/v1/problem.schema.json",
+  "x-version": 1
+}

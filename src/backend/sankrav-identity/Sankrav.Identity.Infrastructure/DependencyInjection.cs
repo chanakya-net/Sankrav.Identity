@@ -1,0 +1,202 @@
+using Azure.Identity;
+using Azure.Security.KeyVault.Secrets;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Sankrav.Identity.Application.Common.Interfaces;
+using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Domain.Enums;
+using Sankrav.Identity.Infrastructure.Delivery;
+using Sankrav.Identity.Infrastructure.Logging;
+using Sankrav.Identity.Infrastructure.Observability;
+using Sankrav.Identity.Infrastructure.Persistence;
+using Sankrav.Identity.Infrastructure.PublicErrors;
+using Sankrav.Identity.Infrastructure.Secrets;
+
+namespace Sankrav.Identity.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment,
+        DatabaseRoleKind roleKind)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(environment);
+
+        var platformOptions = BindAndValidateOptions(services, configuration);
+        RegisterPersistence(services, platformOptions, roleKind);
+        RegisterSecretsAndDataProtection(services, environment, roleKind);
+        RegisterDeliveryAndObservability(services, environment, platformOptions);
+
+        return services;
+    }
+
+    private static IdentityPlatformOptions BindAndValidateOptions(
+        IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddOptions<IdentityPlatformOptions>()
+            .Bind(configuration.GetSection(IdentityPlatformOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<IdentityPlatformOptions>, IdentityPlatformOptionsValidator>();
+
+        services.AddOptions<SecretStoreOptions>()
+            .Bind(configuration.GetSection(SecretStoreOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<SecretStoreOptions>, SecretStoreOptionsValidator>();
+
+        services.AddOptions<DeliveryOptions>()
+            .Bind(configuration.GetSection(DeliveryOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
+
+        var platformOptions = new IdentityPlatformOptions();
+        configuration.GetSection(IdentityPlatformOptions.SectionName).Bind(platformOptions);
+        return platformOptions;
+    }
+
+    private static void RegisterPersistence(
+        IServiceCollection services,
+        IdentityPlatformOptions platformOptions,
+        DatabaseRoleKind roleKind)
+    {
+        services.AddSingleton(sp =>
+        {
+            var liveConfig = sp.GetRequiredService<IConfiguration>();
+            var liveOptions = sp.GetRequiredService<IOptions<IdentityPlatformOptions>>().Value;
+            var rawConnection = liveConfig.GetConnectionString("IdentityDb");
+            if (string.IsNullOrWhiteSpace(rawConnection)
+                && !string.IsNullOrWhiteSpace(liveOptions.DatabaseConnectionSecretName))
+            {
+                var secretStore = sp.GetRequiredService<ISecretStore>();
+                var secretResult = secretStore.GetSecretAsync(
+                    liveOptions.DatabaseConnectionSecretName,
+                    CancellationToken.None).GetAwaiter().GetResult();
+                rawConnection = secretResult.IsError ? null : secretResult.Value;
+            }
+
+            if (string.IsNullOrWhiteSpace(rawConnection))
+            {
+                throw new InvalidOperationException(
+                    "ConnectionStrings:IdentityDb or IdentityPlatform:DatabaseConnectionSecretName is required.");
+            }
+
+            var boundedConnection = ConnectionStringPolicy.ApplyRuntimeBounds(
+                rawConnection,
+                roleKind,
+                liveOptions);
+            var builder = new NpgsqlDataSourceBuilder(boundedConnection);
+            return builder.Build();
+        });
+
+        services.AddDbContextPool<IdentityDbContext>(
+            (sp, dbOptions) =>
+            {
+                var dataSource = sp.GetRequiredService<NpgsqlDataSource>();
+                var interceptors = sp.GetServices<DbCommandInterceptor>().ToArray();
+                dbOptions.UseNpgsql(
+                    dataSource,
+                    npgsql => npgsql.MigrationsAssembly("Sankrav.Identity.Migrations"));
+                dbOptions.UseModel(Persistence.Generated.CompiledModel.IdentityDbContextModel.Instance);
+                dbOptions.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
+                if (interceptors.Length > 0)
+                {
+                    dbOptions.AddInterceptors(interceptors);
+                }
+            },
+            Math.Max(1, platformOptions.DbContextPoolSize));
+
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IFeatureSwitchRepository, FeatureSwitchRepository>();
+        services.AddScoped<IDatabaseReadinessProbe, DatabaseReadinessProbe>();
+    }
+
+    private static void RegisterSecretsAndDataProtection(
+        IServiceCollection services,
+        IHostEnvironment environment,
+        DatabaseRoleKind roleKind)
+    {
+        services.AddSingleton<ISecretStore>(sp =>
+        {
+            var secretOptions = sp.GetRequiredService<IOptions<SecretStoreOptions>>();
+            var provider = secretOptions.Value.Provider;
+
+            if (string.Equals(provider, "AzureKeyVault", StringComparison.OrdinalIgnoreCase))
+            {
+                var vaultUri = secretOptions.Value.KeyVaultUri;
+                if (string.IsNullOrWhiteSpace(vaultUri))
+                {
+                    throw new InvalidOperationException("SecretStore:KeyVaultUri is required for AzureKeyVault.");
+                }
+
+                var client = new SecretClient(new Uri(vaultUri, UriKind.Absolute), new DefaultAzureCredential());
+                return new AzureKeyVaultSecretStore(
+                    client,
+                    secretOptions.Value.HealthProbeSecretName);
+            }
+
+            if (string.Equals(provider, "LocalFile", StringComparison.OrdinalIgnoreCase))
+            {
+                if (environment.IsProduction())
+                {
+                    throw new InvalidOperationException("SecretStore:Provider 'LocalFile' is forbidden in Production.");
+                }
+
+                return new LocalFileSecretStore(secretOptions);
+            }
+
+            throw new InvalidOperationException(
+                $"Unsupported SecretStore:Provider '{provider}'. Allowed values: AzureKeyVault, LocalFile.");
+        });
+
+        services.AddSingleton<SecretStoreKeyMaterialProvider>();
+        services.AddSingleton<IServiceCredentialProvider, ServiceCredentialProvider>();
+        services.AddSingleton<KeyRingHealthProbe>();
+        services.AddSingleton<IKeyRingHealthProbe>(sp => sp.GetRequiredService<KeyRingHealthProbe>());
+        services.AddSingleton<KeyMaterialHealthProbe>();
+        services.AddSingleton<IKeyMaterialHealthProbe>(sp => sp.GetRequiredService<KeyMaterialHealthProbe>());
+
+        if (roleKind == DatabaseRoleKind.HostRuntime)
+        {
+            services.AddDataProtection()
+                .SetApplicationName("Sankrav.Identity")
+                .PersistKeysToDbContext<IdentityDbContext>();
+
+            services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp =>
+                new ConfigureOptions<KeyManagementOptions>(opts =>
+                {
+                    opts.XmlEncryptor = new SecretStoreXmlEncryptor(
+                        sp.GetRequiredService<ISecretStore>(),
+                        sp.GetRequiredService<IOptions<SecretStoreOptions>>(),
+                        sp.GetRequiredService<KeyRingHealthProbe>());
+                }));
+        }
+    }
+
+    private static void RegisterDeliveryAndObservability(
+        IServiceCollection services,
+        IHostEnvironment environment,
+        IdentityPlatformOptions platformOptions)
+    {
+        services.AddHttpClient("SmsSimulator", client => client.Timeout = TimeSpan.FromSeconds(5));
+        services.AddScoped<DatabaseSinkOutboundMessageDispatcher>();
+        services.AddScoped<IOutboundMessageDispatcher>(sp =>
+            sp.GetRequiredService<DatabaseSinkOutboundMessageDispatcher>());
+        services.AddScoped<ICapturedMessageReader>(sp =>
+            sp.GetRequiredService<DatabaseSinkOutboundMessageDispatcher>());
+        services.AddScoped<IDeliveryOutboxProcessor, DeliveryOutboxProcessor>();
+        services.AddSingleton(_ => new LogEventRedactor(maskPersonalData: true));
+        services.AddSingleton<ISafeErrorFactory, SafeErrorFactory>();
+        services.AddIdentityOpenTelemetry(environment, platformOptions);
+    }
+}

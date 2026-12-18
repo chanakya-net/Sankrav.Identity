@@ -8,3 +8,8 @@ artifacts/
 .idea/
 .DS_Store
 .codegraph/
+**/Internal/Generated/
+.local-secrets/
+.local-certs/
+.local-backups/
+coverage/

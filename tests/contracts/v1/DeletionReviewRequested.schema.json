@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "caseId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "caseId"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://issuer.stage1.test/v1/DeletionReviewRequested.schema.json",
+  "x-version": 1
+}

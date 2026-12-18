@@ -1,0 +1,159 @@
+services:
+  identity-postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sankrav_identity
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${IDENTITY_PG_ADMIN_PASSWORD:-local-dev-admin-password}
+      IDENTITY_DEPLOYER_PASSWORD: ${IDENTITY_DEPLOYER_PASSWORD:-local-dev-deployer-password}
+      IDENTITY_HOST_PASSWORD: ${IDENTITY_HOST_PASSWORD:-local-dev-host-password}
+      IDENTITY_WORKER_PASSWORD: ${IDENTITY_WORKER_PASSWORD:-local-dev-worker-password}
+      IDENTITY_OPS_PASSWORD: ${IDENTITY_OPS_PASSWORD:-local-dev-ops-password}
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - identity_pgdata:/var/lib/postgresql/data
+      - ./scripts/db/bootstrap-roles.sql:/docker-entrypoint-initdb.d/bootstrap-roles.sql.tmpl:ro
+      - ./scripts/db/bootstrap-local-roles.sh:/docker-entrypoint-initdb.d/01-bootstrap-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sankrav_identity"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  identity-migrate:
+    build:
+      context: .
+      dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Migrations/Dockerfile
+    depends_on:
+      identity-postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Local
+      DOTNET_ENVIRONMENT: Local
+      IDENTITY_MIGRATIONS_CONNECTION: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_deployer;Password=${IDENTITY_DEPLOYER_PASSWORD:-local-dev-deployer-password}"
+      IDENTITY_HOST_SECRETS_PATH: "/host-secrets/host-secrets.json"
+      IDENTITY_WORKER_SECRETS_PATH: "/worker-secrets/worker-secrets.json"
+    volumes:
+      - identity_host_secrets:/host-secrets
+      - identity_worker_secrets:/worker-secrets
+    entrypoint:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        dotnet /app/Sankrav.Identity.Migrations.dll deploy
+        dotnet /app/Sankrav.Identity.Migrations.dll seed --bootstrap-local-secrets
+    restart: "no"
+
+  identity-mailpit:
+    image: axllent/mailpit:v1.24
+    ports:
+      - "127.0.0.1:8125:8025"
+      - "127.0.0.1:1125:1025"
+    mem_limit: 64m
+
+  identity-sms-sim:
+    image: python:3.13-alpine
+    command: ["python3", "/app/server.py"]
+    volumes:
+      - ./infra/sms-simulator/server.py:/app/server.py:ro
+    ports:
+      - "127.0.0.1:8190:8090"
+    mem_limit: 32m
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8090/health\")'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  identity-host:
+    build:
+      context: .
+      dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Host/Dockerfile
+    depends_on:
+      identity-migrate:
+        condition: service_completed_successfully
+      identity-mailpit:
+        condition: service_started
+    mem_limit: 256m
+    memswap_limit: 256m
+    ports:
+      - "127.0.0.1:5100:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Local
+      DOTNET_GCHeapHardLimit: "0x4000000"
+      ConnectionStrings__IdentityDb: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_host_runtime;Password=${IDENTITY_HOST_PASSWORD:-local-dev-host-password}"
+      IdentityPlatform__IssuerUri: "https://accounts.sankrav.test"
+      IdentityPlatform__ExpectedMigrationId: "20261218193547_PlatformTables"
+      IdentityPlatform__ExposeInternalEndpoints: "true"
+      IdentityPlatform__DatabaseSslMode: "Prefer"
+      SecretStore__Provider: "LocalFile"
+      SecretStore__LocalStorePath: "/host-secrets/host-secrets.json"
+      SecretStore__ActiveSigningKeyId: "kid-local-2026-01"
+      SecretStore__ActiveEncryptionKeyId: "enc-local-2026-01"
+      SecretStore__ActiveDataProtectionKeyId: "dp-local-2026-01"
+      Delivery__EnableTestSinkApi: "true"
+      Delivery__ForwardToExternalSinks: "false"
+      Delivery__RestrictRecipientsToAllowList: "true"
+    volumes:
+      - identity_host_secrets:/host-secrets:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  identity-worker:
+    build:
+      context: .
+      dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Worker/Dockerfile
+    depends_on:
+      identity-migrate:
+        condition: service_completed_successfully
+      identity-mailpit:
+        condition: service_started
+      identity-sms-sim:
+        condition: service_healthy
+    mem_limit: 128m
+    memswap_limit: 128m
+    ports:
+      - "127.0.0.1:5101:8081"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Local
+      DOTNET_GCHeapHardLimit: "0x2000000"
+      ConnectionStrings__IdentityDb: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_worker_runtime;Password=${IDENTITY_WORKER_PASSWORD:-local-dev-worker-password}"
+      IdentityPlatform__ExpectedMigrationId: "20261218193547_PlatformTables"
+      IdentityPlatform__DatabaseSslMode: "Prefer"
+      SecretStore__Provider: "LocalFile"
+      SecretStore__LocalStorePath: "/worker-secrets/worker-secrets.json"
+      Delivery__SmtpHost: "identity-mailpit"
+      Delivery__SmtpPort: "1025"
+      Delivery__SmsWebhookUri: "http://identity-sms-sim:8090/sms"
+      Delivery__ForwardToExternalSinks: "true"
+      Delivery__RestrictRecipientsToAllowList: "true"
+    volumes:
+      - identity_worker_secrets:/worker-secrets:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  identity-https-proxy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    depends_on:
+      identity-host:
+        condition: service_healthy
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:8443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.local-certs:/etc/caddy/certs:ro
+
+volumes:
+  identity_pgdata:
+  identity_host_secrets:
+  identity_worker_secrets:

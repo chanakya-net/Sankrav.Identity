@@ -1,0 +1,200 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Xml.Linq;
+using Microsoft.AspNetCore.DataProtection.XmlEncryption;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Sankrav.Identity.Application.Common.Interfaces;
+
+namespace Sankrav.Identity.Infrastructure.Secrets;
+
+public sealed class KeyRingHealthProbe(
+    ISecretStore secretStore,
+    IOptions<SecretStoreOptions> secretOptions,
+    TimeProvider clock) : IKeyRingHealthProbe
+{
+    private static readonly TimeSpan PositiveCacheTtl = TimeSpan.FromSeconds(60);
+    private readonly Lock _cacheGate = new();
+    private DateTimeOffset _cachedHealthyUntilUtc = DateTimeOffset.MinValue;
+    private volatile bool _isHealthy;
+    private volatile bool _hasDecryptionFailure;
+
+    public bool IsHealthy => _isHealthy && !_hasDecryptionFailure;
+    public bool HasDecryptionFailure => _hasDecryptionFailure;
+
+    public void MarkHealthy() => _isHealthy = true;
+
+    public void MarkUnhealthy() => _isHealthy = false;
+
+    public void RecordDecryptionFailure()
+    {
+        _hasDecryptionFailure = true;
+        _isHealthy = false;
+    }
+
+    public void ResetFailures() => _hasDecryptionFailure = false;
+
+    public async Task<bool> CheckRuntimeHealthAsync(CancellationToken cancellationToken)
+    {
+        if (!IsHealthy)
+        {
+            return false;
+        }
+
+        var now = clock.GetUtcNow();
+        lock (_cacheGate)
+        {
+            if (_cachedHealthyUntilUtc > now)
+            {
+                return true;
+            }
+        }
+
+        var keyId = secretOptions.Value.ActiveDataProtectionKeyId;
+        if (string.IsNullOrWhiteSpace(keyId))
+        {
+            return false;
+        }
+
+        // Metadata-only existence check; never latch _isHealthy=false on a transient Key Vault error
+        // so replicas recover automatically once the transient outage or throttle clears.
+        var exists = await secretStore.SecretExistsAsync(
+            $"{SecretStoreXmlEncryptor.MasterKeyPrefix}{keyId.Trim()}",
+            cancellationToken);
+        if (exists)
+        {
+            lock (_cacheGate)
+            {
+                _cachedHealthyUntilUtc = now.Add(PositiveCacheTtl);
+            }
+        }
+
+        return exists;
+    }
+}
+
+public sealed class KeyMaterialHealthProbe : IKeyMaterialHealthProbe
+{
+    private volatile bool _isHealthy;
+
+    public bool IsHealthy => _isHealthy;
+
+    public void MarkHealthy() => _isHealthy = true;
+
+    public void MarkUnhealthy() => _isHealthy = false;
+}
+
+/// <summary>
+/// Encrypts Data Protection key-ring XML using AES-256-GCM with a versioned, keyId-tagged envelope.
+/// Rotating <see cref="SecretStoreOptions.ActiveDataProtectionKeyId"/> wraps new keys under the new keyId
+/// while older envelopes decrypt seamlessly by reading their recorded keyId.
+/// </summary>
+public sealed class SecretStoreXmlEncryptor(
+    ISecretStore secretStore,
+    IOptions<SecretStoreOptions> options,
+    KeyRingHealthProbe healthProbe) : IXmlEncryptor
+{
+    public const string MasterKeyPrefix = "identity--dp-master-key--";
+    private const int NonceBytes = 12;
+    private const int TagBytes = 16;
+
+    public EncryptedXmlInfo Encrypt(XElement plaintextElement)
+    {
+        ArgumentNullException.ThrowIfNull(plaintextElement);
+        var keyId = options.Value.ActiveDataProtectionKeyId;
+        if (string.IsNullOrWhiteSpace(keyId))
+        {
+            throw new CryptographicException("ActiveDataProtectionKeyId is not configured.");
+        }
+
+        var keyBytes = LoadMasterKeyBytes(secretStore, keyId.Trim());
+        var plaintext = Encoding.UTF8.GetBytes(plaintextElement.ToString(SaveOptions.DisableFormatting));
+        var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
+        var ciphertext = new byte[plaintext.Length];
+        var tag = new byte[TagBytes];
+        var aad = Encoding.UTF8.GetBytes($"v1:{keyId.Trim()}");
+
+        using var aes = new AesGcm(keyBytes, TagBytes);
+        aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+
+        var envelope = new XElement(
+            "encryptedSecret",
+            new XAttribute("version", "1"),
+            new XAttribute("keyId", keyId.Trim()),
+            new XElement("nonce", Convert.ToBase64String(nonce)),
+            new XElement("tag", Convert.ToBase64String(tag)),
+            new XElement("ciphertext", Convert.ToBase64String(ciphertext)));
+
+        healthProbe.MarkHealthy();
+        return new EncryptedXmlInfo(envelope, typeof(SecretStoreXmlDecryptor));
+    }
+
+    internal static byte[] LoadMasterKeyBytes(ISecretStore store, string keyId)
+    {
+        var secretName = $"{MasterKeyPrefix}{keyId}";
+        var result = store.GetSecretAsync(secretName, CancellationToken.None).GetAwaiter().GetResult();
+        if (result.IsError)
+        {
+            throw new CryptographicException($"Data protection master key '{keyId}' is unavailable.");
+        }
+
+        var keyBytes = Convert.FromBase64String(result.Value);
+        if (keyBytes.Length != 32)
+        {
+            throw new CryptographicException("Data protection master key must be exactly 32 bytes.");
+        }
+
+        return keyBytes;
+    }
+}
+
+public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDecryptor
+{
+    private const int TagBytes = 16;
+
+    public XElement Decrypt(XElement encryptedElement)
+    {
+        ArgumentNullException.ThrowIfNull(encryptedElement);
+        var store = services.GetRequiredService<ISecretStore>();
+        var healthProbe = services.GetRequiredService<KeyRingHealthProbe>();
+
+        try
+        {
+            var keyId = encryptedElement.Attribute("keyId")?.Value;
+            if (string.IsNullOrWhiteSpace(keyId))
+            {
+                throw new CryptographicException("Missing keyId attribute on protected key element.");
+            }
+
+            var keyBytes = SecretStoreXmlEncryptor.LoadMasterKeyBytes(store, keyId.Trim());
+            var nonceValue = encryptedElement.Element("nonce")?.Value
+                ?? throw new CryptographicException("Missing nonce in protected key element.");
+            var tagValue = encryptedElement.Element("tag")?.Value
+                ?? throw new CryptographicException("Missing authentication tag in protected key element.");
+            var ciphertextValue = encryptedElement.Element("ciphertext")?.Value
+                ?? throw new CryptographicException("Missing ciphertext in protected key element.");
+
+            var nonce = Convert.FromBase64String(nonceValue);
+            var tag = Convert.FromBase64String(tagValue);
+            var ciphertext = Convert.FromBase64String(ciphertextValue);
+            var plaintext = new byte[ciphertext.Length];
+            var aad = Encoding.UTF8.GetBytes($"v1:{keyId.Trim()}");
+
+            using var aes = new AesGcm(keyBytes, TagBytes);
+            aes.Decrypt(nonce, ciphertext, tag, plaintext, aad);
+
+            healthProbe.MarkHealthy();
+            return XElement.Parse(Encoding.UTF8.GetString(plaintext));
+        }
+        catch (CryptographicException)
+        {
+            healthProbe.RecordDecryptionFailure();
+            throw;
+        }
+        catch (FormatException)
+        {
+            healthProbe.RecordDecryptionFailure();
+            throw;
+        }
+    }
+}

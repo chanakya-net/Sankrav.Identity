@@ -1,0 +1,248 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Sankrav.Identity.Application.Common.Interfaces;
+using Sankrav.Identity.Domain.Enums;
+using Sankrav.Identity.Domain.ValueObjects;
+using Sankrav.Identity.Infrastructure.Persistence;
+using Sankrav.Identity.Infrastructure.Secrets;
+
+namespace Sankrav.Identity.Migrations.Seed;
+
+public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clock)
+{
+    public const string SeedFeatureSwitchesSql = """
+        INSERT INTO public.identity_feature_switches (name, enabled, description, updated_by, updated_at_utc)
+        VALUES
+            ('sms_delivery', true, 'Controls outbound SMS OTP delivery per deployment.', 'system:seed', @now),
+            ('client_emergency_disable', false, 'Emergency kill switch for registered OIDC clients.', 'system:seed', @now),
+            ('event_delivery', true, 'Controls outbound lifecycle event delivery per product endpoint.', 'system:seed', @now),
+            ('closure_processing', false, 'Destructive account closure processing (disabled until legal review).', 'system:seed', @now)
+        ON CONFLICT (name) DO UPDATE
+        SET description = EXCLUDED.description;
+        """;
+
+    public const string SeedKeyReferencesSql = """
+        INSERT INTO public.identity_key_references (key_id, algorithm, state, created_at_utc, state_changed_at_utc)
+        VALUES
+            (@signingKeyId, 'RS256', 'Current', @now, @now)
+        ON CONFLICT (key_id) DO NOTHING;
+        """;
+
+    public const string SeedClientsSql = """
+        INSERT INTO public."OpenIddictApplications"
+            ("Id", "ApplicationType", "ClientId", "ClientType", "ConsentType", "DisplayName",
+             "Permissions", "PostLogoutRedirectUris", "RedirectUris", "Requirements")
+        VALUES
+            ('10000000-0000-0000-0000-000000000001', 'web', 'stub-web', 'confidential', 'implicit', 'Sankrav Stub Web', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email"]', '["https://stub.sankrav.test/signout-callback"]', '["https://stub.sankrav.test/signin-callback"]', '["ft:pkce"]'),
+            ('10000000-0000-0000-0000-000000000002', 'native', 'stub-native', 'public', 'implicit', 'Sankrav Stub Native', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:phone"]', '["https://stub.sankrav.test/native/logout"]', '["https://stub.sankrav.test/native/callback"]', '["ft:pkce"]'),
+            ('10000000-0000-0000-0000-000000000003', 'web', 'retail-web-local', 'confidential', 'implicit', 'Sankrav Retail Web', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email","scp:phone"]', '["https://retail.sankrav.test/auth/logout-callback"]', '["https://retail.sankrav.test/api/identity/callback"]', '["ft:pkce"]'),
+            ('10000000-0000-0000-0000-000000000004', 'native', 'retail-native-local', 'public', 'implicit', 'Sankrav Retail Mobile', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email","scp:phone"]', '["https://retail.sankrav.test/mobile/logout"]', '["https://retail.sankrav.test/mobile/callback"]', '["ft:pkce"]'),
+            ('10000000-0000-0000-0000-000000000005', 'web', 'garage-web-local', 'confidential', 'implicit', 'Sankrav Garage Web', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email"]', '["https://garage.sankrav.test/auth/logout-callback"]', '["https://garage.sankrav.test/api/identity/callback"]', '["ft:pkce"]'),
+            ('10000000-0000-0000-0000-000000000006', 'native', 'garage-native-local', 'public', 'implicit', 'Sankrav Garage Android', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email"]', '["https://garage.sankrav.test/android/logout"]', '["https://garage.sankrav.test/android/callback"]', '["ft:pkce"]')
+        ON CONFLICT ("ClientId") DO UPDATE
+        SET "DisplayName" = EXCLUDED."DisplayName",
+            "RedirectUris" = EXCLUDED."RedirectUris",
+            "PostLogoutRedirectUris" = EXCLUDED."PostLogoutRedirectUris",
+            "Permissions" = EXCLUDED."Permissions",
+            "Requirements" = EXCLUDED."Requirements";
+        """;
+
+    // Uses ITU/NANP fictional reserved range (+15550100..0199) so synthetic data never collides with real phones.
+    public const string SeedSyntheticAccountsSql = """
+        INSERT INTO public."AspNetUsers"
+            ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail", "EmailConfirmed",
+             "PhoneNumber", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled",
+             "AccessFailedCount", "SecurityStamp", "ConcurrencyStamp", "security_revision",
+             "display_name", "created_at_utc")
+        VALUES
+            ('20000000-0000-0000-0000-000000000001', 'alice@sankrav.test', 'ALICE@SANKRAV.TEST',
+             'alice@sankrav.test', 'ALICE@SANKRAV.TEST', true, NULL, false, false, true, 0,
+             'STAMP-ALICE-0001', 'CONC-ALICE-0001', 1, 'Alice Synthetic', @now),
+            ('20000000-0000-0000-0000-000000000002', 'bob@sankrav.test', 'BOB@SANKRAV.TEST',
+             'bob@sankrav.test', 'BOB@SANKRAV.TEST', true, '+15550100002', true, false, true, 0,
+             'STAMP-BOB-0001', 'CONC-BOB-0001', 1, 'Bob Synthetic', @now),
+            ('20000000-0000-0000-0000-000000000003', '+15550100003', '+15550100003',
+             NULL, NULL, false, '+15550100003', true, false, true, 0,
+             'STAMP-PHONE-0001', 'CONC-PHONE-0001', 1, 'Phone Only Synthetic', @now)
+        ON CONFLICT ("Id") DO UPDATE
+        SET "display_name" = EXCLUDED."display_name";
+        """;
+
+    public async Task SeedFixturesAsync(string signingKeyId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(signingKeyId);
+        var now = clock.GetUtcNow();
+
+        await dbContext.Database.ExecuteSqlRawAsync(
+            SeedFeatureSwitchesSql,
+            [new NpgsqlParameter("now", now)],
+            cancellationToken);
+
+        await dbContext.Database.ExecuteSqlRawAsync(
+            SeedKeyReferencesSql,
+            [new NpgsqlParameter("signingKeyId", signingKeyId), new NpgsqlParameter("now", now)],
+            cancellationToken);
+
+        await dbContext.Database.ExecuteSqlRawAsync(SeedClientsSql, cancellationToken);
+
+        await dbContext.Database.ExecuteSqlRawAsync(
+            SeedSyntheticAccountsSql,
+            [new NpgsqlParameter("now", now)],
+            cancellationToken);
+    }
+
+    public async Task SeedVolumeUsersAsync(int accountCount, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(accountCount, 1);
+        const int batchSize = 50_000;
+        var now = clock.GetUtcNow();
+        const string sql = """
+            INSERT INTO public."AspNetUsers"
+                ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail", "EmailConfirmed",
+                 "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount",
+                 "SecurityStamp", "ConcurrencyStamp", "security_revision", "display_name", "created_at_utc")
+            SELECT
+                ('30000000-0000-0000-0000-' || lpad(to_hex(g), 12, '0'))::uuid,
+                'vol-' || g || '@sankrav.test',
+                'VOL-' || g || '@SANKRAV.TEST',
+                'vol-' || g || '@sankrav.test',
+                'VOL-' || g || '@SANKRAV.TEST',
+                true, false, false, true, 0,
+                'VOL-STAMP-' || g,
+                'VOL-CONC-' || g,
+                1,
+                'Volume User ' || g,
+                @now
+            FROM generate_series(@startId, @endId) AS g
+            ON CONFLICT ("Id") DO NOTHING;
+            """;
+
+        var previousTimeout = dbContext.Database.GetCommandTimeout();
+        dbContext.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        try
+        {
+            for (var start = 1; start <= accountCount; start += batchSize)
+            {
+                var end = Math.Min(start + batchSize - 1, accountCount);
+                await dbContext.Database.ExecuteSqlRawAsync(
+                    sql,
+                    [
+                        new NpgsqlParameter("startId", start),
+                        new NpgsqlParameter("endId", end),
+                        new NpgsqlParameter("now", now),
+                    ],
+                    cancellationToken);
+            }
+
+            await dbContext.Database.ExecuteSqlRawAsync("ANALYZE public.\"AspNetUsers\";", cancellationToken);
+        }
+        finally
+        {
+            dbContext.Database.SetCommandTimeout(previousTimeout);
+        }
+    }
+
+    public static async Task BootstrapHostLocalSecretsAsync(
+        ISecretStore hostSecretStore,
+        SecretStoreOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hostSecretStore);
+        ArgumentNullException.ThrowIfNull(options);
+
+        await EnsureSecretAsync(
+            hostSecretStore,
+            options.HealthProbeSecretName,
+            () => "ok",
+            cancellationToken);
+
+        await EnsureSecretAsync(
+            hostSecretStore,
+            $"{SecretStoreKeyMaterialProvider.SigningKeyPrefix}{options.ActiveSigningKeyId}",
+            SecretStoreKeyMaterialProvider.GenerateRsaPem,
+            cancellationToken);
+
+        await EnsureSecretAsync(
+            hostSecretStore,
+            $"{SecretStoreKeyMaterialProvider.EncryptionKeyPrefix}{options.ActiveEncryptionKeyId}",
+            SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
+            cancellationToken);
+
+        await EnsureSecretAsync(
+            hostSecretStore,
+            $"{SecretStoreXmlEncryptor.MasterKeyPrefix}{options.ActiveDataProtectionKeyId}",
+            SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
+            cancellationToken);
+
+        var hostScopes = new[]
+        {
+            (ServiceCredentialPurpose.CodeRedemption, "stub-web"),
+            (ServiceCredentialPurpose.CodeRedemption, "retail-web-local"),
+            (ServiceCredentialPurpose.CodeRedemption, "garage-web-local"),
+            (ServiceCredentialPurpose.StatusQuery, "retail"),
+            (ServiceCredentialPurpose.StatusQuery, "garage"),
+            (ServiceCredentialPurpose.PlatformAdmin, "host"),
+            (ServiceCredentialPurpose.TestSink, "host"),
+        };
+
+        foreach (var (purpose, scope) in hostScopes)
+        {
+            var descriptor = ServiceCredentialDescriptor.Create(purpose, scope);
+            if (!descriptor.IsError)
+            {
+                await EnsureSecretAsync(
+                    hostSecretStore,
+                    descriptor.Value.SecretName,
+                    SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
+                    cancellationToken);
+            }
+        }
+    }
+
+    // Worker secrets store never receives signing keys, encryption keys, or data protection master keys.
+    public static async Task BootstrapWorkerLocalSecretsAsync(
+        ISecretStore workerSecretStore,
+        string healthProbeSecretName,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(workerSecretStore);
+
+        await EnsureSecretAsync(
+            workerSecretStore,
+            healthProbeSecretName,
+            () => "ok",
+            cancellationToken);
+
+        var workerScopes = new[]
+        {
+            (ServiceCredentialPurpose.EventDelivery, "retail"),
+            (ServiceCredentialPurpose.EventDelivery, "garage"),
+        };
+
+        foreach (var (purpose, scope) in workerScopes)
+        {
+            var descriptor = ServiceCredentialDescriptor.Create(purpose, scope);
+            if (!descriptor.IsError)
+            {
+                await EnsureSecretAsync(
+                    workerSecretStore,
+                    descriptor.Value.SecretName,
+                    SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
+                    cancellationToken);
+            }
+        }
+    }
+
+    private static async Task EnsureSecretAsync(
+        ISecretStore secretStore,
+        string secretName,
+        Func<string> generator,
+        CancellationToken cancellationToken)
+    {
+        var existing = await secretStore.GetSecretAsync(secretName, cancellationToken);
+        if (existing.IsError)
+        {
+            await secretStore.SetSecretAsync(secretName, generator(), cancellationToken);
+        }
+    }
+}

@@ -1,0 +1,91 @@
+# Sankrav Identity Operations Runbook
+
+## 1. Start and Stop (Local Compose)
+
+```sh
+docker compose up -d --build
+docker compose ps
+docker compose down
+```
+
+Verify both processes report healthy:
+```sh
+curl -fsS http://127.0.0.1:5100/health/live
+curl -fsS http://127.0.0.1:5100/health/ready
+curl -fsS http://127.0.0.1:5101/health/live
+curl -fsS http://127.0.0.1:5101/health/ready
+```
+
+## 2. Deploy (Migration Before Rollout)
+
+1. Run `Sankrav.Identity.Migrations` with the `identity_deployer` role (`migrate`).
+2. Re-apply least-privilege runtime grants (`scripts/db/post-migration-grants.sql`).
+3. Verify schema version (`verify-schema`).
+4. Roll out new `Sankrav.Identity.Host` revision (`identity_host_runtime`); wait for `/health/ready` 200 OK.
+5. Roll out new `Sankrav.Identity.Worker` revision (`identity_worker_runtime`); wait for `/health/ready` 200 OK.
+6. Shift traffic and retire old revisions. Never run migrations from Host or Worker startup.
+
+## 3. Roll Back a Release
+
+- **Before real customers (clean-start window):** Redeploy the previous digest-pinned image and, if schema changed incompatibly, run `scripts/dev/drop-recreate-db.sh` (which sets `IDENTITY_ALLOW_DESTRUCTIVE_COMMANDS=true`; destructive commands are blocked in `Production` and require explicit opt-in elsewhere).
+- **After real customers exist:** Redeploy the previous digest-pinned Host/Worker image against the forward-compatible schema left in place. Readiness checks presence of `ExpectedMigrationId` in `__EFMigrationsHistory` (not exact latest equality), so Release N stays Ready across N+1 schema migrations and rollbacks. Never roll back via database restore for a code bug.
+- Rehearse locally: `bash scripts/ops/rollback-rehearsal.sh`.
+
+## 4. Authenticated Encrypted Backup and Point-in-Time Restore
+
+```sh
+# Authenticated encrypted backup (AES-256-CBC + PBKDF2-200k HMAC-SHA256 Encrypt-then-MAC;
+# IDENTITY_BACKUP_PASSPHRASE is required with no default and passed via env, never argv)
+IDENTITY_BACKUP_PASSPHRASE="<strong-db-secret>" bash scripts/ops/backup.sh
+
+# Isolated restore rehearsal (requires a SECOND independent IDENTITY_KEY_BACKUP_PASSPHRASE;
+# protects a canary payload pre-backup, verifies PBKDF2-200k HMAC, independently backs up and
+# recovers the secret store, boots an isolated Host, checks /health/ready == 200, and unprotects
+# the pre-backup canary on the restored Host to prove historical key-ring recovery)
+IDENTITY_BACKUP_PASSPHRASE="<strong-db-secret>" \
+  IDENTITY_KEY_BACKUP_PASSPHRASE="<independent-key-secret>" \
+  bash scripts/ops/restore-rehearsal.sh
+```
+
+Never serve traffic from a restored copy until:
+1. PBKDF2-200k backup HMAC-SHA256 verifies before decryption.
+2. Schema version and `public.identity_ops_health_summary` counts match baseline.
+3. Isolated Host startup passes `/health/ready` AND unprotects a pre-backup canary payload using the independently recovered secret store (proving historical Data Protection key ring decryption, not just fresh key minting).
+4. (Stage 7) Revocation replay, closed-account suppression, and product reconciliation complete.
+
+## 5. Operating Feature Switches & Credential Rotation
+
+- **In Azure / Production (`IdentityPlatform__ExposeInternalEndpoints=false`):** `/internal/*` is disabled on the public Host (`404`). Operators manage feature switches exclusively through the dedicated non-DDL Container Apps Job (`caj-sankrav-identity-ops-switches`, connected as `identity_host_runtime`, which cannot run DDL or alter `identity_feature_switch_audits`).
+  ```sh
+  # List switches
+  dotnet Sankrav.Identity.Migrations.dll list-switches
+
+  # Toggle a switch with validated reason (actor derived automatically as job:<db_role>@<execution_id>)
+  dotnet Sankrav.Identity.Migrations.dll set-switch sms_delivery false \
+    --reason "Temporary SMS spend cap"
+  ```
+  **Correlating switch audit rows to a human operator:** The `actor` column in `identity_feature_switch_audits` records `job:<db_role>@<CONTAINER_APP_JOB_EXECUTION_NAME>` (indirect attribution — it identifies the specific Container Apps Job execution, not a self-declared person). To identify the human Entra ID operator who triggered a change, match `<execution_id>` against the Azure Activity Log for `caj-sankrav-identity-ops-switches`:
+  ```sh
+  az monitor activity-log list \
+    --resource-group rg-sankrav-identity-<env> \
+    --offset 7d \
+    --query "[?contains(resourceId, 'caj-sankrav-identity-ops-switches')].{time:eventTimestamp, caller:caller, operation:operationName.value, status:status.value}" \
+    -o table
+  ```
+- **In Local / Development / Testing (`IdentityPlatform__ExposeInternalEndpoints=true`):** Caddy still blocks `/internal/*` with `404` at the HTTPS edge. Direct loopback access (`127.0.0.1:5100`) requires constant-time authenticated service headers (`X-Internal-Service-Key`, `X-Internal-Service-Scope: platform-admin | test-sink`, and optional allow-listed `X-Internal-Principal` for per-operator attribution). Audit rows are immutable to `identity_host_runtime` (`UPDATE`/`DELETE` revoked).
+
+Credentials are isolated by purpose and scope (`identity--<purpose>--<scope>`):
+- `platform-admin` per allow-listed operator principal (e.g. `host`, `ops-alice`) — feature switch administration (local/dev)
+- `test-sink` (`host`) — non-production delivery test sink (gated by `ExposeInternalEndpoints=true`, `Delivery:EnableTestSinkApi=true`, `RestrictRecipientsToAllowList=true`, `AllowedEmailDomains`, and `AllowedSmsPrefixes`)
+- `code-redemption` per confidential client (`stub-web`, `retail-web-local`, `garage-web-local`)
+- `event-delivery` per product (`retail`, `garage`)
+- `status-query` per product (`retail`, `garage`)
+
+To rotate one credential (e.g. `status-query` for `retail`):
+1. Store the new secret value under `identity--status-query--retail` in Key Vault (or local secret store).
+2. Restart or wait for the 60-second credential cache TTL to pick up the new version.
+3. Verify `code-redemption` and `event-delivery` remain unaffected.
+
+To rotate the Data Protection master key:
+1. Add the new 256-bit key under a new key ID in Key Vault (`ActiveDataProtectionKeyId`).
+2. Keep the previous master key ID available in Key Vault until existing ring keys expire; versioned AES-256-GCM envelopes (`<encryptedSecret version="1" keyId="...">`) automatically decrypt old keys using their tagged `keyId` and wrap new keys under the new active key ID. Runtime readiness also re-checks active master key availability on every readiness cache refresh (every 5 seconds).

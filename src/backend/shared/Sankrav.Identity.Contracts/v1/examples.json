@@ -1,0 +1,265 @@
+{
+  "issuer": {
+    "iss": "https://issuer.stage1.test",
+    "metadata": "https://issuer.stage1.test/.well-known/openid-configuration",
+    "jwks": "https://issuer.stage1.test/jwks",
+    "algorithm": "RS256",
+    "clockToleranceSeconds": 60,
+    "cacheSeconds": 300,
+    "kidPattern": "^[A-Za-z0-9_-]{1,64}$"
+  },
+  "client": {
+    "clientId": "web",
+    "product": "stub",
+    "platform": "web",
+    "environment": "lab",
+    "clientType": "confidential",
+    "redirectUris": [
+      "https://web.stage1.test/callback"
+    ],
+    "logoutUris": [
+      "https://web.stage1.test/logout"
+    ],
+    "displayName": "Web stub",
+    "scopes": [
+      "openid"
+    ],
+    "keyReferences": [
+      "web-key"
+    ],
+    "owner": "test",
+    "disabled": false
+  },
+  "identity": {
+    "iss": "https://issuer.stage1.test",
+    "aud": "web",
+    "iat": 1800000000,
+    "exp": 1800000300,
+    "sub": "subject-1",
+    "sid": "session-1",
+    "auth_time": 1800000000,
+    "amr": [
+      "otp"
+    ],
+    "nonce": "challenge",
+    "security_revision": 2
+  },
+  "status-request": {
+    "items": [
+      {
+        "sub": "subject-1",
+        "sid": "session-1"
+      }
+    ]
+  },
+  "status-response": {
+    "items": [
+      {
+        "active": true,
+        "revision": 2,
+        "expiresAt": 1800000500,
+        "contactVersion": 3
+      }
+    ]
+  },
+  "ProfileChanged": {
+    "profileVersion": 4
+  },
+  "ContactChanged": {
+    "contactVersion": 2
+  },
+  "VerificationWithdrawn": {
+    "contactVersion": 3
+  },
+  "SessionRevoked": {
+    "sid": "session-1"
+  },
+  "SecurityRevisionChanged": {
+    "revision": 3
+  },
+  "AccountDisabled": {
+    "revision": 5
+  },
+  "AccountEnabled": {
+    "revision": 6
+  },
+  "DeletionReviewRequested": {
+    "caseId": "case-1"
+  },
+  "AccountClosed": {
+    "revision": 7
+  },
+  "event": {
+    "id": "e4",
+    "position": 4,
+    "occurredAt": 1800000000,
+    "sub": "subject-1",
+    "type": "SessionRevoked",
+    "payloadVersion": 1,
+    "payload": {
+      "sid": "session-1"
+    }
+  },
+  "delivery": {
+    "iss": "https://issuer.stage1.test",
+    "aud": "web",
+    "iat": 1800000000,
+    "exp": 1800000300,
+    "events": [
+      {
+        "id": "e1",
+        "position": 1,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "ProfileChanged",
+        "payloadVersion": 1,
+        "payload": {
+          "profileVersion": 4
+        }
+      },
+      {
+        "id": "e2",
+        "position": 2,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "ContactChanged",
+        "payloadVersion": 1,
+        "payload": {
+          "contactVersion": 2
+        }
+      },
+      {
+        "id": "e3",
+        "position": 3,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "VerificationWithdrawn",
+        "payloadVersion": 1,
+        "payload": {
+          "contactVersion": 3
+        }
+      },
+      {
+        "id": "e4",
+        "position": 4,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "SessionRevoked",
+        "payloadVersion": 1,
+        "payload": {
+          "sid": "session-1"
+        }
+      },
+      {
+        "id": "e5",
+        "position": 5,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "SecurityRevisionChanged",
+        "payloadVersion": 1,
+        "payload": {
+          "revision": 3
+        }
+      },
+      {
+        "id": "e6",
+        "position": 6,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "AccountDisabled",
+        "payloadVersion": 1,
+        "payload": {
+          "revision": 5
+        }
+      },
+      {
+        "id": "e7",
+        "position": 7,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "AccountEnabled",
+        "payloadVersion": 1,
+        "payload": {
+          "revision": 6
+        }
+      },
+      {
+        "id": "e8",
+        "position": 8,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "DeletionReviewRequested",
+        "payloadVersion": 1,
+        "payload": {
+          "caseId": "case-1"
+        }
+      },
+      {
+        "id": "e9",
+        "position": 9,
+        "occurredAt": 1800000000,
+        "sub": "subject-1",
+        "type": "AccountClosed",
+        "payloadVersion": 1,
+        "payload": {
+          "revision": 7
+        }
+      }
+    ]
+  },
+  "snapshot-request": {
+    "after": 1,
+    "limit": 500
+  },
+  "snapshot": {
+    "items": [
+      {
+        "position": 2,
+        "sub": "subject-1",
+        "revision": 3,
+        "active": false,
+        "contactVersion": 1,
+        "revokedSid": "session-1"
+      }
+    ],
+    "nextKey": 2
+  },
+  "signal": {
+    "id": "sig0",
+    "sub": "subject-1",
+    "type": "LinkEstablished"
+  },
+  "receipt": {
+    "id": "sig0",
+    "committed": true
+  },
+  "logout": {
+    "iss": "https://issuer.stage1.test",
+    "aud": "web",
+    "iat": 1800000000,
+    "exp": 1800000300,
+    "jti": "logout1",
+    "events": {
+      "http://schemas.openid.net/event/backchannel-logout": {}
+    },
+    "sid": "session-1"
+  },
+  "problem": {
+    "code": "over_limit",
+    "traceId": "trace1"
+  },
+  "proof": {
+    "sub": "subject-1",
+    "sid": "session-1",
+    "operation": "change-password-1",
+    "method": "otp",
+    "authTime": 1800000000,
+    "revision": 2,
+    "expiresAt": 1800000120
+  },
+  "header": {
+    "alg": "RS256",
+    "kid": "fixture-1",
+    "typ": "JWT"
+  }
+}

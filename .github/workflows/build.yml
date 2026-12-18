@@ -1,0 +1,93 @@
+name: Build and Verify Identity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "infra/**"
+      - "docker-compose.yml"
+      - "Sankrav.Identity.slnx"
+      - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "Directory.Packages.props"
+      - "global.json"
+      - ".editorconfig"
+      - ".github/workflows/build.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build_and_test:
+    name: Build, test, coverage (>90%), plans, and contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools and packages
+        run: |
+          dotnet tool restore
+          dotnet restore Sankrav.Identity.slnx
+
+      - name: Build solution with analyzers (Release, warnings as errors)
+        run: dotnet build Sankrav.Identity.slnx --configuration Release --no-restore
+
+      - name: Verify container memory limits (Host 256m, Worker 128m)
+        run: bash scripts/perf/check-container-limits.sh
+
+      - name: Run unit and Docker PostgreSQL integration tests with coverage
+        run: |
+          rm -rf TestResults
+          dotnet test --solution Sankrav.Identity.slnx --configuration Debug \
+            -- --coverage --coverage-output-format cobertura --results-directory "${{ github.workspace }}/TestResults"
+
+      - name: Enforce >= 90% code coverage gate
+        run: python3 scripts/quality/check-coverage.py --min-total 90 --min-assembly 90
+
+      - name: Run hot-path allocation benchmark gate
+        run: |
+          dotnet run --project tests/backend/sankrav-identity/benchmarks/Sankrav.Identity.Benchmarks/Sankrav.Identity.Benchmarks.csproj \
+            --configuration Release --no-build --no-restore
+
+      - name: Verify precompiled EF Core model is up to date
+        run: |
+          bash scripts/db/regenerate-compiled-model.sh
+          git diff --exit-code src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/Persistence/Generated/CompiledModel
+
+      - name: Check idempotent migration SQL generation
+        run: |
+          mkdir -p artifacts/migrations
+          dotnet ef migrations script --idempotent \
+            --project src/backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj \
+            --startup-project src/backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj \
+            --output artifacts/migrations/identity-baseline.sql
+
+      - name: Pack versioned contracts artefact for Retail and Garage pipelines
+        run: |
+          mkdir -p artifacts/contracts
+          dotnet pack src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj \
+            --configuration Release --no-build --output artifacts/contracts
+          cp -R src/backend/shared/Sankrav.Identity.Contracts/v1 artifacts/contracts/v1
+
+      - name: Upload contract fixtures and migration SQL artefacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sankrav-identity-v1-artefacts
+          path: artifacts/
+          retention-days: 30

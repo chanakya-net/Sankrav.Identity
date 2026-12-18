@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "profileVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    }
+  },
+  "required": [
+    "profileVersion"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://issuer.stage1.test/v1/ProfileChanged.schema.json",
+  "x-version": 1
+}

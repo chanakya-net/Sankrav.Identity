@@ -38,3 +38,13 @@ python3 scripts/quality/check-limits.py
 
 The second command builds temporary fixtures, verifies exact diagnostics from deliberate violations
 and removes the fixtures. Once service projects exist, also build and test those projects.
+
+## Runtime performance invariants
+
+- **Precompiled EF Core model:** Runtime `IdentityDbContext` registrations must use the precompiled model
+  (`Persistence/Generated/CompiledModel/IdentityDbContextModel.Instance`). After any entity, configuration,
+  EF Core or Npgsql change, regenerate it with `bash scripts/db/regenerate-compiled-model.sh`.
+- **Pre-generated Wolverine handlers:** Container builds run `codegen write` and run in `TypeLoadMode.Static`
+  so Roslyn is never loaded at runtime inside the 256 MiB Host / 128 MiB Worker container limits.
+- **Test coverage gate:** Maintain >= 90% line coverage across every production assembly
+  (`python3 scripts/quality/check-coverage.py --min-total 90 --min-assembly 90`).

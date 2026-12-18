@@ -1,9 +1,9 @@
 # Sankrav Identity agent handoff
 
-**18 December 2026 · Phase 1 · Next work is Stage 2, platform and environments (P04).**
+**19 December 2026 · Phase 1 · Stage 2 (P04) platform implemented and locally verified; next work is Stage 3 (Account core, P05) after Stage 1/2 owner reviews & Azure test approval.**
 
-The private Identity repository and build rules are in place. Stage 1 ran as an isolated prototype.
-No service solution, production endpoints, migrations, CI run or Azure deployment exists yet.
+The private Identity repository, IntelliBill-aligned Clean Architecture solution (`WolverineFx` + `ErrorOr` + `FluentValidation`), Host, Worker, deployment-only Migrations + split Baseline/PlatformTables schema, least-privilege PostgreSQL roles, secret store & rotatable encrypted Data Protection key ring, security headers/HSTS/antiforgery/redaction, OpenTelemetry OTLP wiring, Worker `SKIP LOCKED` outbox delivery (Mailpit + SMS simulator), non-DDL audited CLI switch management, Docker Compose + constrained local HTTPS stack, hardened OpenTofu definitions, and unit/integration/benchmark suites (92 tests, 94.7% coverage) are in place and locally verified.
+CI execution on GitHub, Azure test environment provisioning, and physical device HTTPS trust remain pending external approval/execution.
 Start with the current checkout and plans. This document records the session as of the date above.
 
 ## Where to work
@@ -119,22 +119,22 @@ The tuned authorization and redemption paths still used 3 and 6 EF commands agai
 Stage 3 must cover password rejection, concurrency and rehash in addition to the two-command success experiment.
 Use `phase-1-stage-1/evidence/performance/` for raw runs and `phase-1-stage-1/PERFORMANCE.md` for implementation details.
 
+## Stage 2 (P04) results and verification (19 December 2026)
+
+- Solution layout (`Sankrav.Identity.slnx`) follows IntelliBill's Clean Architecture (`Domain ← Application ← Infrastructure ← Host / Worker / Migrations`, plus `src/backend/shared/Sankrav.Identity.Contracts` and `tests/backend/sankrav-identity/{unit,integration,benchmarks}`), using `WolverineFx` 6.66.1 (with build-time `codegen write` + `TypeLoadMode.Static` in containers), `ErrorOr` 2.1.1 (centralized `Common/Errors/` catalogue), and `FluentValidation` 12.2.0.
+- Pinned Stage 1 stack locked in `Directory.Packages.props` (`OpenIddict` 7.10.1, `ASP.NET Core Identity` & `EF Core` 11.0.1, `Npgsql` 11.0.0, `Microsoft.Bcl.Cryptography` 11.0.1) and `.config/dotnet-tools.json` (`dotnet-ef` 11.0.1), verified by `ArchitectureAndPinningTests`.
+- Migration chain is split into Migration 1 `20261218193537_Baseline` (pure library tables: ASP.NET Core Identity, OpenIddict, Data Protection) and Migration 2 `20261218193547_PlatformTables` (feature switches, audit, key references, delivery outbox), living exclusively in `Sankrav.Identity.Migrations` with the precompiled EF Core model (`IdentityDbContextModel`) permanently enabled and guarded by `ArchitectureAndPinningTests`. Least-privilege roles (`identity_deployer`, `identity_host_runtime`, `identity_worker_runtime`, `identity_readonly_ops`) are parameterized in `scripts/db/`, disallow `UPDATE`/`DELETE` on `identity_feature_switch_audits`, and are enforced by Testcontainers integration tests.
+- Measured local results (`docs/evidence/stage-2-evidence.md`):
+  - **Build & quality:** `dotnet build Sankrav.Identity.slnx --configuration Release` (0 warnings, 0 errors), `check-agent-rules.sh` PASS, `check-limits.py` (IB1001–IB1006) PASS.
+  - **Tests & coverage:** 92/92 tests passed; **94.7%** aggregate handwritten line coverage (every assembly >= 91.0%, passing the >= 90% gate in `scripts/quality/check-coverage.py`).
+  - **Container memory (Linux ARM64, untrimmed, pre-generated Wolverine handlers + compiled EF Core model, `DOTNET_GCHeapHardLimit` 64 MiB Host / 32 MiB Worker):** Pre-hardening A/B: Host **91.95 / 106.50 MiB** (budget 256 MiB), Worker **70.50 / 72.45 MiB** (budget 128 MiB), Host cold startup **690.5 ms (-27.7%)**. Post-hardening + OTel + 5-minute (300s) soak against 1,000,003-row PostgreSQL: Host **110.2 MiB at rest / 110.5–121.4 MiB bounded sawtooth** (`47.4%` of 256 MiB); Worker **95.8 MiB at rest / 95.71–104.8 MiB bounded sawtooth** (`81.9%` of 128 MiB; `109.7 MiB` after live Mailpit + SMS burst, ~18.3 MiB headroom — reported for decision alongside Azure Container Apps' `0.5Gi` platform floor in `docs/azure-proposal.md`).
+  - **Volume & latency (1,000,000-user local seed + 500-req benchmark):** `seed-volume --accounts 1000000` completed in **10.74s** (`395 MB` total); `EXPLAIN ANALYZE` on 1,000,003 rows: `NormalizedUserName` **0.039 ms** `Index Scan`, `NormalizedEmail` **0.055 ms** `Index Scan`, readiness **0.027 ms** `Index Only Scan`, seeded unindexed violation **32.503 ms** `Seq Scan`. Discovery p95 **1.030 ms** (1,368 req/s, 0 DB queries); Host readiness p95 **0.717 ms** (1,648 req/s); Worker readiness p95 **0.691 ms** (1,627 req/s); `LogEventRedactor` clean path **0 B/op** (`0.96 µs/op`); `SecurityHeadersMiddleware` **0 B/op**.
+  - **Security hardening & freshly recorded rehearsals (local):** Constant-time cached per-operator service auth on `/internal/*` (disabled `404` in Production/Azure; audited `set-switch`/`list-switches` CLI for deployed environments; Caddy `404` locally), real `AllowedHosts` enforcement, explicit `RestrictRecipientsToAllowList` for email + SMS, presence-based readiness for N+1 deploy & rollback, startup + runtime Data Protection key-ring decryption verification, fail-closed `SecretStore:Provider` + `VerifyFull` DB TLS + `ValidateOnStart`, fail-closed Migrations CLI allow-list, rotatable `keyId`-tagged AES-GCM envelopes, constrained 90-day local CA (`nameConstraints`), split Host/Worker `0600` secret volumes, `FOR UPDATE SKIP LOCKED` + poison-message dead-lettering Worker delivery to Mailpit + SMS simulator, PBKDF2-200k HMAC backup + independent-passphrase restore rehearsal with pre-backup/post-restore canary proof (6s), zero-residue N+1 rollback rehearsal, and guarded drop-recreate all passed.
+- **Outstanding external gates:** GitHub Actions CI run & remaining CI gate additions (pending commit & owner scheduling), operations review & sign-off on `docs/azure-proposal.md` (including Azure `0.5Gi` floor vs 256/128 MiB budgets and Worker ~18 MiB headroom) + first `tofu plan`/`apply`, full 8-hour soak in deployed test environment (5-minute/300s local soak + 1,000,000-user local volume verified), physical Android/Apple HTTPS trust confirmation (`docs/local-https.md`), and runbook walk-through by a second operator.
+
 ## Next implementation steps
 
-1. Review the Stage 2 preconditions. Start P04 task 1 in `Sankrav.Identity/`. Create the solution,
-   host, worker, migrations, domain, infrastructure, contracts reference and test projects.
-   Make the build reproducible from a clean clone without absolute paths or the sibling lab.
-   The SDK pin is 11.0.101. Add central package versions from the Stage 1 locks, including OpenIddict 7.10.1,
-   Identity and EF Core 11.0.1 and Npgsql/provider 11.0.0. Check compatibility and package audit results again.
-2. Inherit the root EditorConfig, build props and targets in every project. IntelliBill rules cap lines at 140 characters,
-   files at 500 lines, members at 80 lines, parameters at six and nesting at four levels.
-   Identity additionally enforces the user's 500-line class limit across handwritten partial declarations.
-   Temporary fixtures verified the exact limits, one-over failures and generated-code exclusions.
-3. Follow the Stage 2 plan for the isolated host and worker, deployment-only migrations, least-privilege PostgreSQL roles,
-   external key custody, local HTTPS, mail sink, simulated SMS, seed, redaction, CI, backup and rollback.
-   Do not modify Retail or Garage in Phase 1. Azure test provisioning requires subscription access and cost approval.
-4. Implement PM1–PM13 alongside the platform. Measure host and worker against 256 MB and 128 MB respectively.
-   Capture query budgets, execution plans, latency and throughput, allocations and memory, soak results,
-   and failing examples for automated checks. Keep local results, CI, deployed tests and sign-offs distinct.
-5. Update this handoff when the next milestone lands. Record changed paths, commits, verification commands,
-   measured results and outstanding decisions. Never include credentials, private keys or real user data.
+1. Push `Sankrav.Identity` to verify `.github/workflows/build.yml` and `.github/workflows/agent-rules.yml` green in CI.
+2. Obtain operations approval on `docs/azure-proposal.md` and provision/verify the deployed test environment from `infra/tofu/`.
+3. Start Stage 3 (Account core, P05): account, contact, credential, challenge model, enrollment, verification, password sign-in (2-command budget), phone-only OTP, normalization, distributed rate limits, and generic responses.
+4. Keep Retail and Garage untouched during Phase 1. Never include credentials, private keys or real user data in commits or docs.
