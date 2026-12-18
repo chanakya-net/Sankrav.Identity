@@ -1,0 +1,96 @@
+root = true
+
+[*.cs]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+max_line_length = 140
+
+csharp_prefer_braces = true:error
+csharp_style_namespace_declarations = file_scoped:error
+csharp_using_directive_placement = outside_namespace:error
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:error
+dotnet_style_readonly_field = true:error
+dotnet_style_prefer_auto_properties = true:error
+dotnet_style_prefer_is_null_check_over_reference_equality_method = true:error
+dotnet_style_prefer_simplified_boolean_expressions = true:error
+dotnet_style_prefer_conditional_expression_over_return = false
+csharp_preserve_single_line_statements = false
+csharp_new_line_before_open_brace = all
+
+# Enforce the audited rules on handwritten C# sources.
+dotnet_diagnostic.ASP0015.severity = error
+dotnet_diagnostic.ASP0018.severity = error
+dotnet_diagnostic.ASP0025.severity = error
+dotnet_diagnostic.ASP0027.severity = error
+dotnet_diagnostic.CA1031.severity = error
+dotnet_diagnostic.CA1062.severity = error
+dotnet_diagnostic.CA1501.severity = error
+dotnet_diagnostic.CA1502.severity = error
+dotnet_diagnostic.CA1505.severity = error
+dotnet_diagnostic.CA1506.severity = error
+dotnet_diagnostic.CA1822.severity = error
+dotnet_diagnostic.CA1851.severity = error
+dotnet_diagnostic.CA1859.severity = error
+dotnet_diagnostic.CA1861.severity = error
+dotnet_diagnostic.CA1873.severity = error
+dotnet_diagnostic.CA2000.severity = error
+dotnet_diagnostic.CS9236.severity = error
+dotnet_diagnostic.IB1001.severity = error
+dotnet_diagnostic.IB1002.severity = error
+dotnet_diagnostic.IB1003.severity = error
+dotnet_diagnostic.IB1004.severity = error
+dotnet_diagnostic.IB1005.severity = error
+dotnet_diagnostic.IB1006.severity = error
+dotnet_diagnostic.IDE0011.severity = error
+dotnet_diagnostic.IDE0028.severity = error
+dotnet_diagnostic.IDE0032.severity = error
+dotnet_diagnostic.IDE0037.severity = error
+dotnet_diagnostic.IDE0040.severity = error
+dotnet_diagnostic.IDE0044.severity = error
+dotnet_diagnostic.IDE0051.severity = error
+dotnet_diagnostic.IDE0052.severity = error
+dotnet_diagnostic.IDE0055.severity = error
+dotnet_diagnostic.IDE0059.severity = error
+dotnet_diagnostic.IDE0060.severity = error
+dotnet_diagnostic.IDE0065.severity = error
+dotnet_diagnostic.IDE0075.severity = error
+dotnet_diagnostic.IDE0161.severity = error
+dotnet_diagnostic.SYSLIB1045.severity = error
+dotnet_diagnostic.xUnit1042.severity = error
+dotnet_diagnostic.xUnit1044.severity = error
+dotnet_diagnostic.xUnit1045.severity = error
+dotnet_diagnostic.xUnit2022.severity = error
+dotnet_diagnostic.xUnit2024.severity = error
+dotnet_diagnostic.xUnit2025.severity = error
+dotnet_diagnostic.xUnit2032.severity = error
+dotnet_diagnostic.xUnit2033.severity = error
+
+[**/{bin,obj,Generated,generated,__generated__,node_modules,vendor,third_party,packages,.nuget,dist}/{*.cs,**/*.cs}]
+generated_code = true
+charset = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+max_line_length = unset
+
+[*.{g,g.i,gen,generated,Generated,Designer,designer}.cs]
+generated_code = true
+charset = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+max_line_length = unset
+
+[*ModelSnapshot.cs]
+generated_code = true
+charset = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+max_line_length = unset
