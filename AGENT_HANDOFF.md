@@ -8,7 +8,7 @@ Start with the current checkout and plans. This document records the session as 
 
 ## Where to work
 
-The active workspace is **`/Users/chanakya/projects/Sankar.identity`**. The spelling is intentional.
+The active workspace is **`/Users/chanakya/projects/sankrav.identity`**.
 It groups three independent Git working trees and local reference material. Run Git inside the intended repository.
 A fresh clone of Identity alone does not include the sibling folders.
 
@@ -30,7 +30,7 @@ Original product checkouts remain at `/Users/chanakya/projects/intelibill` and
 At setup their commits were `dcf1cbec5` and `2a4f240`. The initial Identity README commit was `0035a27`.
 
 ```sh
-cd /Users/chanakya/projects/Sankar.identity/Sankrav.Identity
+cd /Users/chanakya/projects/sankrav.identity/Sankrav.Identity
 git status --short --branch
 git remote -v
 git log -3 --oneline
@@ -105,7 +105,7 @@ A separate acceptance run missed both latency goals at 8.86 and 21.78 ms. Linux 
 Cached validation stayed at 46.75 µs and 6,993 allocated bytes per result. Recheck raw evidence without overwriting it.
 
 ```sh
-cd /Users/chanakya/projects/Sankar.identity/phase-1-stage-1
+cd /Users/chanakya/projects/sankrav.identity/phase-1-stage-1
 python3 scripts/check-performance.py --require-targets
 python3 scripts/check-performance.py --linux
 ```
