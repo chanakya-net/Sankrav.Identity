@@ -1,0 +1,41 @@
+# Editor configuration, see https://editorconfig.org
+
+# Keep repository-wide C# rules active in mixed projects.
+[*.{ts,js,mjs,cjs,html,css,scss,json,md,yml,yaml,svg}]
+charset = utf-8
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.ts]
+quote_type = single
+ij_typescript_use_double_quotes = false
+
+[*.md]
+max_line_length = off
+trim_trailing_whitespace = false
+
+[*.{ts,html,scss,css}]
+max_line_length = 140
+
+# Avoid editor cleanups on dependency trees and generated output.
+[**/{node_modules,.bun,.angular,dist,out-tsc,.ui-audit,vendor,generated,Generated}/**]
+charset = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+quote_type = unset
+ij_typescript_use_double_quotes = unset
+max_line_length = unset
+
+[*.{generated.ts,gen.ts,g.ts,ngtypecheck.ts,min.css,min.js}]
+charset = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+quote_type = unset
+ij_typescript_use_double_quotes = unset
+max_line_length = unset

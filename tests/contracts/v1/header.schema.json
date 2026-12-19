@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "properties": {
+    "alg": {
+      "const": "RS256"
+    },
+    "kid": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "typ": {
+      "enum": [
+        "JWT",
+        "logout+jwt",
+        "sankrav-events+jwt"
+      ]
+    }
+  },
+  "required": [
+    "alg",
+    "kid",
+    "typ"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://issuer.stage1.test/v1/header.schema.json",
+  "x-version": 1
+}

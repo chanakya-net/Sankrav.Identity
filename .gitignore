@@ -1,0 +1,15 @@
+[Bb]in/
+[Oo]bj/
+TestResults/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+.DS_Store
+.codegraph/
+**/Internal/Generated/
+.local-secrets/
+.local-certs/
+.local-backups/
+coverage/

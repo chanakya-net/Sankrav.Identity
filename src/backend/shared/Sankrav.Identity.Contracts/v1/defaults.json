@@ -1,0 +1,23 @@
+{
+  "AuthorizationCode":{"seconds":300,"singleUse":true},
+  "IdToken":{"seconds":300,"singleUse":true},
+  "RememberedSession":{"idleDays":14,"absoluteDays":90},
+  "BrowserSession":{"persistent":false,"absoluteHours":12},
+  "SharedSession":{"persistent":false,"forceFresh":true},
+  "Password":{"minimum":8,"acceptAtLeast":64,"compositionRules":false,"breachCheck":true},
+  "Lockout":{"attempts":5,"minutes":5,"increaseOnRepeat":true},
+  "OneTimeCode":{"digits":6,"seconds":300,"attempts":5,"singleUse":true},
+  "Resend":{"cooldownSeconds":60,"perDestinationPerHour":5},
+  "VerificationLink":{"hours":24,"singleUse":true},
+  "PasswordReset":{"minutes":30,"singleUse":true},
+  "Authenticator":{"digits":6,"stepSeconds":30,"driftSteps":1},
+  "RecoveryCodes":{"count":10,"singleUse":true},
+  "RecentAuthenticationSeconds":300,
+  "KeyRotation":{"intervalDays":90,"overlapBeyondLongestTokenHours":24},
+  "SigningAlgorithm":"RS256",
+  "ClockToleranceSeconds":60,
+  "StatusFreshnessSeconds":300,
+  "EventRetry":{"jitter":true,"strategy":"exponential","initialSeconds":1,"maximumSeconds":300,"alertAfterSeconds":60},
+  "TombstoneDaysBeyondLongestRefresh":7,
+  "ReviewedRecoveryDelayHours":24
+}

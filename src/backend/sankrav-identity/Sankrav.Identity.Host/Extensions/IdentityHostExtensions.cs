@@ -1,0 +1,57 @@
+using Microsoft.AspNetCore.Mvc;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
+using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Domain.ValueObjects;
+using Sankrav.Identity.Host.Authentication;
+using Sankrav.Identity.Host.Middleware;
+using Sankrav.Identity.Host.Services;
+using Sankrav.Identity.Infrastructure.Serialization;
+
+namespace Sankrav.Identity.Host.Extensions;
+
+public static class IdentityHostExtensions
+{
+    public const string DefaultDenyCorsPolicy = IdentitySecurityExtensions.DefaultDenyCorsPolicy;
+
+    public static IServiceCollection AddIdentityPlatformCore(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(environment);
+
+        var platformOptions = new IdentityPlatformOptions();
+        configuration.GetSection(IdentityPlatformOptions.SectionName).Bind(platformOptions);
+        var issuerResult = IssuerUri.Create(platformOptions.IssuerUri);
+        if (issuerResult.IsError)
+        {
+            throw new InvalidOperationException(issuerResult.FirstError.Description);
+        }
+
+        services.AddIdentityBrowserSecurity();
+        services.AddIdentityAccountsAndOidc(issuerResult.Value.Value, environment);
+        services.AddSingleton<InternalServiceCredentialCache>();
+        services.AddSingleton<CachedDiscoveryDocumentService>();
+        services.AddScoped<AntiforgeryValidationFilter>();
+        services.AddHostedService<KeyRingWarmupHostedService>();
+
+        services.AddOpenTelemetry()
+            .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation())
+            .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation());
+
+        services.AddControllers(options =>
+            {
+                // Enforce CSRF protection on all browser/cookie-authenticated mutations by default.
+                options.Filters.AddService<AntiforgeryValidationFilter>();
+            })
+            .AddJsonOptions(opts =>
+            {
+                opts.JsonSerializerOptions.TypeInfoResolverChain.Insert(0, IdentityJsonContext.Default);
+            });
+
+        return services;
+    }
+}

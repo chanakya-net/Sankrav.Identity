@@ -1,0 +1,24 @@
+[
+  {
+    "id": "sig0",
+    "sub": "subject-1",
+    "type": "LinkEstablished"
+  },
+  {
+    "id": "sig1",
+    "sub": "subject-1",
+    "type": "ProtectedBusinessHistoryEstablished"
+  },
+  {
+    "id": "sig2",
+    "sub": "subject-1",
+    "type": "ReviewStatus",
+    "caseId": "case-1",
+    "status": "pending"
+  },
+  {
+    "id": "sig3",
+    "sub": "subject-1",
+    "type": "ApplicationDisconnect"
+  }
+]

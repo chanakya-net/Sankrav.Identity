@@ -1,0 +1,97 @@
+{
+  "type": "object",
+  "properties": {
+    "iss": {
+      "type": "string",
+      "pattern": "^https://[^?#* ]+$",
+      "maxLength": 1024
+    },
+    "aud": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "iat": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "exp": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "sub": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sid": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "auth_time": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "amr": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "maxItems": 8,
+      "minItems": 1
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "security_revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "email": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "email_verified": {
+      "type": "boolean"
+    },
+    "phone_number": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "phone_number_verified": {
+      "type": "boolean"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "iss",
+    "aud",
+    "iat",
+    "exp",
+    "sub",
+    "sid",
+    "auth_time",
+    "amr",
+    "nonce",
+    "security_revision"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://issuer.stage1.test/v1/identity.schema.json",
+  "x-version": 1
+}

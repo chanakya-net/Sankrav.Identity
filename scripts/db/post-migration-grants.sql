@@ -1,0 +1,42 @@
+-- Apply least-privilege runtime grants after EF Core migrations run as identity_deployer.
+-- Also creates the PII-free aggregate monitoring view for identity_readonly_ops.
+
+CREATE OR REPLACE VIEW public.identity_ops_health_summary AS
+SELECT
+    (SELECT count(*) FROM public."AspNetUsers") AS total_accounts,
+    (SELECT count(*) FROM public."OpenIddictApplications") AS registered_clients,
+    (SELECT count(*) FROM public.identity_feature_switches) AS feature_switch_count,
+    (SELECT count(*) FROM public.identity_key_references) AS key_reference_count,
+    (SELECT count(*) FROM public.identity_delivery_sink_messages) AS captured_delivery_count;
+
+-- Revoke broad public privileges.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+
+-- Reset grants for runtime roles before re-applying exact allowlist.
+REVOKE ALL ON SCHEMA public FROM identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
+
+GRANT USAGE ON SCHEMA public TO identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
+
+-- Host runtime: DML on domain/library tables, SELECT-only on migration history, NO DDL.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO identity_host_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO identity_host_runtime;
+REVOKE ALL ON public."__EFMigrationsHistory" FROM identity_host_runtime;
+GRANT SELECT ON public."__EFMigrationsHistory" TO identity_host_runtime;
+
+-- Append-only audit history: Host cannot rewrite or delete recorded audit rows.
+REVOKE UPDATE, DELETE, TRUNCATE ON public.identity_feature_switch_audits FROM identity_host_runtime;
+-- Key references roll forward only: Host cannot delete or truncate key records.
+REVOKE DELETE, TRUNCATE ON public.identity_key_references FROM identity_host_runtime;
+
+-- Worker runtime: delivery/outbox tables + read-only switches & migration history. Zero access to credentials/users.
+GRANT SELECT ON public."__EFMigrationsHistory" TO identity_worker_runtime;
+GRANT SELECT ON public.identity_feature_switches TO identity_worker_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_delivery_sink_messages TO identity_worker_runtime;
+
+-- Read-only ops: PII-free aggregate view and migration history only.
+GRANT SELECT ON public."__EFMigrationsHistory" TO identity_readonly_ops;
+GRANT SELECT ON public.identity_ops_health_summary TO identity_readonly_ops;

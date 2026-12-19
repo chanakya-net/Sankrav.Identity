@@ -1,0 +1,113 @@
+variable "environment" {
+  type        = string
+  description = "Isolated environment name (e.g. test)."
+  default     = "test"
+}
+
+variable "location" {
+  type        = string
+  description = "Azure region."
+  default     = "centralindia"
+}
+
+variable "tenant_id" {
+  type        = string
+  description = "Azure Entra tenant ID owning the Key Vault."
+}
+
+variable "issuer_uri" {
+  type        = string
+  description = "Pinned HTTPS issuer URI for this environment."
+  default     = "https://accounts-test.sankrav.com"
+}
+
+variable "allowed_hosts" {
+  type        = string
+  description = "Optional semicolon-delimited AllowedHosts override for Host (defaults to issuer host)."
+  default     = ""
+}
+
+variable "expected_migration_id" {
+  type        = string
+  description = "Minimum EF Core migration ID required for Host and Worker readiness."
+}
+
+variable "host_image" {
+  type        = string
+  description = "Digest-pinned container image for Sankrav.Identity.Host."
+}
+
+variable "worker_image" {
+  type        = string
+  description = "Digest-pinned container image for Sankrav.Identity.Worker."
+}
+
+variable "migrations_image" {
+  type        = string
+  description = "Digest-pinned container image for Sankrav.Identity.Migrations."
+}
+
+variable "active_signing_key_id" {
+  type        = string
+  description = "Active RS256 signing key ID in Key Vault."
+}
+
+variable "active_encryption_key_id" {
+  type        = string
+  description = "Active AES-256 encryption key ID in Key Vault."
+}
+
+variable "active_dp_key_id" {
+  type        = string
+  description = "Active Data Protection master key ID in Key Vault."
+}
+
+variable "host_extra_secret_names" {
+  type        = list(string)
+  description = "Additional Key Vault secret names the Host UAMI may read (e.g. validation keys or service credentials)."
+  default     = []
+}
+
+variable "worker_extra_secret_names" {
+  type        = list(string)
+  description = "Additional Key Vault secret names the Worker UAMI may read (e.g. SMTP/SMS provider credentials)."
+  default     = []
+}
+
+variable "approved_egress_cidrs" {
+  type        = list(string)
+  description = "Explicitly approved external CIDR ranges for email/SMS provider HTTPS egress (empty by default)."
+  default     = []
+}
+
+variable "bootstrap_operator_ip_cidrs" {
+  type        = list(string)
+  description = "Optional temporary operator IP CIDRs allowed during initial Key Vault secret population (empty in steady state)."
+  default     = []
+}
+
+variable "otlp_endpoint" {
+  type        = string
+  description = "Optional OTLP/HTTP or OTLP/gRPC collector endpoint reachable inside the VNet."
+  default     = ""
+}
+
+variable "postgres_admin_login" {
+  type        = string
+  description = "Bootstrap admin username for PostgreSQL Flexible Server."
+  default     = "sankrav_pg_admin"
+}
+
+variable "postgres_admin_password" {
+  type        = string
+  sensitive   = true
+  description = "Bootstrap admin password supplied via CI/operator secret, never committed."
+}
+
+variable "tags" {
+  type = map(string)
+  default = {
+    service = "sankrav-identity"
+    managed = "opentofu"
+  }
+}

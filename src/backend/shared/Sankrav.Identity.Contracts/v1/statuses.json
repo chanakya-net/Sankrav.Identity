@@ -1,0 +1,40 @@
+{
+  "revoked": {
+    "items": [
+      {
+        "active": false
+      }
+    ]
+  },
+  "disabled": {
+    "items": [
+      {
+        "active": false
+      }
+    ]
+  },
+  "unknown": {
+    "items": [
+      {
+        "active": false
+      }
+    ]
+  },
+  "cross-client": {
+    "items": [
+      {
+        "active": false
+      }
+    ]
+  },
+  "active": {
+    "items": [
+      {
+        "active": true,
+        "revision": 2,
+        "expiresAt": 1800000500,
+        "contactVersion": 3
+      }
+    ]
+  }
+}
