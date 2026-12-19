@@ -185,7 +185,7 @@ variable "runtime_limits" {
 }
 
 variable "dedicated_memory_gib" {
-  description = "Set a service's RAM in GiB to opt into its E4 dedicated profile. Leave null for Consumption."
+  description = "Set a service's RAM in GiB to opt into its E4 dedicated profile (at most 3.5 vCPUs per replica). Leave null for Consumption."
   type        = object({ host = optional(number), worker = optional(number) })
   default     = {}
   validation {

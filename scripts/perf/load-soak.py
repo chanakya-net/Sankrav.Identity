@@ -2,6 +2,7 @@
 """Compose and approved Azure test workloads. Retain failed samples alongside successful measurements."""
 import argparse
 import concurrent.futures
+import contextlib
 import http.client
 import json
 import math
@@ -17,6 +18,31 @@ from pathlib import Path
 
 
 _clients = threading.local()
+METRICS = ("WorkingSetBytes", "RestartCount", "UsageNanoCores")
+
+
+class HttpFailure(RuntimeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"HTTP {status}")
+
+
+@contextlib.contextmanager
+def remote_pool(concurrency):
+    caches = []
+
+    def register():
+        _clients.connections = {}
+        caches.append(_clients.connections)
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(concurrency, initializer=register) as pool:
+            yield pool
+    finally:
+        # The executor has joined every worker, so all remaining sockets can be closed safely.
+        for cache in caches:
+            for conn in cache.values():
+                conn.close()
 
 
 def get_batch(url, count, persistent=False):
@@ -34,9 +60,10 @@ def get_batch(url, count, persistent=False):
             start = time.perf_counter()
             conn.request("GET", target.path)
             response = conn.getresponse()
-            response.read()
             if response.status != 200:
-                raise RuntimeError(f"HTTP {response.status} for {url}")
+                response.close()
+                raise HttpFailure(response.status)
+            response.read()
             times.append((time.perf_counter() - start) * 1000)
     except (OSError, http.client.HTTPException, RuntimeError):
         connections.pop(target.netloc, None)
@@ -52,6 +79,10 @@ def sample(pool, url, count, concurrency, persistent=False):
     start = time.perf_counter()
     tasks = [pool.submit(get_batch, url, len(range(n, count, concurrency)), persistent) for n in range(concurrency)]
     concurrent.futures.wait(tasks)
+    # A disconnect on one thread must never hide a non-200 response on another.
+    for task in tasks:
+        if isinstance(task.exception(), HttpFailure):
+            task.result()
     times = sorted(value for task in tasks for value in task.result())
     elapsed = time.perf_counter() - start
     return dict(count=count, median_ms=round(statistics.median(times), 3),
@@ -130,7 +161,7 @@ def azure_metrics(resource_id, start, end):
     # Keep each replica separate. A change in replica count must not look like per-process growth.
     response = subprocess.check_output([
         "az", "monitor", "metrics", "list", "--resource", resource_id,
-        "--top", "1000", "--metrics", "WorkingSetBytes", "RestartCount", "UsageNanoCores",
+        "--top", "1000", "--metrics", *METRICS,
         "--aggregation", "Maximum", "--interval", "1m", "--filter", "revisionName eq '*' and podName eq '*'",
         "--start-time", start, "--end-time", end, "--only-show-errors", "-o", "json"
     ], text=True, timeout=90)
@@ -144,12 +175,47 @@ def azure_metrics(resource_id, start, end):
     return records
 
 
+def azure_time(instant):
+    return instant.astimezone(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def utc_now():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    return azure_time(datetime.datetime.now(datetime.timezone.utc))
 
 
 def timestamp(value):
     return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def pod_name(item):
+    tags = {k.lower(): v for k, v in item["tags"].items()}
+    if tags.get("podname") and tags.get("revisionname"):
+        return tags["revisionname"] + "/" + tags["podname"]
+    return None
+
+
+def coverage_gaps(series, report):
+    # Every observed replica must report all three signals through the last full minute.
+    # Allow scale-out during the run but never silently truncate a vanished pod.
+    first = math.floor(timestamp(report["utc"]) / 60) * 60
+    last = math.floor(timestamp(report["ended_utc"]) / 60) * 60 - 60
+    buckets = {}
+    for item in series:
+        pod = pod_name(item)
+        if pod and item["metric"] in METRICS:
+            values = {timestamp(t) for t, _ in item["maxima"]}
+            minutes = {t for t in values if first - 60 <= t <= last}
+            if minutes:
+                buckets.setdefault(pod, {}).setdefault(item["metric"], set()).update(minutes)
+    if not buckets or min(min(points) for pod in buckets.values() for points in pod.values()) > first:
+        yield "missing initial minute"
+    for pod, signals in buckets.items():
+        begin = max(first, min(min(points) for points in signals.values()))
+        expected = set(range(int(begin), last + 1, 60))
+        for metric in METRICS:
+            missing = expected - signals.get(metric, set())
+            if missing:
+                yield f"{pod} {metric} missing {len(missing)} buckets, first at {int(min(missing))}"
 
 
 def inspect_metrics(name, series, report, threshold):
@@ -158,13 +224,13 @@ def inspect_metrics(name, series, report, threshold):
     first_minute = int(start // 60) * 60
     population = {}
     observed = {}
-    required = {"WorkingSetBytes", "RestartCount", "UsageNanoCores"}
+    fit_start = math.ceil(timestamp(report.get("steady_utc", report["utc"])) / 60) * 60
+    fit_end = math.floor(timestamp(report["ended_utc"]) / 60) * 60 if report.get("ended_utc") else math.inf
     for item in series:
-        tags = {k.lower(): v for k, v in item["tags"].items()}
-        if not tags.get("podname") or not tags.get("revisionname"):
+        pod = pod_name(item)
+        if not pod:
             report["errors"].append(f"{name} missing pod or revision dimensions")
             continue
-        pod = tags["revisionname"] + "/" + tags["podname"]
         values = sorted(item["maxima"], key=lambda pair: timestamp(pair[0]))
         item["maxima"] = values
         points = {timestamp(t): v for t, v in values}
@@ -173,17 +239,19 @@ def inspect_metrics(name, series, report, threshold):
             before = [v for t, v in points.items() if t < first_minute]
             previous = before[-1] if before else 0
             item["restart_baseline"] = previous
-            for t, value in points.items():
+            for t in points:
                 if t >= first_minute - 60:
                     population.setdefault(t, set()).add(pod)
-            if any(v > previous for _, v in window):
-                report["errors"].append(f"{name} {pod} restart count exceeded pre-run baseline {previous}")
-            if any(right[1] < left[1] for left, right in zip(window, window[1:])):
+            counts = [previous, *(value for _, value in window)]
+            if any(right > left for left, right in zip(counts, counts[1:])):
+                report["errors"].append(f"{name} {pod} restart count increased (baseline {previous})")
+            if any(right < left for left, right in zip(counts, counts[1:])):
                 report["errors"].append(f"{name} {pod} restart counter reset")
         if not window:
             continue
         observed.setdefault(pod, set()).add(item["metric"])
         if item["metric"] == "WorkingSetBytes":
+            window = [(t, v) for t, v in window if fit_start <= t < fit_end]
             if len(window) < 2:
                 report["errors"].append(f"{name} {pod} insufficient memory samples")
                 continue
@@ -194,13 +262,13 @@ def inspect_metrics(name, series, report, threshold):
             item.update(change_mib=round(mib[-1] - mib[0], 3), slope_mib_per_minute=round(slope * 60, 3),
                         fitted_growth_mib=round(fitted, 3), peak_mib=round(max(mib), 3))
             if max(fitted, mib[-1] - mib[0]) > threshold:
-                report["review"].append(f"{name} {pod} fitted growth {fitted:.2f} MiB, change {mib[-1]-mib[0]:.2f} MiB")
+                note = f"{name} {pod} fitted growth {fitted:.2f} MiB, change {mib[-1]-mib[0]:.2f} MiB"
+                report["review"].append(note)
+                print("::warning::" + note if os.getenv("GITHUB_ACTIONS") else note)
     if report.get("ended_utc"):
-        # Compare complete minutes only. Missing tail data must never look like a stable soak.
-        last_complete = int(timestamp(report["ended_utc"]) // 60) * 60 - 60
-        if not population or max(population) < last_complete or min(population) > first_minute:
-            report["errors"].append(f"{name} incomplete time coverage in Azure Monitor")
-    if not observed or any(not required.issubset(metrics) for metrics in observed.values()):
+        for gap in coverage_gaps(series, report):
+            report["errors"].append(f"{name} incomplete time coverage in Azure Monitor: {gap}")
+    if not observed or any(not set(METRICS).issubset(metrics) for metrics in observed.values()):
         report["errors"].append(f"{name} incomplete Azure Monitor data")
     previous = None
     last = None
@@ -219,40 +287,46 @@ def inspect_metrics(name, series, report, threshold):
 
 def collect_azure(args, report):
     start = datetime.datetime.fromtimestamp(timestamp(report["utc"]), datetime.timezone.utc)
-    since = (start - datetime.timedelta(minutes=5)).isoformat(timespec="seconds")
-    end = utc_now()
-    report["ended_utc"] = end
-    last_complete = int(timestamp(end) // 60) * 60 - 60
+    since = azure_time(start - datetime.timedelta(minutes=5))
+    end = report["ended_utc"] = utc_now()
     for name, resource in (("host", args.azure_host_id), ("worker", args.azure_worker_id)):
+        series = None
         for attempt in range(3):
             try:
                 series = azure_metrics(resource, since, end)
                 report[name + "_metrics"] = series
-                latest = max((timestamp(t) for item in series if item["metric"] == "RestartCount"
-                              for t, _ in item["maxima"]), default=0)
-                if latest < last_complete and attempt < 2:
-                    time.sleep(30)
-                    continue
-                inspect_metrics(name, series, report, args.review_growth_mib)
-                break
+                if attempt == 2 or not any(coverage_gaps(series, report)):
+                    break
+                time.sleep(30)
             except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
                 if attempt == 2:
                     report["errors"].append(f"{name} metric collection failed ({type(exc).__name__})")
                 else:
                     time.sleep(2 ** attempt)
+        if series is not None:
+            try:
+                inspect_metrics(name, series, report, args.review_growth_mib)
+            except (ValueError, KeyError, TypeError, IndexError) as exc:
+                report["errors"].append(f"{name} metric inspection failed ({type(exc).__name__})")
 
 
-def remote_batch(pool, url, count, args, report, key):
+def remote_batch(pool, url, count, args, report, key, phase):
+    batch = dict(endpoint=key, phase=phase, utc=utc_now(), attempts=[])
     for attempt in range(2):
         try:
             result = sample(pool, url, count, args.concurrency, persistent=True)
             result["retries"] = attempt
+            if attempt:
+                report["recovered_reconnects"].append(batch)
             return result
-        except (OSError, http.client.HTTPException, RuntimeError) as exc:
-            report["request_failures"].append(dict(endpoint=key, attempt=attempt + 1,
-                utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), error=type(exc).__name__))
+        except HttpFailure as exc:
+            batch["attempts"].append(dict(error="HTTP", status=exc.status))
+            break
+        except (OSError, http.client.HTTPException) as exc:
+            batch["attempts"].append(dict(error=type(exc).__name__))
             if not attempt:
                 time.sleep(0.25)
+    report["request_failures"].append(batch)
     return {"count": 0, "failed": True}
 
 
@@ -272,17 +346,19 @@ def run_remote(args, report):
     endpoints = dict(discovery=host + "/.well-known/openid-configuration", host_ready=host + "/health/ready")
     if args.worker_url != "http://127.0.0.1:5101":
         endpoints["worker_ready"] = remote_origin(args.worker_url) + "/health/ready"
-    report.update(profile="azure" if azure else "staging", request_failures=[], round_requests=50)
+    report.update(profile="azure" if azure else "staging", request_failures=[],
+                  recovered_reconnects=[], round_requests=50)
     try:
-        with concurrent.futures.ThreadPoolExecutor(args.concurrency) as pool:
-            def measure(count):
-                return {k: remote_batch(pool, url, count, args, report, k) for k, url in endpoints.items()}
+        with remote_pool(args.concurrency) as pool:
+            def measure(count, phase):
+                return {k: remote_batch(pool, url, count, args, report, k, phase) for k, url in endpoints.items()}
 
-            report["warmup"] = measure(50)
-            report.update(measure(args.requests))
+            report["warmup"] = measure(50, "warmup")
+            report.update(measure(args.requests, "burst"))
+            report["steady_utc"] = utc_now()
             started = checkpoint = time.monotonic()
             while time.monotonic() - started < args.soak_seconds:
-                row = measure(50)
+                row = measure(50, "steady")
                 now = time.monotonic()
                 row["elapsed"] = round(now - started, 3)
                 report["samples"].append(row)
@@ -296,8 +372,10 @@ def run_remote(args, report):
     for key in endpoints:
         if any(row[key].get("p95_ms", 0) > args.p95_ms for row in [report, *report["samples"]]):
             report["errors"].append(f"{key} p95 exceeds {args.p95_ms} ms")
-    if report["request_failures"]:
-        report["errors"].append(f"{len(report['request_failures'])} request batches had transport or HTTP failures")
+    failed = len(report["request_failures"])
+    if failed:
+        noun = "batch" if failed == 1 else "batches"
+        report["errors"].append(f"{failed} failed request {noun} due to transport or HTTP errors")
     return int(bool(report["errors"]))
 
 

@@ -65,8 +65,8 @@ jobs:
       - name: Build solution with analyzers (Release, warnings as errors)
         run: dotnet build Sankrav.Identity.slnx --configuration Release --no-restore
 
-      - name: Check remote soak reporting offline
-        run: python3 scripts/perf/test_load_soak.py
+      - name: Check remote soak reporting and stack cleanup offline
+        run: python3 -m unittest discover -s scripts/perf
 
       - name: Verify container memory limits (Host 256m, Worker 128m)
         run: bash scripts/perf/check-container-limits.sh

@@ -9,6 +9,7 @@ using Serilog.Sinks.Async;
 
 namespace Sankrav.Identity.Infrastructure.Unit.Tests;
 
+[Collection("Exporter environment")]
 public sealed class TelemetryPipelineTests
 {
     [Fact]

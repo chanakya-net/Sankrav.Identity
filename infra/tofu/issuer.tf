@@ -53,12 +53,45 @@ resource "azurerm_container_app_custom_domain" "issuer" {
   }
 }
 
+# Register the cleanup before binding. Destroy dependencies run in reverse, including on issuer rotation.
+# The app ID can stay unchanged across a hostname or certificate replacement.
+resource "azapi_resource_action" "unbind_issuer" {
+  count       = local.custom_issuer ? 1 : 0
+  type        = "Microsoft.App/containerApps@2025-07-01"
+  resource_id = azurerm_container_app.host.id
+  when        = "destroy"
+  method      = "PATCH"
+  body = {
+    properties = {
+      configuration = {
+        ingress = { customDomains = [] }
+      }
+    }
+  }
+  depends_on = [
+    azurerm_container_app_custom_domain.issuer,
+    azurerm_container_app_environment_managed_certificate.issuer,
+  ]
+  lifecycle {
+    replace_triggered_by = [
+      azurerm_container_app_custom_domain.issuer[count.index],
+      azurerm_container_app_environment_managed_certificate.issuer[count.index],
+    ]
+  }
+}
+
+# The Host must have no inline secrets. AzAPI reads and writes the app to reconcile the binding.
 # Identity owns the complete customDomains array on this dedicated app. The generated FQDN is separate.
 resource "azapi_update_resource" "issuer_tls" {
   count                   = local.custom_issuer ? 1 : 0
   type                    = "Microsoft.App/containerApps@2025-07-01"
   resource_id             = azurerm_container_app.host.id
   ignore_missing_property = false
+  ignore_casing           = true
+  depends_on              = [azapi_resource_action.unbind_issuer]
+  lifecycle {
+    replace_triggered_by = [azapi_resource_action.unbind_issuer[count.index]]
+  }
   body = {
     properties = {
       configuration = {

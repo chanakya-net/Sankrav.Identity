@@ -19,6 +19,7 @@ using Serilog.Parsing;
 
 namespace Sankrav.Identity.Infrastructure.Unit.Tests;
 
+[Collection("Exporter environment")]
 public sealed class InfrastructureEdgeCaseTests
 {
     private static readonly MessageTemplateParser Parser = new();

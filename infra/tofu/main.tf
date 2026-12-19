@@ -498,8 +498,8 @@ resource "azurerm_container_app" "host" {
 
   lifecycle {
     precondition {
-      condition     = var.dedicated_memory_gib.host == null || var.runtime_cpu.host < 4
-      error_message = "Reserve CPU for the E4 node runtime. Use fewer than four vCPUs for the host."
+      condition     = var.dedicated_memory_gib.host == null || var.runtime_cpu.host <= 3.5
+      error_message = "Reserve CPU for the E4 node runtime. Use at most 3.5 vCPUs for the host."
     }
   }
 
@@ -653,8 +653,8 @@ resource "azurerm_container_app" "worker" {
 
   lifecycle {
     precondition {
-      condition     = var.dedicated_memory_gib.worker == null || var.runtime_cpu.worker < 4
-      error_message = "Reserve CPU for the E4 node runtime. Use fewer than four vCPUs for the worker."
+      condition     = var.dedicated_memory_gib.worker == null || var.runtime_cpu.worker <= 3.5
+      error_message = "Reserve CPU for the E4 node runtime. Use at most 3.5 vCPUs for the worker."
     }
   }
 

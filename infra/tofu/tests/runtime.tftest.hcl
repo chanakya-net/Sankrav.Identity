@@ -116,6 +116,12 @@ run "dedicated" {
       azurerm_container_app.host.workload_profile_name == "memory" &&
       local.runtime_env.host.DOTNET_GCHeapHardLimitPercent == "0x3C" &&
       length(azurerm_container_app_custom_domain.issuer) == 1 &&
+      length(azurerm_container_app.host.secret) == 0 &&
+      azapi_update_resource.issuer_tls[0].ignore_casing &&
+      azapi_resource_action.unbind_issuer[0].when == "destroy" &&
+      azapi_resource_action.unbind_issuer[0].method == "PATCH" &&
+      azapi_resource_action.unbind_issuer[0].resource_id == azurerm_container_app.host.id &&
+      length(azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.customDomains) == 0 &&
       length(azurerm_container_app_environment_managed_certificate.issuer) == 1 &&
       azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].bindingType == "SniEnabled" &&
       azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].name == "accounts.example.org" &&
@@ -135,6 +141,7 @@ run "defaults" {
       azurerm_container_app.worker.template[0].container[0].memory == "0.5Gi" &&
       azurerm_container_app_environment.worker.internal_load_balancer_enabled &&
       length(azapi_update_resource.issuer_tls) == 0 &&
+      length(azapi_resource_action.unbind_issuer) == 0 &&
       length([for r in azurerm_network_security_group.apps_egress.security_rule :
         r.name if r.destination_address_prefix == "AzurePlatformDNS" && r.destination_port_range == "53" &&
       r.protocol == "*" && r.access == "Allow" && r.direction == "Outbound"]) == 1
@@ -152,8 +159,70 @@ run "invalid_region" {
 run "unschedulable_dedicated" {
   command = plan
   variables {
-    runtime_cpu          = { host = 4, worker = 4 }
+    runtime_cpu          = { host = 3.75, worker = 4 }
     dedicated_memory_gib = { host = 4, worker = 4 }
   }
   expect_failures = [azurerm_container_app.host, azurerm_container_app.worker]
+}
+
+run "dedicated_boundary" {
+  command = plan
+  variables {
+    runtime_cpu          = { host = 3.5, worker = 3.5 }
+    dedicated_memory_gib = { host = 30, worker = 30 }
+  }
+  assert {
+    condition = alltrue([for app in [azurerm_container_app.host, azurerm_container_app.worker] :
+    app.template[0].container[0].cpu == 3.5 && app.template[0].container[0].memory == "30Gi"])
+    error_message = "Dedicated request boundary changed."
+  }
+}
+
+# Both providers are mocked. Keep all three steps together so OpenTofu carries state through rotation and removal.
+run "issuer_add" {
+  command = apply
+  variables {
+    issuer_uri      = "https://first.example.org"
+    issuer_dns_zone = { name = "example.org", resource_group = "dns" }
+  }
+  assert {
+    condition = (
+      azapi_resource_action.unbind_issuer[0].when == "destroy" &&
+      azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].name == "first.example.org"
+    )
+    error_message = "Initial binding must have a registered cleanup."
+  }
+}
+
+run "issuer_rotate" {
+  command = apply
+  variables {
+    issuer_uri      = "https://second.example.org"
+    issuer_dns_zone = { name = "example.org", resource_group = "dns" }
+  }
+  plan_options {
+    replace = [azurerm_container_app_custom_domain.issuer[0], azurerm_container_app_environment_managed_certificate.issuer[0]]
+  }
+  assert {
+    condition = (
+      azapi_resource_action.unbind_issuer[0].resource_id == azurerm_container_app.host.id &&
+      azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].name == "second.example.org" &&
+      azurerm_container_app_environment_managed_certificate.issuer[0].subject_name == "second.example.org"
+    )
+    error_message = "The replacement must bind the new hostname on the same Host and register cleanup."
+  }
+}
+
+run "issuer_remove" {
+  command = apply
+  assert {
+    condition = (
+      length(azapi_resource_action.unbind_issuer) == 0 &&
+      length(azapi_update_resource.issuer_tls) == 0 &&
+      length(azurerm_container_app_environment_managed_certificate.issuer) == 0 &&
+      length(azurerm_container_app_custom_domain.issuer) == 0 &&
+      local.issuer_host == local.default_host
+    )
+    error_message = "Removing the custom issuer must leave only the generated hostname."
+  }
 }

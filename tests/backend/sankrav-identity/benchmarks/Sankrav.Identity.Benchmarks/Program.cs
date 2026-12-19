@@ -58,6 +58,7 @@ public class PlatformHotPathBenchmarks
 public static class Program
 {
     public const long MaxCleanRedactionBytesPerOp = 0;
+    public const long MaxSensitiveEventBytesPerOp = 2048;
     public const long MaxSecurityHeadersBytesPerOp = 1024;
 
     public static int Main(string[] args)
@@ -74,26 +75,22 @@ public static class Program
 
     private static int RunAllocationGate()
     {
-        var redactor = new LogEventRedactor(maskPersonalData: true);
-        const string clean = "Readiness probe succeeded for host component";
+        var benchmarks = new PlatformHotPathBenchmarks();
         const int iterations = 10_000;
-
-        var log = new LogEvent(
-            DateTimeOffset.UtcNow, LogEventLevel.Information, null, new MessageTemplateParser().Parse("Ready {Component} {Status}"),
-            [new LogEventProperty("Component", new ScalarValue("host")), new LogEventProperty("Status", new ScalarValue(200))]);
 
         // Warmup
         for (var i = 0; i < 500; i++)
         {
-            _ = redactor.Redact(log);
-            _ = redactor.ScrubText(clean);
+            _ = benchmarks.RedactSensitiveEvent();
+            _ = benchmarks.RedactStructuredEvent();
+            _ = benchmarks.RedactCleanText();
         }
 
         var beforeClean = GC.GetAllocatedBytesForCurrentThread();
         var sw = Stopwatch.StartNew();
         for (var i = 0; i < iterations; i++)
         {
-            _ = redactor.ScrubText(clean);
+            _ = benchmarks.RedactCleanText();
         }
 
         sw.Stop();
@@ -102,11 +99,19 @@ public static class Program
         var beforeEvent = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < iterations; i++)
         {
-            _ = redactor.Redact(log);
+            _ = benchmarks.RedactStructuredEvent();
         }
 
         var eventBytes = (GC.GetAllocatedBytesForCurrentThread() - beforeEvent) / iterations;
         Console.WriteLine($"Structured Redact(LogEvent): {eventBytes} B/op (limit 1024 B/op)");
+        var beforeSensitive = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+        {
+            _ = benchmarks.RedactSensitiveEvent();
+        }
+
+        var sensitiveBytes = (GC.GetAllocatedBytesForCurrentThread() - beforeSensitive) / iterations;
+        Console.WriteLine($"Sensitive Redact(LogEvent): {sensitiveBytes} B/op (limit {MaxSensitiveEventBytesPerOp} B/op)");
         var headerContext = new DefaultHttpContext();
         headerContext.Request.Path = "/health/ready";
         for (var i = 0; i < 500; i++)
@@ -130,7 +135,9 @@ public static class Program
         Console.WriteLine(
             $"SecurityHeaders: {headersAllocPerOp} B/op (limit {MaxSecurityHeadersBytesPerOp} B/op)");
 
-        if (eventBytes > 1024 || cleanAllocPerOp > MaxCleanRedactionBytesPerOp
+        if (eventBytes > 1024
+            || sensitiveBytes > MaxSensitiveEventBytesPerOp
+            || cleanAllocPerOp > MaxCleanRedactionBytesPerOp
             || headersAllocPerOp > MaxSecurityHeadersBytesPerOp)
         {
             Console.Error.WriteLine("Allocation gate exceeded.");

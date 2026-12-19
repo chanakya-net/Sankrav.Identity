@@ -26,13 +26,14 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
             var value = response.Value?.Value;
             return string.IsNullOrEmpty(value) ? Errors.KeyCustody.KeyNotFound : value;
         }
-        catch (RequestFailedException ex) when (ex.Status == 404)
-        {
-            return Errors.KeyCustody.KeyNotFound;
-        }
         catch (Exception ex) when (SecretTransport.IsUnavailable(ex, cancellationToken))
         {
             return Errors.Platform.SecretStoreUnavailable;
+        }
+        catch (Exception ex) when (ex is RequestFailedException or AggregateException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return PermanentFailure(ex);
         }
     }
 
@@ -60,7 +61,19 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         {
             return Errors.Platform.SecretStoreUnavailable;
         }
+        catch (Exception ex) when (ex is RequestFailedException or AggregateException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return PermanentFailure(ex);
+        }
     }
+
+    private static Error PermanentFailure(Exception exception) => exception switch
+    {
+        RequestFailedException { Status: 404 } => Errors.KeyCustody.KeyNotFound,
+        RequestFailedException { Status: 401 or 403 } => Errors.KeyCustody.KeyRevoked,
+        _ => Errors.KeyCustody.KeyMaterialInvalid,
+    };
 
     public async Task<bool> SecretExistsAsync(string secretName, CancellationToken cancellationToken)
     {
@@ -84,8 +97,10 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
 
             return false;
         }
-        catch (Exception ex) when (SecretTransport.IsUnavailable(ex, cancellationToken))
+        catch (Exception ex) when (ex is RequestFailedException or AggregateException
+            || SecretTransport.IsUnavailable(ex, cancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return false;
         }
     }
@@ -97,6 +112,12 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
 public static class SecretTransport
 {
     public static bool IsUnavailable(Exception exception, CancellationToken caller) =>
-        !caller.IsCancellationRequested && exception is RequestFailedException or Azure.Identity.AuthenticationFailedException
-            or HttpRequestException or AggregateException or OperationCanceledException or TimeoutException or IOException;
+        !caller.IsCancellationRequested && exception switch
+        {
+            RequestFailedException request => request.Status is 0 or 408 or 429 or >= 500,
+            AggregateException aggregate => aggregate.InnerExceptions.Count > 0
+                && aggregate.InnerExceptions.All(inner => IsUnavailable(inner, caller)),
+            _ => exception is Azure.Identity.AuthenticationFailedException or HttpRequestException
+                or OperationCanceledException or TimeoutException or IOException,
+        };
 }

@@ -125,6 +125,12 @@ secret versions first. Missing historical DP keys can invalidate sessions. Stop 
 During signing-key rotation, load and verify the overlap key set on all replicas before activating a new key.
 Retain old verification keys through the longest credential lifetime plus overlap. Roll connection-secret revisions
 one service at a time, verify a fresh connection and retire old credentials after the prior replicas drain.
+On a suspected signing or encryption key compromise, drain the affected replicas immediately. Disable the
+secret and rotate the key. A healthy replica normally reloads every five minutes. At refresh, a 401 or 403
+withdraws the complete credential set and clears cached server options. Check secret status, networking and
+RBAC because an access denial alone cannot establish compromise. Transport failures, throttling and server
+errors retain the last complete set while readiness fails. Verify the new keys, readiness and JWKS on every
+replica before resuming traffic. Withdrawal cannot invalidate previously issued credentials at downstream clients.
 The Azure steps still require an approved test subscription and a second operator.
 
 ### Custom issuer and remote soak verification
@@ -133,11 +139,20 @@ After an approved deployment, compare the Host's ingress `customDomains` entry a
 `SniEnabled` and the full managed certificate resource ID. The dedicated Host owns this list. Inspect the plan
 before adding aliases. Confirm the DNS CNAME, verification TXT and full certificate chain from outside the VNet.
 Check that discovery advertises the same HTTPS issuer and that its JWKS endpoint works. Keep traffic off an
-unbound hostname. Verify the next plan detects any binding drift. Teardown must account for certificate
-dependencies and remove the binding before removing an in-use certificate.
+unbound hostname. Verify the next plan detects any binding drift. Keep inline secrets out of the Host app.
+
+For state created before the cleanup action existed, apply this configuration with the existing issuer
+unchanged first. Confirm `azapi_resource_action.unbind_issuer[0]` is in state before rotation or removal.
+Drain traffic and review the replacement plan. The cleanup PATCH clears **all** custom domains on this Host.
+Stop if there are unmanaged aliases. On rotation the plan must replace the cleanup action and TLS binding,
+even when the app ID stays the same. If manually replacing the certificate, replace the hostname registration
+in the same plan so the hostname is present for issuance. Verify that the old binding clears before certificate
+deletion. Recheck the new binding, public handshake, discovery and client configuration before restoring traffic.
+After removal verify the generated hostname and issuer. After full teardown check for leftover certificates and DNS.
 
 Use `scripts/perf/load-soak.py` from the repository root. An HTTPS Host URL alone selects staging mode and
-never reads Compose secrets. Pass an optional HTTPS Worker URL only from a runner with private access.
+never reads Compose secrets. Only supply `--worker-url` for a separate staging service with HTTP ingress over TLS.
+The Azure Worker has no HTTP ingress. Monitor it through `--azure-worker-id` alone.
 Azure mode requires both app resource IDs, an authenticated Azure CLI and read access to Azure Monitor.
 
 ```sh
@@ -146,7 +161,12 @@ python3 scripts/perf/load-soak.py --host-url "$ISSUER" --azure-host-id "$HOST_ID
 ```
 
 The runner warms each endpoint, measures the initial request count and uses 50 requests per endpoint per round.
-It checkpoints the report each minute. A failed batch is retried once on fresh connections and recorded even
-after recovery. Metrics are collected at the end, including failure paths. Check incomplete windows, first-minute
-restart deltas and lost pods against Azure scaling events. Expected scale-in can also cause a continuity failure.
+It checkpoints the report each minute. A transport failure evicts the failed connection and allows one batch
+retry. Successful retries appear under `recovered_reconnects` with their phase and do not fail the run. A non-200
+response or exhausted retry fails the batch once. Inspect `request_failures` for individual attempts.
+Collection continues through request failures. Azure Monitor queries include a five-minute baseline. Inspect
+one-minute restart deltas and resets from the baseline onward and check lost pods against scaling events.
+Expected scale-in can also cause a continuity failure. The runner waits for late CPU, memory and restart
+samples twice for 30 seconds each. A remaining gap or missing tail for any replica fails the run.
+Memory regression uses full minutes after warm-up and the initial burst. Growth warnings prompt review.
 Retain failed runs and explain material changes in the [growth log](evidence/platform-review/README.md).

@@ -1,6 +1,7 @@
 """Exercise only the isolated Compose test sinks, using synthetic restored rows."""
 import json
 import subprocess
+import sys
 import time
 import urllib.request
 import uuid
@@ -10,7 +11,7 @@ def sql(text):
     return subprocess.check_output([
         "docker", "compose", "exec", "-T", "identity-postgres", "psql", "-XAtq",
         "-v", "ON_ERROR_STOP=1", "-U", "identity_host_runtime", "sankrav_identity"
-    ], input=text, text=True).strip()
+    ], input=text, text=True, timeout=15).strip()
 
 
 def read(url):
@@ -33,7 +34,7 @@ if __name__ == "__main__":
     for path in ("internal", "Internal/platform/switches", "INTERNAL/test-sink/messages", "internal/diagnostics/allocated-bytes"):
         check_edge(path, 404)
     unauthenticated = subprocess.check_output([
-        "curl", "--silent", "--noproxy", "*", "--output", "/dev/null", "--write-out", "%{response_code}",
+        "curl", "--silent", "--max-time", "10", "--noproxy", "*", "--output", "/dev/null", "--write-out", "%{response_code}",
         "http://127.0.0.1:5100/internal/diagnostics/allocated-bytes"
     ], text=True)
     if unauthenticated != "401":
@@ -64,5 +65,11 @@ if __name__ == "__main__":
             raise RuntimeError("Unexpected simulator captures")
     finally:
         # Delete only this run's synthetic rows so the retry loop cannot distort later measurements.
-        sql(f"DELETE FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'")
+        primary = sys.exc_info()[1]
+        try:
+            sql(f"DELETE FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'")
+        except (OSError, subprocess.SubprocessError) as cleanup:
+            if primary is None:
+                raise
+            print(f"Cleanup failed for synthetic batch {tag} ({type(cleanup).__name__})", file=sys.stderr)
     print("TLS edge, SMTP, SMS simulator, restored-row allowlists and malformed recipients passed")

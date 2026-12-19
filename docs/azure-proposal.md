@@ -33,15 +33,21 @@ under the same workload before and after resizing. Increase resources when those
 | Higher throughput or memory demand | 2 vCPU | 4 GiB |
 
 These examples follow the [Container Apps resource combinations](https://learn.microsoft.com/en-us/azure/container-apps/containers#configuration).
-For example, set `runtime_cpu = { host = 2, worker = 1 }` in deployment inputs. Memory follows the Consumption ratio.
-Review the separate managed heap settings with GC measurements when resizing. Heap limits cover only managed memory.
+For example, set `runtime_cpu = { host = 2, worker = 1 }` to allocate 4 GiB and 2 GiB on Consumption.
+For 1 vCPU with 4 GiB, set the selected CPU to 1 and use `dedicated_memory_gib = { host = 4 }` for a
+Dedicated E4 Host. The E4 configuration reserves room for node overhead by limiting each request to 3.5 vCPUs
+and 30 GiB. These are planning limits for that profile only. Confirm actual node capacity and regional availability.
+Select a larger profile if measurements justify more resources and update the cost estimate.
+Each service defaults to a managed heap limit of 65% of its container RAM. Server GC defaults on at 2 vCPUs.
+Override these defaults in `runtime_limits` with the DB pool and replica bounds. The 64/32 MiB caps live only in
+Compose. See [runtime verification and examples](evidence/platform-review/runtime-follow-up.md).
 Recalculate cost for the selected sizes and replica counts before provisioning. The examples authorize no deployment.
 
 ## Architecture (`infra/tofu/main.tf`)
 
 - **Dedicated Container Apps & Jobs:**
-  - `Sankrav.Identity.Host`: `0.25` vCPU / `0.5Gi` Azure minimum (`DOTNET_GCHeapHardLimit=0x4000000`, 64 MiB), external HTTPS ingress (`allow_insecure_connections = false`), `AllowedHosts` pinned to the environment issuer host, explicit `Host` headers on `/health/live` and `/health/ready` probes, `IdentityPlatform__ExposeInternalEndpoints=false` (returns `404` on `/internal/*` at the app edge), `TrustedProxyCidrs=["10.42.0.0/23"]`, 1–4 replicas.
-  - `Sankrav.Identity.Worker`: `0.25` vCPU / `0.5Gi` Azure minimum (`DOTNET_GCHeapHardLimit=0x2000000`, 32 MiB), no public ingress, `AllowedHosts=localhost;127.0.0.1`, explicit `Host: localhost` header on probes, 1–2 replicas.
+  - `Sankrav.Identity.Host`: Configurable via `var.runtime_cpu.host` (starting Consumption estimate `0.25` vCPU / `0.5Gi`, scalable to `1–2+` vCPU and higher RAM as needed; default heap 65%), external HTTPS ingress (`allow_insecure_connections = false`), `AllowedHosts` includes the issuer, the generated Container Apps hostname and any explicitly configured additional hosts, explicit `Host` headers on `/health/live` and `/health/ready` probes, `IdentityPlatform__ExposeInternalEndpoints=false` (returns `404` on `/internal/*` at the app edge), `TrustedProxyCidrs=["10.42.0.0/23"]`, 1–4 replicas.
+  - `Sankrav.Identity.Worker`: Configurable via `var.runtime_cpu.worker` (starting Consumption estimate `0.25` vCPU / `0.5Gi`, scalable to `1–2+` vCPU and higher RAM as needed; default heap 65%), no public ingress, `AllowedHosts=localhost;127.0.0.1`, explicit `Host: localhost` header on probes, 1–2 replicas.
   - `caj-id-migrate`: One-shot Container Apps Job running `deploy` (`migrate` + `apply-grants` + `verify-schema`) before Host/Worker rollouts.
   - `caj-id-switches`: Separate non-DDL Container Apps Job running `list-switches` / `set-switch` under `identity_host_runtime` (cannot run DDL or modify `identity_feature_switch_audits`), deriving the audit actor automatically from PostgreSQL `current_user` + `CONTAINER_APP_JOB_EXECUTION_NAME`.
   - `caj-id-bootstrap`: Separate one-time bootstrap job creating the 4 least-privilege roles (`identity_deployer`, `identity_host_runtime`, `identity_worker_runtime`, `identity_readonly_ops`) and transferring `public` schema ownership to `identity_deployer` (including PostgreSQL 16+ non-superuser `GRANT`/`REVOKE` membership handling, verified against PostgreSQL 17).
@@ -56,7 +62,7 @@ Recalculate cost for the selected sizes and replica counts before provisioning. 
     - `uami-sankrav-identity-bootstrap`: Bootstrap admin DB connection + 4 role passwords only (used for one-time role provisioning, removable afterward).
   - During initial secret population, operators either run inside the VNet or temporarily supply `var.bootstrap_operator_ip_cidrs` (empty by default so `public_network_access_enabled = false` in steady state).
 - **Network & Egress Controls (`nsg-identity-apps`):**
-  - Allows outbound TCP to PostgreSQL subnet (`10.42.2.0/24:5432`), Private Endpoints subnet (`10.42.3.0/24:443`), `AzureActiveDirectory:443`, `AzureMonitor:443`, `AzureContainerRegistry:443`, MicrosoftContainerRegistry, AzureFrontDoor.FirstParty and regional Storage over HTTPS, plus any explicitly supplied `var.approved_egress_cidrs` (empty by default until email/SMS providers are approved). Priority 4000 denies all other `Internet` outbound.
+  - Allows outbound TCP to PostgreSQL subnet (`10.42.2.0/24:5432`), Private Endpoints subnet (`10.42.3.0/24:443`), `AzureActiveDirectory:443`, `AzureMonitor:443`, `AzureContainerRegistry:443`, MicrosoftContainerRegistry, AzureFrontDoor.FirstParty and regional Storage over HTTPS, and platform DNS on TCP/UDP port 53. Only the Worker subnet can use `var.approved_egress_cidrs` over HTTPS. This list starts empty. Priority 4000 denies all other `Internet` outbound.
   - *Verification note:* The following Azure platform behaviours have not yet been verified against a live subscription and must be confirmed on the first `tofu plan`/`apply` in the approved Azure test subscription:
     1. Secret-scoped RBAC role assignments created before the target secrets exist, and whether per-secret `Key Vault Secrets User` permits `GetPropertiesOfSecretVersionsAsync` (used by metadata-only readiness probes; fails closed if denied).
     2. Key Vault private endpoint resolution and Container Apps platform egress requirements under `nsg-identity-apps`.
@@ -67,11 +73,24 @@ Recalculate cost for the selected sizes and replica counts before provisioning. 
 ## Deployment inputs and remaining verification
 
 The workload profile uses a delegated subnet and the [documented platform dependencies](https://learn.microsoft.com/en-us/azure/container-apps/firewall-integration).
-The NSG applies to the entire environment. Keep provider CIDRs empty pending per-workload egress isolation.
+Host and jobs use 10.42.0.0/23. Worker uses an internal-only Container Apps environment on 10.42.4.0/23 with an internal load balancer.
+The shared NSG permits provider CIDRs only from the Worker subnet and explicitly permits platform DNS.
+The shared infrastructure destinations remain reachable from both environments. Verify the actual egress paths
+with live DNS, registry pulls and service endpoints before enabling a provider.
 Supply an existing regional RBAC-mode registry, its login server and digest-pinned images. Each workload has its own
 pull identity. Provide a Host image with the approved breach list at the configured absolute path.
-By default the issuer uses the Container Apps HTTPS hostname. A custom issuer requires separately approved DNS,
-custom domain binding and certificate verification before changing the issuer. Do this before registering clients.
+By default the issuer uses the Container Apps HTTPS hostname. Set `issuer_dns_zone` with a custom issuer. The definitions create the CNAME and verification TXT records,
+the hostname and an Azure-managed certificate. After issuance, `azapi_update_resource.issuer_tls` explicitly
+sets the Host ingress binding to `SniEnabled` with that managed certificate ID. AzureRM registers the
+hostname and leaves those two fields to AzAPI. The binding ignores casing differences in ARM IDs.
+The Host owns the entire custom domain list. Keep inline secrets out of the Host definition because the
+binding update reads and rewrites the app. The plan test checks that the Host has no inline secrets.
+Before binding, OpenTofu registers a [destroy action](https://github.com/Azure/terraform-provider-azapi/blob/v2.14.0/docs/resources/resource_action.md).
+On rotation, removal or teardown it clears the custom domains with an ingress
+[PATCH](https://learn.microsoft.com/en-us/rest/api/resource-manager/containerapps/container-apps/update?view=rest-resource-manager-containerapps-2025-07-01)
+before deleting the certificate. Treat issuer rotation as a traffic cutover. See the [runbook](runbook.md#custom-issuer-and-remote-soak-verification).
+Verify the certificate ID, SNI handshake and discovery document before registering clients. A mocked plan can
+check the requested configuration but cannot verify Azure issuance or TLS. The generated hostname remains allowed for health and diagnostics.
 Host scales on HTTP concurrency and Worker on CPU. Verify both rules under load. Local validation of the definitions
 does not verify Azure provisioning, per-secret access or ingress. Budget and operations reviews are still open.
 
@@ -83,7 +102,10 @@ does not verify Azure provisioning, per-secret access or ingress. Budget and ope
 | Container Apps (`host` + `worker` + 3 manual jobs) | 0.25 vCPU / 0.5Gi Azure floor | ~$16–26 |
 | Azure Key Vault + Private Endpoint | Standard, RBAC + Private DNS | ~$8–12 |
 | Log Analytics | PerGB2018, 30-day retention, redacted logs | ~$3–8 |
-| **Total (Test)** | | **~$45–71 / month** |
+| **Total (Test)** | | **~$45–71 / month (historical estimate)** |
+
+The historical estimate excludes the new Worker environment and any Dedicated nodes. Reprice the selected
+resources, diagnostic ingestion, monitoring and network costs before approval. Supply the alert action group ID.
 
 ## Preconditions Before Provisioning
 

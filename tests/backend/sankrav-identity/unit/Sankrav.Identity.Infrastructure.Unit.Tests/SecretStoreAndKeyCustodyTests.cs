@@ -9,6 +9,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Sankrav.Identity.Application.Common.Interfaces;
 using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Application.Features.Health;
 using Sankrav.Identity.Domain.Common.Errors;
 using Sankrav.Identity.Domain.Enums;
 using Sankrav.Identity.Infrastructure.Persistence;
@@ -116,6 +117,41 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         Assert.False(await sut.SecretExistsAsync("missing", CancellationToken.None));
         Assert.False(await sut.SecretExistsAsync(" ", CancellationToken.None));
         Assert.True(await sut.IsHealthyAsync(CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(408, true)]
+    [InlineData(429, true)]
+    [InlineData(500, true)]
+    [InlineData(503, true)]
+    [InlineData(401, false)]
+    [InlineData(403, false)]
+    [InlineData(404, false)]
+    public void VaultFailures_OnlyTransportErrorsAreTransient(int status, bool transient)
+    {
+        var error = new RequestFailedException(status, "fixture");
+        Assert.Equal(transient, SecretTransport.IsUnavailable(error, default));
+        Assert.Equal(transient, SecretTransport.IsUnavailable(new AggregateException(new HttpRequestException(), error), default));
+    }
+
+    [Fact]
+    public async Task InvalidReload_WithdrawsRingHealthAndInvalidatesReadiness()
+    {
+        var store = Substitute.For<ISecretStore>();
+        store.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var settings = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+        settings.CurrentValue.Throws(new OptionsValidationException("", typeof(SecretStoreOptions), ["Invalid key ID"]));
+        var ring = new KeyRingHealthProbe(store, settings, TimeProvider.System);
+        ring.MarkHealthy();
+        using var cache = new ReadinessCache();
+        var platform = Options.Create(new IdentityPlatformOptions { RequireKeyRing = true });
+        using var service = new SecretHealthMonitor(store, ring, platform, cache);
+        await service.StartAsync(default);
+        await service.StopAsync(default);
+        Assert.False(service.IsHealthy);
+        Assert.False(ring.IsHealthy);
+        Assert.Equal(1, cache.Generation);
     }
 
     [Fact]

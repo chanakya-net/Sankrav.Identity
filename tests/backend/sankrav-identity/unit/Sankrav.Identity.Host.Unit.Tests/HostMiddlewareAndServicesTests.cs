@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -72,6 +73,31 @@ public sealed class HostMiddlewareAndServicesTests
         await middleware.InvokeAsync(invalidContext);
         Assert.NotEqual("bad header\r\ninjected", invalidContext.TraceIdentifier);
         Assert.False(string.IsNullOrWhiteSpace(invalidContext.TraceIdentifier));
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task RequestAbort_SuppressesWritesAndOnlySilencesClientCancellation(bool aborted, bool cancellation, bool logged)
+    {
+        var logger = Substitute.For<ILogger<SafeExceptionHandlingMiddleware>>();
+        logger.IsEnabled(LogLevel.Warning).Returns(true);
+        var context = new DefaultHttpContext { RequestAborted = new CancellationToken(aborted), Response = { Body = new MemoryStream() } };
+        Exception failure = cancellation ? new OperationCanceledException() : new InvalidOperationException("private");
+        var middleware = new SafeExceptionHandlingMiddleware(_ => throw failure, new SafeErrorFactory(), logger);
+        await middleware.InvokeAsync(context);
+        Assert.Equal(aborted, context.Response.Body.Length == 0);
+        Assert.Equal(aborted ? 200 : 500, context.Response.StatusCode);
+        var calls = logger.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(ILogger.Log)).ToList();
+        Assert.Equal(logged ? 1 : 0, calls.Count);
+        if (logged)
+        {
+            var args = calls.Single().GetArguments();
+            Assert.Equal(LogLevel.Warning, args[0]);
+            Assert.Contains(failure.GetType().Name, args[2]?.ToString(), StringComparison.Ordinal);
+            Assert.Null(args[3]);
+        }
     }
 
     [Fact]

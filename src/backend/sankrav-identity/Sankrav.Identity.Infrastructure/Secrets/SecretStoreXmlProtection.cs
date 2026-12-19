@@ -60,7 +60,7 @@ public sealed class KeyRingHealthProbe(
         // Metadata-only existence check; never latch _isHealthy=false on a transient Key Vault error
         // so replicas recover automatically once the transient outage or throttle clears.
         var exists = await secretStore.SecretExistsAsync(
-            $"{SecretStoreXmlEncryptor.MasterKeyPrefix}{keyId.Trim()}",
+            $"{SecretStoreXmlEncryptor.MasterKeyPrefix}{keyId}",
             cancellationToken);
         if (exists)
         {
