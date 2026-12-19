@@ -100,6 +100,7 @@ public sealed class Program
         app.UseCors(IdentityHostExtensions.DefaultDenyCorsPolicy);
         app.UseRateLimiter();
         app.UseAuthentication();
+        app.UseMiddleware<PortalLocalizationMiddleware>();
         app.UseAuthorization();
         app.UseAntiforgery();
 

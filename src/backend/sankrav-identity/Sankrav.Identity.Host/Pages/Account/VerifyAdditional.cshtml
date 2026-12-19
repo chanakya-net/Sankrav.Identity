@@ -1,0 +1,139 @@
+@page
+@model VerifyAdditionalModel
+@{
+    ViewData["Title"] = Model.T("mfa.title");
+}
+@if (Model.IsStepUp)
+{
+    <p>@Model.T("mfa.stepup.instruction")</p>
+}
+else
+{
+    <p>@Model.T("mfa.totp.instruction")</p>
+}
+
+@if (Model.HasMfaEnrolled)
+{
+    <form method="post" asp-page-handler="Totp">
+        <input type="hidden" name="mode" value="@Model.Mode" />
+        <input type="hidden" name="target" value="@Model.Target" />
+        @if (Model.ReturnUrl is not null)
+        {
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        }
+        <label for="mfa-totp-code">@Model.T("mfa.totp.label")
+            <input id="mfa-totp-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
+        </label>
+        <button type="submit">@Model.T("mfa.totp.submit")</button>
+    </form>
+}
+
+@if (Model.IsStepUp)
+{
+    @if (!Model.StepUpRequiresMfa)
+    {
+        @if (Model.HasPassword)
+        {
+            <form method="post" asp-page-handler="StepUpPassword">
+                <input type="hidden" name="mode" value="@Model.Mode" />
+                <input type="hidden" name="target" value="@Model.Target" />
+                @if (Model.ReturnUrl is not null)
+                {
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                }
+                <label for="stepup-identifier">@Model.T("signin.identifier")
+                    <input id="stepup-identifier" name="identifier" autocomplete="username" required />
+                </label>
+                <label for="stepup-password">@Model.T("signin.password")
+                    <input id="stepup-password" type="password" name="password" autocomplete="current-password" required />
+                </label>
+                <button type="submit" class="@(Model.HasMfaEnrolled ? "btn-secondary" : "")">@Model.T("verify.submit")</button>
+            </form>
+        }
+        @if (Model.HasVerifiedPhone)
+        {
+            @if (Model.StepUpPhoneChallengeId is { } cid)
+            {
+                <p class="notice">@Model.TF("verify.destination", Model.MaskedPhone ?? "")</p>
+                <form method="post" asp-page-handler="StepUpVerifyPhone">
+                    <input type="hidden" name="mode" value="@Model.Mode" />
+                    <input type="hidden" name="target" value="@Model.Target" />
+                    <input type="hidden" name="challengeId" value="@cid" />
+                    @if (Model.ReturnUrl is not null)
+                    {
+                        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                    }
+                    <label for="stepup-phone-code">@Model.T("verify.code")
+                        <input id="stepup-phone-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
+                    </label>
+                    <button type="submit">@Model.T("verify.submit")</button>
+                </form>
+                <div id="resend-section">
+                    <p id="resend-countdown"
+                       aria-live="polite"
+                       data-countdown-seconds="@Model.Options.CooldownSeconds"
+                       data-countdown-template="@Model.T("verify.instruction")"
+                       data-countdown-ready="@Model.T("verify.resend.ready")">@Model.TF("verify.instruction", Model.Options.CooldownSeconds)</p>
+                    <form method="post" asp-page-handler="StepUpSendPhone">
+                        <input type="hidden" name="mode" value="@Model.Mode" />
+                        <input type="hidden" name="target" value="@Model.Target" />
+                        @if (Model.ReturnUrl is not null)
+                        {
+                            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                        }
+                        <button id="resend-button" type="submit" class="btn-secondary" disabled>@Model.T("verify.resend")</button>
+                    </form>
+                </div>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="StepUpSendPhone">
+                    <input type="hidden" name="mode" value="@Model.Mode" />
+                    <input type="hidden" name="target" value="@Model.Target" />
+                    @if (Model.ReturnUrl is not null)
+                    {
+                        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                    }
+                    <p>@Model.TF("mfa.stepup.phone.hint", Model.MaskedPhone ?? "")</p>
+                    <button type="submit" class="@(Model.HasPassword || Model.HasMfaEnrolled ? "btn-secondary" : "")">@Model.T("signin.sms.submit")</button>
+                </form>
+            }
+        }
+    }
+}
+
+@if (Model.HasMfaEnrolled)
+{
+    <details>
+        <summary>@Model.T("mfa.recovery.summary")</summary>
+        <form method="post" asp-page-handler="Recovery">
+            <input type="hidden" name="mode" value="@Model.Mode" />
+            <input type="hidden" name="target" value="@Model.Target" />
+            @if (Model.ReturnUrl is not null)
+            {
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+            }
+            <label for="mfa-recovery-code">@Model.T("mfa.recovery.label")
+                <input id="mfa-recovery-code" name="recoveryCode" autocomplete="one-time-code" required />
+            </label>
+            <button type="submit">@Model.T("mfa.recovery.submit")</button>
+        </form>
+    </details>
+    @if (!Model.IsStepUp)
+    {
+        <details>
+            <summary>@Model.T("mfa.lost.summary")</summary>
+            <p>@Model.T("mfa.lost.body")</p>
+        </details>
+    }
+}
+
+<form method="post" asp-page-handler="Cancel">
+    <input type="hidden" name="mode" value="@Model.Mode" />
+    <input type="hidden" name="target" value="@Model.Target" />
+    @if (Model.ReturnUrl is not null)
+    {
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+    }
+    <button type="submit" class="btn-secondary">@Model.T("mfa.cancel")</button>
+</form>

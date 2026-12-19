@@ -21,6 +21,12 @@ internal sealed class IdentityApplicationUserConfiguration : IEntityTypeConfigur
         builder.Property(x => x.DisplayName)
             .HasColumnName("display_name")
             .HasMaxLength(200);
+        builder.Property(x => x.GivenName)
+            .HasColumnName("given_name")
+            .HasMaxLength(100);
+        builder.Property(x => x.FamilyName)
+            .HasColumnName("family_name")
+            .HasMaxLength(100);
         builder.Property(x => x.CreatedAtUtc)
             .HasColumnName("created_at_utc")
             .IsRequired();
@@ -99,6 +105,7 @@ internal sealed class ClientRegistrationConfiguration : IEntityTypeConfiguration
         builder.PrimitiveCollection(x => x.KeyReferences).HasColumnName("key_references").IsRequired();
         builder.Property(x => x.Owner).HasColumnName("owner").HasMaxLength(128).IsRequired();
         builder.Property(x => x.Disabled).HasColumnName("disabled").HasDefaultValue(false).IsRequired();
+        builder.Property(x => x.SharedDeviceDefault).HasColumnName("shared_device_default").HasDefaultValue(false).IsRequired();
         builder.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(120).IsRequired();
         builder.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
         builder.Property<uint>("xmin").IsRowVersion();

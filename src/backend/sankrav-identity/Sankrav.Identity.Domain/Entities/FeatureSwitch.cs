@@ -9,6 +9,9 @@ public sealed class FeatureSwitch
     public const string ClientEmergencyDisable = "client_emergency_disable";
     public const string EventDelivery = "event_delivery";
     public const string ClosureProcessing = "closure_processing";
+    public const string MfaEnrollmentAvailable = "mfa_enrollment_available";
+    public const string MfaCustomerMandatory = "mfa_customer_mandatory";
+    public const string Passkeys = "passkeys";
 
     private FeatureSwitch()
     {

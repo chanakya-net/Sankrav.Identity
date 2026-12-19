@@ -5,6 +5,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Infrastructure.Persistence;
 
 namespace Sankrav.Identity.Infrastructure.Accounts;
@@ -17,7 +18,7 @@ internal sealed class ProofIssuer(
     IOptions<AccountOptions> options,
     IOptions<IdentityPlatformOptions> platform,
     AccountLimits limits,
-    NpgsqlDataSource database)
+    IPortalLocalizer? localizer = null)
 {
     private const string NewAccount = """
         WITH subject AS (
@@ -34,7 +35,7 @@ internal sealed class ProofIssuer(
         """ + AccountLimits.Counters + """
         , subject AS (
           SELECT u."Id" AS actor,security_revision FROM "AspNetUsers" u,gate
-          WHERE u."Id"=@actor AND security_revision=@rev AND "Status"='active' AND allowed AND NOT "TwoFactorEnabled"
+          WHERE u."Id"=@actor AND security_revision=@rev AND "Status"='active' AND allowed
             AND NOT EXISTS (SELECT FROM account_contact WHERE kind=@kind AND normalized=@value
               AND purpose='login' AND state='verified')
             AND NOT EXISTS (SELECT FROM account_quarantine WHERE kind=@kind AND normalized=@value)
@@ -57,7 +58,7 @@ internal sealed class ProofIssuer(
     private const string Existing = """
         WITH subject AS (
           SELECT "Id" AS actor,security_revision FROM "AspNetUsers"
-          WHERE "Id"=@actor AND security_revision=@rev AND "Status"=@status AND NOT "TwoFactorEnabled"
+          WHERE "Id"=@actor AND security_revision=@rev AND "Status"=@status
             AND ("Status"='active' OR NOT "ProtectedRecovery") FOR UPDATE
         ), destination AS (
           SELECT id,c.actor FROM account_contact c JOIN subject USING(actor)
@@ -105,7 +106,7 @@ internal sealed class ProofIssuer(
         var guidance = request.Purpose == ProofPurpose.Enrollment && current?.State == "verified";
         var sql = change ? Change + NewContact + Write :
             guidance ? Guidance : (current is null ? NewAccount + InsertContact + " RETURNING id,actor)," : Existing) + Write;
-        await using var cmd = database.CreateCommand(sql);
+        await using var cmd = limits.Database.CreateCommand(sql);
         var p = cmd.Parameters;
         if (change)
         {
@@ -118,18 +119,34 @@ internal sealed class ProofIssuer(
 
         var sms = plan.Address.Kind == "phone";
         var address = sms ? plan.Address.Normalized : plan.Address.Original;
+        var locale = ResolveLocale(request, current);
         BindSubject(request, plan, actor, p);
         p.AddWithValue("kind", plan.Address.Kind);
         p.AddWithValue("original", plan.Address.Original);
         p.AddWithValue("value", plan.Address.Normalized);
-        p.AddWithValue("notice", secrets.Seal(address, "Your Sankrav sign-in details changed. Contact support if this was not you."));
+        var noticeText = localizer?.RenderNotification(locale, NotificationTemplateKind.SecurityNotice)
+            ?? "Your Sankrav sign-in details changed. Contact support if this was not you.";
+        p.AddWithValue("notice", secrets.Seal(address, noticeText));
         p.AddWithValue("id", plan.Id);
         p.AddWithValue("purpose", request.Purpose.ToString());
         p.AddWithValue("sms", sms);
         p.AddWithValue("hash", NpgsqlDbType.Text, (object?)plan.Hash ?? DBNull.Value);
-        var body = await PrepareMessageAsync(request.Purpose, plan, address, p);
-        p.AddWithValue("payload", secrets.Seal(address, guidance ? "Your Sankrav account already exists. Sign in or reset." : body));
+        var body = await PrepareMessageAsync(request.Purpose, plan, address, locale, p);
+        var guidanceText = localizer?.RenderNotification(locale, NotificationTemplateKind.ExistingAccountGuidance)
+            ?? "Your Sankrav account already exists. Sign in or reset.";
+        p.AddWithValue("payload", secrets.Seal(address, guidance ? guidanceText : body));
         return await cmd.ExecuteScalarAsync(token) is true;
+    }
+
+    private string ResolveLocale(ProofRequest request, Candidate? candidate)
+    {
+        var requested = request.Registration?.Language ?? candidate?.Language ?? request.Recent?.Language;
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            return localizer?.Negotiate(requested, null, null) ?? requested;
+        }
+
+        return localizer?.DefaultLocale ?? "en-IN";
     }
 
     private static void BindSubject(ProofRequest request, IssuePlan plan, Guid actor, NpgsqlParameterCollection p)
@@ -141,7 +158,7 @@ internal sealed class ProofIssuer(
         p.AddWithValue("state", current?.State ?? "pending");
         p.AddWithValue("username", actor.ToString("N"));
         p.AddWithValue("name", request.Registration?.Name ?? "");
-        p.AddWithValue("language", request.Registration?.Language ?? "en");
+        p.AddWithValue("language", request.Registration?.Language ?? "en-IN");
         p.AddWithValue("stamp", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
         p.AddWithValue("contact", current?.Contact ?? Guid.NewGuid());
     }
@@ -150,6 +167,7 @@ internal sealed class ProofIssuer(
         ProofPurpose purpose,
         IssuePlan plan,
         string address,
+        string locale,
         NpgsqlParameterCollection p)
     {
         var config = options.Value;
@@ -184,6 +202,18 @@ internal sealed class ProofIssuer(
         }
 
         var url = $"{origin}/Account/Verify#{purpose}.{plan.Id:N}.{link}";
+        if (localizer is not null)
+        {
+            var kind = purpose switch
+            {
+                ProofPurpose.Enrollment => NotificationTemplateKind.EnrollmentEmail,
+                ProofPurpose.Reset => NotificationTemplateKind.PasswordResetEmail,
+                ProofPurpose.Phone => NotificationTemplateKind.PhoneOtpSms,
+                _ => NotificationTemplateKind.ContactChangeCode,
+            };
+            return localizer.RenderNotification(locale, kind, code, url);
+        }
+
         return purpose switch
         {
             ProofPurpose.Enrollment => $"Sankrav verification code: {code}\nOr confirm your registration at {url}",

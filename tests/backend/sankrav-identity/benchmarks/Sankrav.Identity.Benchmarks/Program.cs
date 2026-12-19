@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Domain.Entities;
+using Microsoft.Extensions.Options;
 using Sankrav.Identity.Infrastructure.Logging;
 using Sankrav.Identity.Infrastructure.Middleware;
 using Serilog.Events;
@@ -166,6 +168,9 @@ public static class Program
     public const long MaxSecurityHeadersBytesPerOp = 1024;
     public const long MaxClaimBuildBytesPerOp = 1024;
     public const long MaxTokenSignBytesPerOp = 16384;
+    public const long MaxInlineQrSvgBytesPerOp = 65536;
+    public const long MaxLocaleLookupBytesPerOp = 256;
+    public const long MaxTotpVerifyBytesPerOp = 1024;
 
     public static int Main(string[] args)
     {
@@ -184,13 +189,48 @@ public static class Program
     {
         var platformOk = MeasurePlatformHotPaths();
         var oidcOk = MeasureOidcHotPaths();
-        if (!platformOk || !oidcOk)
+        var portalOk = MeasurePortalHotPaths();
+        if (!platformOk || !oidcOk || !portalOk)
         {
             Console.Error.WriteLine("Allocation gate exceeded.");
             return 1;
         }
 
         return 0;
+    }
+
+    private static bool MeasurePortalHotPaths()
+    {
+        var localizer = new PortalLocalizer(Options.Create(new PortalOptions()));
+        foreach (var opt in localizer.SupportedLocales)
+        {
+            _ = localizer.GetString(opt.Code, "signin.title");
+        }
+
+        var secret = TotpAlgorithm.GenerateSecretBase32();
+        var uri = TotpAlgorithm.BuildOtpAuthUri("Sankrav Account", "a***e@sankrav.test", secret);
+        var now = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
+        TotpAlgorithm.TryBase32Decode(secret, out var keyBytes);
+        var code = TotpAlgorithm.ComputeCode(keyBytes, now.ToUnixTimeSeconds() / 30);
+
+        for (var i = 0; i < 200; i++)
+        {
+            _ = InlineQrSvgRenderer.RenderSvg(uri);
+            _ = localizer.GetString("hi-IN", "signin.title");
+            _ = TotpAlgorithm.TryVerifyCode(secret, code, now, null, out _);
+        }
+
+        var (qrBytes, qrUs) = Measure(1_000, () => _ = InlineQrSvgRenderer.RenderSvg(uri));
+        var (locBytes, locUs) = Measure(10_000, () => _ = localizer.GetString("hi-IN", "signin.title"));
+        var (totpBytes, totpUs) = Measure(5_000, () => _ = TotpAlgorithm.TryVerifyCode(secret, code, now, null, out _));
+
+        Console.WriteLine($"InlineQrSvgRender: {qrBytes} B/op ({qrUs:F2} us/op, limit {MaxInlineQrSvgBytesPerOp} B/op)");
+        Console.WriteLine($"PortalLocaleLookup: {locBytes} B/op ({locUs:F2} us/op, limit {MaxLocaleLookupBytesPerOp} B/op)");
+        Console.WriteLine($"TotpVerify: {totpBytes} B/op ({totpUs:F2} us/op, limit {MaxTotpVerifyBytesPerOp} B/op)");
+
+        return qrBytes <= MaxInlineQrSvgBytesPerOp
+            && locBytes <= MaxLocaleLookupBytesPerOp
+            && totpBytes <= MaxTotpVerifyBytesPerOp;
     }
 
     private static bool MeasurePlatformHotPaths()

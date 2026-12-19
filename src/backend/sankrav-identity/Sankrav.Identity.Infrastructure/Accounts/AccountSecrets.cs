@@ -8,6 +8,7 @@ public sealed class AccountSecrets(ISecretStore store)
 {
     private readonly Key _delivery = new(store, "account-delivery-v1");
     private readonly Key _proof = new(store, "account-proof-v1");
+    private readonly Key _mfa = new(store, "account-mfa-v1");
 
     // One bounded read per key even when multiple synchronous account operations start together.
     private sealed class Key(ISecretStore source, string name)
@@ -79,5 +80,33 @@ public sealed class AccountSecrets(ISecretStore store)
         var parts = Encoding.UTF8.GetString(clear).Split('\n', 2);
         CryptographicOperations.ZeroMemory(clear);
         return parts.Length == 2 ? (parts[0], parts[1]) : throw new CryptographicException();
+    }
+
+    public byte[] ProtectFactorSecret(string base32Secret)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(base32Secret);
+        var clear = Encoding.UTF8.GetBytes(base32Secret.Trim());
+        var data = new byte[28 + clear.Length];
+        RandomNumberGenerator.Fill(data.AsSpan(0, 12));
+        using var cipher = new AesGcm(_mfa.Value, 16);
+        cipher.Encrypt(data.AsSpan(0, 12), clear, data.AsSpan(28), data.AsSpan(12, 16));
+        CryptographicOperations.ZeroMemory(clear);
+        return data;
+    }
+
+    public string UnprotectFactorSecret(byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.Length < 29)
+        {
+            throw new CryptographicException();
+        }
+
+        var clear = new byte[data.Length - 28];
+        using var cipher = new AesGcm(_mfa.Value, 16);
+        cipher.Decrypt(data.AsSpan(0, 12), data.AsSpan(28), data.AsSpan(12, 16), clear);
+        var secret = Encoding.UTF8.GetString(clear);
+        CryptographicOperations.ZeroMemory(clear);
+        return secret;
     }
 }

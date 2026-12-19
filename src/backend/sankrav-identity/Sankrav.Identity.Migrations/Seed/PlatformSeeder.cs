@@ -16,7 +16,10 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             ('sms_delivery', true, 'Controls outbound SMS OTP delivery per deployment.', 'system:seed', @now),
             ('client_emergency_disable', false, 'Emergency kill switch for registered OIDC clients.', 'system:seed', @now),
             ('event_delivery', true, 'Controls outbound lifecycle event delivery per product endpoint.', 'system:seed', @now),
-            ('closure_processing', false, 'Destructive account closure processing (disabled until legal review).', 'system:seed', @now)
+            ('closure_processing', false, 'Destructive account closure processing (disabled until legal review).', 'system:seed', @now),
+            ('mfa_enrollment_available', true, 'Controls customer authenticator MFA enrollment availability.', 'system:seed', @now),
+            ('mfa_customer_mandatory', false, 'Controls mandatory customer MFA enforcement (off initially).', 'system:seed', @now),
+            ('passkeys', false, 'Controls passkey sign-in option (disabled until rollout).', 'system:seed', @now)
         ON CONFLICT (name) DO UPDATE
         SET description = EXCLUDED.description;
         """;
@@ -198,7 +201,7 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
             cancellationToken);
 
-        foreach (var name in new[] { "account-proof-v1", "account-delivery-v1" })
+        foreach (var name in new[] { "account-proof-v1", "account-delivery-v1", "account-mfa-v1" })
         {
             await EnsureSecretAsync(hostSecretStore, name, SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64, cancellationToken);
         }

@@ -1,6 +1,8 @@
 using Sankrav.Identity.Application;
+using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Infrastructure.Accounts;
 using Sankrav.Identity.Infrastructure.Oidc;
+using Sankrav.Identity.Infrastructure.Portal;
 using Sankrav.Identity.Application.Accounts;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -40,6 +42,7 @@ public static class DependencyInjection
         RegisterPersistence(services, platformOptions, roleKind);
         services.AddSingleton<AccountSecrets>();
         services.AddOptions<AccountOptions>().Bind(configuration.GetSection("Accounts")).ValidateOnStart();
+        services.AddOptions<PortalOptions>().Bind(configuration.GetSection(PortalOptions.SectionName));
         services.AddSingleton<IValidateOptions<AccountOptions>, AccountOptionsValidator>();
         services.AddSingleton<PasswordPolicy>();
         services.AddSingleton<IPasswordBlocklist>(sp => sp.GetRequiredService<PasswordPolicy>());
@@ -54,6 +57,9 @@ public static class DependencyInjection
             services.AddSingleton<CredentialWriter>();
             services.AddScoped<ProofIssuer>();
             services.AddScoped<IAccountStore, AccountStore>();
+            services.AddScoped<IPortalOperations, PortalStore>();
+            services.AddScoped<IMfaOperations, MfaStore>();
+            services.AddScoped<ISessionService, ProviderSessionStore>();
             services.AddOidcInfrastructure(configuration);
         }
         RegisterSecretsAndDataProtection(services, environment, roleKind);

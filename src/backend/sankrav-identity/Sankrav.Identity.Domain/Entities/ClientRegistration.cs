@@ -19,7 +19,8 @@ public sealed record ClientRegistrationSpec(
     IReadOnlyList<string> KeyReferences,
     string Owner,
     bool Disabled,
-    string UpdatedBy);
+    string UpdatedBy,
+    bool SharedDeviceDefault = false);
 
 public sealed class ClientRegistration
 {
@@ -57,10 +58,16 @@ public sealed class ClientRegistration
     public string[] KeyReferences { get; private set; } = [];
     public string Owner { get; private set; } = string.Empty;
     public bool Disabled { get; private set; }
+    public bool SharedDeviceDefault { get; private set; }
     public string UpdatedBy { get; private set; } = string.Empty;
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     public bool IsConfidential => string.Equals(ClientType, ConfidentialType, StringComparison.Ordinal);
+
+    public string? PrimaryOrigin() =>
+        RedirectUris.Length > 0 && Uri.TryCreate(RedirectUris[0], UriKind.Absolute, out var uri)
+            ? uri.GetLeftPart(UriPartial.Authority)
+            : null;
 
     public bool HasRedirectUri(string candidate) =>
         !string.IsNullOrEmpty(candidate) && Array.IndexOf(RedirectUris, candidate) >= 0;
@@ -123,6 +130,7 @@ public sealed class ClientRegistration
             KeyReferences = normalizedKeys,
             Owner = spec.Owner.Trim(),
             Disabled = spec.Disabled,
+            SharedDeviceDefault = spec.SharedDeviceDefault,
             UpdatedBy = spec.UpdatedBy.Trim(),
             UpdatedAtUtc = nowUtc,
         };

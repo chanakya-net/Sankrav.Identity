@@ -1,27 +1,66 @@
 @page
 @model VerifyModel
 @{
-    ViewData["Title"] = Model.Complete ? "All set" : "Verify your details";
+    ViewData["Title"] = Model.Complete ? Model.T("verify.complete.title") : Model.T("verify.title");
 }
 @if (Model.Complete)
 {
-    <p>Sign in to continue.</p>
+    <p>@Model.T("verify.complete.body")</p>
 }
 else
 {
-    <p id="instruction">Check your messages for the next step. You can request another message after @Model.Options.CooldownSeconds seconds.</p>
+    @if (!string.IsNullOrWhiteSpace(Model.MaskedDestination))
+    {
+        <p class="notice" data-masked-destination="@Model.MaskedDestination">@Model.TF("verify.destination", Model.MaskedDestination)</p>
+    }
+    <p id="instruction"
+       data-link-enrollment="@Model.T("verify.link.enrollment")"
+       data-link-reset="@Model.T("verify.link.reset")">@Model.T("verify.check_messages")</p>
     <form method="post" id="confirmation" hidden="@(Model.Purpose == ProofPurpose.Reset)">
         <input type="hidden" name="id" value="@Model.Id" />
         <input type="hidden" name="purpose" value="@Model.Purpose" />
+        <input type="hidden" name="mode" value="@Model.SessionMode" />
         @if (Model.ReturnUrl is not null)
         {
             <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
         }
-        <label id="code">Verification code<input name="value" autocomplete="one-time-code" inputmode="numeric" required /></label>
-        <small id="expiry">Codes expire after @(Model.Options.CodeSeconds / 60) minutes.</small>
-        <label hidden id="reset">New password<input name="password" type="password" autocomplete="new-password" disabled /></label>
-        <button>Confirm</button>
+        <label id="code" for="verify-code">@Model.T("verify.code")
+            <input id="verify-code" name="value" autocomplete="one-time-code" inputmode="numeric" required />
+        </label>
+        <small id="expiry">@Model.TF("verify.expiry", Math.Max(1, Model.Options.CodeSeconds / 60))</small>
+        <label hidden id="reset" for="verify-new-password">@Model.T("verify.new_password")
+            <input id="verify-new-password" name="password" type="password" autocomplete="new-password" disabled />
+        </label>
+        <button type="submit">@Model.T("verify.submit")</button>
     </form>
-    <script src="/verify.js" defer></script>
+    @if (Model.CanResend)
+    {
+        <div id="resend-section">
+            <p id="resend-countdown"
+               aria-live="polite"
+               data-countdown-seconds="@Model.Options.CooldownSeconds"
+               data-countdown-template="@Model.T("verify.instruction")"
+               data-countdown-ready="@Model.T("verify.resend.ready")">@Model.TF("verify.instruction", Model.Options.CooldownSeconds)</p>
+            <form method="post" asp-page-handler="Resend">
+                <input type="hidden" name="id" value="@Model.Id" />
+                <input type="hidden" name="purpose" value="@Model.Purpose" />
+                <input type="hidden" name="mode" value="@Model.SessionMode" />
+                @if (Model.ReturnUrl is not null)
+                {
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                }
+                <button id="resend-button" type="submit" class="btn-secondary" disabled>@Model.T("verify.resend")</button>
+            </form>
+        </div>
+    }
 }
-<nav><a asp-page="SignIn">Sign in</a><a asp-page="Create">Start again</a></nav>
+<nav class="actions">
+    <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
+    <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("verify.edit")</a>
+</nav>
+@section Scripts {
+    @if (!Model.Complete)
+    {
+        <script src="/verify.js" defer></script>
+    }
+}

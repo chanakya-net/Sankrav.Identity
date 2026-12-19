@@ -5,12 +5,22 @@ using Sankrav.Identity.Infrastructure.Observability;
 
 namespace Sankrav.Identity.Infrastructure.Accounts;
 
-internal sealed record Candidate(Guid Actor, Guid Contact, string State, string Status, long Revision, string? Hash, bool Protected);
+internal sealed record Candidate(
+    Guid Actor,
+    Guid Contact,
+    string State,
+    string Status,
+    long Revision,
+    string? Hash,
+    bool Protected,
+    string? Language = null);
 
 internal sealed record Resolution(bool Allowed, bool Blocked, Candidate? Candidate);
 
 internal sealed class AccountLimits(NpgsqlDataSource database, AccountSecrets secrets, IOptions<AccountOptions> settings)
 {
+    internal NpgsqlDataSource Database => database;
+    internal AccountOptions Settings => settings.Value;
     private static readonly System.Diagnostics.Metrics.Counter<long> Alerts =
         IdentityTelemetry.Meter.CreateCounter<long>("identity.sms.budget.alert");
 
@@ -38,7 +48,7 @@ internal sealed class AccountLimits(NpgsqlDataSource database, AccountSecrets se
 
     private const string Resolve = """
         WITH target AS MATERIALIZED (
-          SELECT c.actor,c.id,c.state,u."Status",u.security_revision,u."PasswordHash",u."ProtectedRecovery"
+          SELECT c.actor,c.id,c.state,u."Status",u.security_revision,u."PasswordHash",u."ProtectedRecovery",u."Language"
           FROM account_contact c JOIN "AspNetUsers" u ON u."Id"=c.actor
           WHERE c.kind=@kind AND c.normalized=@value AND c.purpose='login' AND (c.state='verified' OR c.state='pending')
           ORDER BY c.state DESC LIMIT 1
@@ -73,7 +83,8 @@ internal sealed class AccountLimits(NpgsqlDataSource database, AccountSecrets se
             reader.GetString(6),
             reader.GetInt64(7),
             reader.IsDBNull(8) ? null : reader.GetString(8),
-            reader.GetBoolean(9));
+            reader.GetBoolean(9),
+            reader.IsDBNull(10) ? null : reader.GetString(10));
         return new Resolution(reader.GetBoolean(0), reader.GetBoolean(2), candidate);
     }
 

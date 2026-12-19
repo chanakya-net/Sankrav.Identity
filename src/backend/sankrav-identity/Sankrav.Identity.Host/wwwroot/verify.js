@@ -13,9 +13,14 @@ if (match) {
     document.querySelector("#code").hidden = true;
     document.querySelector("#expiry").hidden = true;
     const reset = purpose === "Reset";
-    document.querySelector("#instruction").textContent = reset
-        ? "Choose a new password."
-        : "Only confirm if you created this account and chose its password yourself.";
+    const instruction = document.querySelector("#instruction");
+    if (instruction) {
+        instruction.textContent = reset
+            ? (instruction.getAttribute("data-link-reset") || "Choose a new password.")
+            : (instruction.getAttribute("data-link-enrollment") || "Only confirm if you created this account and chose its password yourself.");
+    }
+    const resend = document.querySelector("#resend-section");
+    if (resend) resend.hidden = true;
     document.querySelector("#reset").hidden = !reset;
     form.elements.password.disabled = !reset;
     form.elements.password.required = reset;

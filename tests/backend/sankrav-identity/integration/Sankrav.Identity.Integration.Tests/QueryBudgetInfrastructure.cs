@@ -27,6 +27,22 @@ public static class QueryBudgets
     public const int OidcDisabledClient = 0; // served from bounded registry cache
     public const int OidcRegistrySeedBatch = 1; // 1 set-based batch upsert
     public const int OidcPruningChunk = 1; // 1 bounded chunk delete
+    public const int PortalSignInGet = 0; // product name from registry cache
+    public const int PortalCreateGet = 0; // product name from registry cache
+    public const int PortalContinueAsGet = 1; // validation read carries masked identity
+    public const int PortalAccountHomeGet = 2; // validation + 1 projected profile read
+    public const int PortalPersonalDetailsGet = 2; // validation + 1 projected profile/contact read
+    public const int PortalSecurityGet = 2; // validation + 1 projected security/alerts read
+    public const int PortalDevicesGet = 2; // validation + 1 keyset sessions/bindings read
+    public const int PortalMfaBeginPost = 1; // validation only, secret in protected page state
+    public const int PortalMfaConfirmPost = 2; // validation + 1 atomic transaction (factor + 10 codes + rev)
+    public const int PortalMfaChallengePost = 2; // Trip 1 limits+factor; Trip 2 step+session+audit
+    public const int PortalRecoveryCodePost = 2; // Trip 1 limits+conditional consume; Trip 2 session+notice+audit
+    public const int PortalRemoveMethodPost = 2; // validation + 1 locked conditional removal
+    public const int PortalProfileUpdatePost = 2; // validation + 1 update+event+audit
+    public const int PortalAddEmailStartPost = 2; // validation + 1 Stage 3 contact challenge batch
+    public const int PortalAddEmailConfirmPost = 2; // validation + 1 Stage 3 contact verify transaction
+    public const int PortalSignOutActionPost = 2; // validation + 1 session/everywhere command
 
     public static void AssertWithinBudget(string operationName, int actualCount, int maxBudget)
     {

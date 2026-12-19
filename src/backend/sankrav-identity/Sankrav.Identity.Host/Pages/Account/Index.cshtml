@@ -1,0 +1,28 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = Model.T("home.title");
+    ViewData["WideLayout"] = true;
+}
+@if (Model.Profile is { } profile)
+{
+    <p>@Model.TF("home.welcome", string.IsNullOrWhiteSpace(profile.DisplayName) ? Model.T("brand.name") : profile.DisplayName)</p>
+    <p class="notice">@Model.T("home.shared_note")</p>
+    <div class="card">
+        <h2>@Model.T("nav.personal")</h2>
+        <p><strong>@profile.DisplayName</strong> · @profile.Language</p>
+        <a asp-page="/Account/PersonalDetails">@Model.T("nav.personal")</a>
+    </div>
+    <div class="card">
+        <h2>@Model.T("nav.security")</h2>
+        <a asp-page="/Account/Security">@Model.T("nav.security")</a>
+    </div>
+    <div class="card">
+        <h2>@Model.T("nav.devices")</h2>
+        <a asp-page="/Account/Devices">@Model.T("nav.devices")</a>
+    </div>
+    <div class="card">
+        <h2>@Model.T("nav.review")</h2>
+        <a asp-page="/Account/Review">@Model.T("nav.review")</a>
+    </div>
+}

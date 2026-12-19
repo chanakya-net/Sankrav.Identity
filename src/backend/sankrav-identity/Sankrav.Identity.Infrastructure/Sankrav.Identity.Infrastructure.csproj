@@ -37,4 +37,8 @@
     <PackageReference Include="WolverineFx.RuntimeCompilation" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sankrav.Identity.Integration.Tests" />
+  </ItemGroup>
+
 </Project>

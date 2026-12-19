@@ -1,0 +1,62 @@
+@page
+@model AddEmailModel
+@{
+    ViewData["Title"] = Model.T("addemail.title");
+}
+<p>@Model.TF("addemail.instruction", Model.ProductDisplayName ?? Model.T("brand.name"))</p>
+
+@if (Model.ChallengeId is { } cid)
+{
+    @if (!string.IsNullOrWhiteSpace(Model.MaskedEmail))
+    {
+        <p class="notice" data-masked-destination="@Model.MaskedEmail">@Model.TF("verify.destination", Model.MaskedEmail)</p>
+    }
+    <form method="post" asp-page-handler="Verify">
+        <input type="hidden" name="challengeId" value="@cid" />
+        @if (Model.ReturnUrl is not null)
+        {
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        }
+        <label for="addemail-code">@Model.T("verify.code")
+            <input id="addemail-code" name="code" autocomplete="one-time-code" inputmode="numeric" required />
+        </label>
+        <button type="submit">@Model.T("addemail.code.submit")</button>
+    </form>
+    @if (Model.CanResend)
+    {
+        <div id="resend-section">
+            <p id="resend-countdown"
+               aria-live="polite"
+               data-countdown-seconds="@Model.Options.CooldownSeconds"
+               data-countdown-template="@Model.T("verify.instruction")"
+               data-countdown-ready="@Model.T("verify.resend.ready")">@Model.TF("verify.instruction", Model.Options.CooldownSeconds)</p>
+            <form method="post" asp-page-handler="Resend">
+                @if (Model.ReturnUrl is not null)
+                {
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                }
+                <button id="resend-button" type="submit" class="btn-secondary" disabled>@Model.T("verify.resend")</button>
+            </form>
+        </div>
+    }
+}
+else
+{
+    <form method="post" asp-page-handler="Start">
+        @if (Model.ReturnUrl is not null)
+        {
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        }
+        <label for="addemail-input">@Model.T("addemail.label")
+            <input id="addemail-input" type="email" name="email" value="@Model.EmailHint" autocomplete="email" required />
+        </label>
+        <button type="submit">@Model.T("addemail.submit")</button>
+    </form>
+}
+
+@if (Model.CancelRedirectUrl is not null)
+{
+    <nav class="actions">
+        <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.TF("addemail.cancel", Model.ProductDisplayName ?? Model.T("brand.name"))</a>
+    </nav>
+}

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Domain.Entities;
 using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Host.Oidc;
@@ -22,6 +23,7 @@ namespace Sankrav.Identity.Host.Controllers;
 public sealed class OidcProtocolController(
     ISubjectProvider subjectProvider,
     ISessionProvider sessionProvider,
+    ISessionService sessionService,
     OidcClaimsBuilder claimsBuilder,
     OidcRequestStoreContext storeContext,
     TimeProvider clock) : ControllerBase
@@ -38,44 +40,26 @@ public sealed class OidcProtocolController(
         var cookieState = HttpContext.Items.TryGetValue(AccountCookie.ValidatedStateKey, out var rawCookie)
             ? rawCookie as AuthenticatedCookieState
             : null;
+        var now = clock.GetUtcNow();
         var reauthenticatedAfter = OidcReauthChallenge.ConsumeIfFreshReauth(
             HttpContext,
             client.ClientId,
             request.State ?? string.Empty,
             cookieState);
-        var now = clock.GetUtcNow();
-        var interaction = BuildInteractionRequest(request, reauthenticatedAfter);
+        var continueConfirmed = OidcReauthChallenge.ConsumeContinueConfirmation(
+            HttpContext,
+            client.ClientId,
+            request.State ?? string.Empty,
+            cookieState,
+            now);
+        var sharedDevice = client.SharedDeviceDefault
+            || string.Equals(request.GetParameter("shared_device")?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        var interaction = BuildInteractionRequest(request, reauthenticatedAfter, sharedDevice, continueConfirmed);
         var decision = AuthorizationInteractionPolicy.Evaluate(interaction, cookieState, now);
 
-        if (decision == InteractionOutcome.RejectInteractionRequired)
+        if (HandleInteractionDecision(decision, request, client, cookieState, interaction, now) is { } earlyResult)
         {
-            return ForbidOidc(Errors.InteractionRequired, ProtocolErrorMapper.InteractionRequired);
-        }
-
-        if (decision == InteractionOutcome.RejectUnmetRequirements)
-        {
-            return ForbidOidc("unmet_authentication_requirements", ProtocolErrorMapper.InteractionRequired);
-        }
-
-        if (decision == InteractionOutcome.RejectContactRequired)
-        {
-            return ForbidOidc("contact_required", ProtocolErrorMapper.ContactRequired);
-        }
-
-        if (decision is InteractionOutcome.RequireFreshSignIn or InteractionOutcome.RequireVerifiedEmail)
-        {
-            OidcReauthChallenge.Issue(
-                HttpContext,
-                client.ClientId,
-                request.State ?? string.Empty,
-                cookieState?.SessionId,
-                now);
-            var redirectUrl = BuildAccountSignInUrl(request, interaction, decision == InteractionOutcome.RequireVerifiedEmail);
-            IdentityTelemetry.OidcAuthorizeCounter.Add(
-                1,
-                new KeyValuePair<string, object?>("client_id", client.ClientId),
-                new KeyValuePair<string, object?>("outcome", "interaction_redirect"));
-            return Redirect(redirectUrl);
+            return earlyResult;
         }
 
         var activeCookie = cookieState!;
@@ -92,6 +76,63 @@ public sealed class OidcProtocolController(
             new KeyValuePair<string, object?>("client_id", client.ClientId),
             new KeyValuePair<string, object?>("outcome", "code_issued"));
         return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    private IActionResult? HandleInteractionDecision(
+        InteractionOutcome decision,
+        OpenIddictRequest request,
+        ClientRegistration client,
+        AuthenticatedCookieState? cookieState,
+        InteractionRequest interaction,
+        DateTimeOffset now)
+    {
+        if (decision == InteractionOutcome.RejectInteractionRequired)
+        {
+            return ForbidOidc(Errors.InteractionRequired, ProtocolErrorMapper.InteractionRequired);
+        }
+
+        if (decision == InteractionOutcome.RejectUnmetRequirements)
+        {
+            return ForbidOidc("unmet_authentication_requirements", ProtocolErrorMapper.InteractionRequired);
+        }
+
+        if (decision == InteractionOutcome.RejectContactRequired)
+        {
+            return ForbidOidc("contact_required", ProtocolErrorMapper.ContactRequired);
+        }
+
+        if (decision == InteractionOutcome.AllowIssue)
+        {
+            return null;
+        }
+
+        if (decision is InteractionOutcome.RequireFreshSignIn or InteractionOutcome.RequireStepUp)
+        {
+            OidcReauthChallenge.Issue(
+                HttpContext,
+                client.ClientId,
+                request.State ?? string.Empty,
+                cookieState?.SessionId,
+                now);
+        }
+        else if (decision == InteractionOutcome.RequireVerifiedEmail
+            && interaction.ReauthenticatedAfterUtc is { } priorReauth)
+        {
+            // Carry forward proof of fresh sign-in ONLY when this same authorize request already signed in fresh.
+            OidcReauthChallenge.Issue(
+                HttpContext,
+                client.ClientId,
+                request.State ?? string.Empty,
+                cookieState?.SessionId,
+                priorReauth);
+        }
+
+        var redirectUrl = BuildInteractionRedirectUrl(request, interaction, decision);
+        IdentityTelemetry.OidcAuthorizeCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("client_id", client.ClientId),
+            new KeyValuePair<string, object?>("outcome", "interaction_redirect"));
+        return Redirect(redirectUrl);
     }
 
     [HttpPost("/connect/token")]
@@ -160,8 +201,14 @@ public sealed class OidcProtocolController(
 
     [HttpGet("/connect/logout")]
     [HttpPost("/connect/logout")]
-    public async Task<IActionResult> Logout()
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
+        if (HttpContext.Items.TryGetValue(AccountCookie.ValidatedStateKey, out var rawCookie)
+            && rawCookie is AuthenticatedCookieState active)
+        {
+            _ = await sessionService.SignOutSessionAsync(active.AccountId, active.SessionId, "oidc_logout", cancellationToken);
+        }
+
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         var request = HttpContext.GetOpenIddictServerRequest();
         if (request is not null && !string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
@@ -268,7 +315,9 @@ public sealed class OidcProtocolController(
 
     private static InteractionRequest BuildInteractionRequest(
         OpenIddictRequest request,
-        DateTimeOffset? reauthenticatedAfterUtc)
+        DateTimeOffset? reauthenticatedAfterUtc,
+        bool sharedDeviceMode,
+        bool continueConfirmed)
     {
         var acr = request.AcrValues;
         var requiredMethods = string.IsNullOrWhiteSpace(acr)
@@ -286,13 +335,15 @@ public sealed class OidcProtocolController(
             requireVerifiedEmail,
             request.LoginHint,
             request.UiLocales,
-            reauthenticatedAfterUtc);
+            reauthenticatedAfterUtc,
+            sharedDeviceMode,
+            continueConfirmed);
     }
 
-    private static string BuildAccountSignInUrl(
+    private static string BuildInteractionRedirectUrl(
         OpenIddictRequest request,
         InteractionRequest interaction,
-        bool requireVerifiedEmail)
+        InteractionOutcome decision)
     {
         // Rebuild returnUrl from allowlisted protocol parameters only; never reflect untrusted parameters.
         var allowed = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -326,6 +377,11 @@ public sealed class OidcProtocolController(
             allowed["required_verified_email"] = "true";
         }
 
+        if (interaction.SharedDeviceMode)
+        {
+            allowed["shared_device"] = "true";
+        }
+
         var returnUrl = QueryHelpers.AddQueryString("/connect/authorize", allowed);
         var query = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -341,12 +397,24 @@ public sealed class OidcProtocolController(
             query["ui_locales"] = interaction.UiLocales;
         }
 
-        if (requireVerifiedEmail)
+        if (interaction.SharedDeviceMode)
         {
-            query["contact_required"] = "true";
+            query["shared"] = "true";
         }
 
-        return QueryHelpers.AddQueryString("/Account/SignIn", query);
+        var targetPath = decision switch
+        {
+            InteractionOutcome.RequireContinueAs => "/Account/ContinueAs",
+            InteractionOutcome.RequireVerifiedEmail => "/Account/AddEmail",
+            InteractionOutcome.RequireStepUp => "/Account/VerifyAdditional",
+            _ => "/Account/SignIn",
+        };
+        if (decision == InteractionOutcome.RequireStepUp)
+        {
+            query["mode"] = "stepup";
+        }
+
+        return QueryHelpers.AddQueryString(targetPath, query);
     }
 
     private ForbidResult ForbidOidc(string oauthError, string problemCode)

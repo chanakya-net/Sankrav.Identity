@@ -1,55 +1,101 @@
 @page
 @model SignInModel
 @{
-    ViewData["Title"] = Model.SignedIn ? "You're signed in" : "Sign in";
+    ViewData["Title"] = Model.SignedIn ? Model.T("signin.complete.title") : Model.T("signin.title");
 }
 @if (Model.SignedIn)
 {
-    <p>You signed in to your Sankrav account.</p>
+    <p>@Model.T("signin.complete.body")</p>
+    <nav class="actions">
+        <a class="btn-link" asp-page="/Account/Index">@Model.T("nav.home")</a>
+        <form method="post" asp-page-handler="Switch" class="inline-form">
+            <button type="submit" class="btn-secondary">@Model.T("signin.switch")</button>
+        </form>
+    </nav>
 }
 else
 {
+    @if (Model.SignedOutAll)
+    {
+        <p class="notice" role="status" data-signout-all-complete="true">@(Model.SignedOutAllPending is not null ? Model.TF("devices.signout_all.done", Model.SignedOutAllPending) : Model.T("devices.signout_all.done_none"))</p>
+    }
     @if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
     {
-        <p data-product-name="@Model.ProductDisplayName">Sign in to continue to <strong>@Model.ProductDisplayName</strong>.</p>
+        <p data-product-name="@Model.ProductDisplayName">@Model.TF("signin.product", Model.ProductDisplayName)</p>
+    }
+    @if (Model.SharedDeviceMode)
+    {
+        <p class="notice" data-shared-device="true">@Model.T("signin.shared.notice")</p>
     }
     @if (Model.ContactRequired)
     {
-        <p data-contact-required="true">This application requires a verified email address on your account.</p>
+        <p class="notice" data-contact-required="true">@Model.T("signin.contact_required")</p>
     }
     <form method="post">
         @if (Model.ReturnUrl is not null)
         {
             <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
         }
-        <label>Email or phone<input name="identifier" value="@Model.LoginHint" autocomplete="username" required /></label>
-        <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
-        <button>Sign in</button>
+        @if (Model.SharedDeviceMode)
+        {
+            <input type="hidden" name="sharedDevice" value="true" />
+        }
+        <label for="signin-identifier">@Model.T("signin.identifier")
+            <input id="signin-identifier" name="identifier" value="@Model.LoginHint" autocomplete="username" required />
+        </label>
+        <label for="signin-password">@Model.T("signin.password")
+            <input id="signin-password" type="password" name="password" autocomplete="current-password" required />
+        </label>
+        @if (!Model.SharedDeviceMode)
+        {
+            <label class="checkbox-label">
+                <input type="checkbox" name="remember" value="true" />
+                <span>@Model.T("signin.remember")</span>
+            </label>
+            <label class="checkbox-label">
+                <input type="checkbox" name="sharedDevice" value="true" />
+                <span>@Model.T("signin.shared_toggle")</span>
+            </label>
+        }
+        <button type="submit">@Model.T("signin.submit")</button>
     </form>
     @if (Model.Options.SmsEnabled)
     {
         <details>
-            <summary>Use a text message instead</summary>
+            <summary>@Model.T("signin.sms.summary")</summary>
             <form method="post" asp-page-handler="Code">
                 @if (Model.ReturnUrl is not null)
                 {
                     <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
                 }
-                <label>Phone with country code<input type="tel" name="phone" autocomplete="tel" required /></label>
-                <button>Send sign-in code</button>
+                @if (Model.SharedDeviceMode)
+                {
+                    <input type="hidden" name="sharedDevice" value="true" />
+                }
+                <label for="signin-phone">@Model.T("signin.sms.phone")
+                    <input id="signin-phone" type="tel" name="phone" autocomplete="tel" required />
+                </label>
+                @if (!Model.SharedDeviceMode)
+                {
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="remember" value="true" />
+                        <span>@Model.T("signin.remember")</span>
+                    </label>
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="sharedDevice" value="true" />
+                        <span>@Model.T("signin.shared_toggle")</span>
+                    </label>
+                }
+                <button type="submit">@Model.T("signin.sms.submit")</button>
             </form>
         </details>
     }
-    <details>
-        <summary>Forgot your password?</summary>
-        <form method="post" asp-page-handler="Reset">
-            @if (Model.ReturnUrl is not null)
-            {
-                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
-            }
-            <label>Verified email or phone<input name="destination" autocomplete="username" required /></label>
-            <button>Send reset link</button>
-        </form>
-    </details>
-    <nav><a asp-page="Create" asp-route-returnUrl="@Model.ReturnUrl">Create account</a></nav>
+    <nav class="actions">
+        <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.create")</a>
+        <a asp-page="/Account/ForgotPassword" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.forgot")</a>
+        @if (Model.CancelRedirectUrl is not null && !string.IsNullOrWhiteSpace(Model.ProductDisplayName))
+        {
+            <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.TF("signin.cancel", Model.ProductDisplayName)</a>
+        }
+    </nav>
 }
