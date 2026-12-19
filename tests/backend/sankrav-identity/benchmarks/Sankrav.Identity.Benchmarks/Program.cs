@@ -16,6 +16,16 @@ public class PlatformHotPathBenchmarks
     private const string CleanMessage = "Readiness probe succeeded for host component";
     private const string SensitiveMessage = "Bearer eyJhbGciOiJSUzI1NiJ9.abcdef1234567890 email=alice@sankrav.test";
 
+    private readonly LogEvent _event = new(
+        DateTimeOffset.UtcNow,
+        LogEventLevel.Information,
+        null,
+        new MessageTemplateParser().Parse("Ready {Component} {Status}"),
+        [new LogEventProperty("Component", new ScalarValue("host")), new LogEventProperty("Status", new ScalarValue(200))]);
+
+    [Benchmark]
+    public LogEvent RedactStructuredEvent() => _redactor.Redact(_event);
+
     [Benchmark]
     public string RedactCleanText() => _redactor.ScrubText(CleanMessage);
 

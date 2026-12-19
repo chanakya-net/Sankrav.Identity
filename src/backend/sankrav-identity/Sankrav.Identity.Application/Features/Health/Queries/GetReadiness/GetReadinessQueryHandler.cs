@@ -26,6 +26,11 @@ public sealed class GetReadinessQueryHandler(
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(clock);
 
+        if (options.Value.ReadinessCacheSeconds > 0 && cache.TryGet(clock.GetUtcNow()) is { } hit)
+        {
+            return ToResult(hit);
+        }
+
         await cache.Refresh.WaitAsync(cancellationToken);
         try
         {
@@ -54,6 +59,7 @@ public sealed class GetReadinessQueryHandler(
             }
         }
 
+        var generation = cache.Generation;
         var dbResult = await databaseProbe.CheckAsync(settings.ExpectedMigrationId, cancellationToken);
         var secretStoreHealthy = secretStore.IsHealthy;
         var keyRingHealthy = !settings.RequireKeyRing
@@ -75,7 +81,7 @@ public sealed class GetReadinessQueryHandler(
 
         if (settings.ReadinessCacheSeconds > 0)
         {
-            cache.Set(snapshot, TimeSpan.FromSeconds(settings.ReadinessCacheSeconds), nowUtc);
+            cache.Set(snapshot, TimeSpan.FromSeconds(settings.ReadinessCacheSeconds), nowUtc, generation);
         }
 
         return ToResult(snapshot);

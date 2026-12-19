@@ -39,9 +39,12 @@ public sealed class AccountDelivery(
           WHERE selected.id=d.id RETURNING d.id,d.sms,d.payload,d.attempts,d.expires
         """;
     private const string Finish = """
-        WITH results AS (SELECT * FROM unnest(@ids,@done) AS result(id,done)),
+        WITH results AS (SELECT * FROM unnest(@ids,@done,@started) AS result(id,done,started)),
         retries AS (
-          UPDATE account_delivery d SET lease=NULL,due=@retry FROM results r
+          UPDATE account_delivery d SET lease=NULL,
+            due=CASE WHEN r.started THEN @retry ELSE @now END,
+            attempts=CASE WHEN r.started THEN attempts ELSE greatest(0,attempts-1) END
+          FROM results r
           WHERE d.id=r.id AND d.lease=@lease AND NOT r.done
         )
         DELETE FROM account_delivery d USING results r WHERE d.id=r.id AND d.lease=@lease AND r.done
@@ -81,21 +84,34 @@ public sealed class AccountDelivery(
         }
 
         var done = new bool[items.Count];
+        var started = new bool[items.Count];
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken };
-        await Parallel.ForEachAsync(Enumerable.Range(0, items.Count), parallel, async (index, token) =>
+        try
         {
-            var item = items[index];
-            var sent = await DispatchAsync(item, token);
-            (sent ? IdentityTelemetry.DeliverySentCounter : IdentityTelemetry.DeliveryFailedCounter).Add(1);
-            done[index] = sent || item.Attempts >= 4;
-        });
+            await Parallel.ForEachAsync(Enumerable.Range(0, items.Count), parallel, async (index, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                started[index] = true;
+                var item = items[index];
+                var sent = await DispatchAsync(item, token);
+                done[index] = sent || item.Attempts >= 4;
+                (sent ? IdentityTelemetry.DeliverySentCounter : IdentityTelemetry.DeliveryFailedCounter).Add(1);
+            });
+        }
+        finally
+        {
+            // Parallel.ForEachAsync has joined active sends. Persist known outcomes even during shutdown.
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await using var result = database.CreateCommand(Finish);
+            result.Parameters.AddWithValue("ids", items.Select(x => x.Id).ToArray());
+            result.Parameters.AddWithValue("done", done);
+            result.Parameters.AddWithValue("started", started);
+            result.Parameters.AddWithValue("lease", lease);
+            result.Parameters.AddWithValue("retry", now.AddSeconds(30));
+            result.Parameters.AddWithValue("now", now);
+            await result.ExecuteNonQueryAsync(cleanup.Token);
+        }
 
-        await using var result = database.CreateCommand(Finish);
-        result.Parameters.AddWithValue("ids", items.Select(x => x.Id).ToArray());
-        result.Parameters.AddWithValue("done", done);
-        result.Parameters.AddWithValue("lease", lease);
-        result.Parameters.AddWithValue("retry", now.AddSeconds(30));
-        await result.ExecuteNonQueryAsync(cancellationToken);
         return items.Count;
     }
 

@@ -53,7 +53,14 @@ public sealed class UpdateFeatureSwitchCommandHandler(
         }
 
         await repository.AddAuditAsync(auditResult.Value, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (unitOfWork.IsConcurrencyConflict(ex))
+        {
+            return Errors.FeatureSwitch.Changed;
+        }
 
         return new FeatureSwitchDto(
             existing.Name,

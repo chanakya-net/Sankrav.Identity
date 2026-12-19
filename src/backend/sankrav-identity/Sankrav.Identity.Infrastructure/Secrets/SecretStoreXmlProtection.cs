@@ -107,7 +107,8 @@ public sealed class SecretStoreXmlEncryptor(
             throw new CryptographicException("ActiveDataProtectionKeyId is not configured.");
         }
 
-        var keyBytes = LoadMasterKeyBytes(secretStore, keyId.Trim());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var keyBytes = LoadMasterKeyBytesAsync(secretStore, keyId.Trim(), timeout.Token).GetAwaiter().GetResult();
         var plaintext = Encoding.UTF8.GetBytes(plaintextElement.ToString(SaveOptions.DisableFormatting));
         var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
         var ciphertext = new byte[plaintext.Length];
@@ -137,10 +138,11 @@ public sealed class SecretStoreXmlEncryptor(
         return new EncryptedXmlInfo(envelope, typeof(SecretStoreXmlDecryptor));
     }
 
-    internal static byte[] LoadMasterKeyBytes(ISecretStore store, string keyId)
+    public static async Task<byte[]> LoadMasterKeyBytesAsync(ISecretStore store, string keyId, CancellationToken token)
     {
+        ArgumentNullException.ThrowIfNull(store);
         var secretName = $"{MasterKeyPrefix}{keyId}";
-        var result = store.GetSecretAsync(secretName, CancellationToken.None).GetAwaiter().GetResult();
+        var result = await store.GetSecretAsync(secretName, token).ConfigureAwait(false);
         if (result.IsError)
         {
             throw new CryptographicException($"Data protection master key '{keyId}' is unavailable.");
@@ -162,6 +164,13 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
     private const int TagBytes = 16;
 
     public XElement Decrypt(XElement encryptedElement)
+    {
+        // IXmlDecryptor is synchronous. The hosted refresh uses the cancellable async path directly.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        return DecryptAsync(encryptedElement, timeout.Token).GetAwaiter().GetResult();
+    }
+
+    public async Task<XElement> DecryptAsync(XElement encryptedElement, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(encryptedElement);
         var store = services.GetRequiredService<ISecretStore>();
@@ -188,12 +197,11 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
             var plaintext = new byte[ciphertext.Length];
             var aad = Encoding.UTF8.GetBytes($"v1:{keyId.Trim()}");
 
-            var keyBytes = SecretStoreXmlEncryptor.LoadMasterKeyBytes(store, keyId.Trim());
+            var keyBytes = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, keyId.Trim(), token).ConfigureAwait(false);
             try
             {
                 using var aes = new AesGcm(keyBytes, TagBytes);
                 aes.Decrypt(nonce, ciphertext, tag, plaintext, aad);
-                healthProbe.MarkHealthy();
                 return XElement.Parse(Encoding.UTF8.GetString(plaintext));
             }
             finally

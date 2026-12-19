@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local Compose smoke and soak with persistent connections and cgroup v2 evidence."""
+"""Compose and approved Azure test workloads. Retain failed samples alongside successful measurements."""
 import argparse
 import concurrent.futures
 import http.client
@@ -12,7 +12,6 @@ import statistics
 import subprocess
 import time
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 
@@ -67,9 +66,19 @@ def memory(name, limit):
                 peak_mib=round(int(peak)/2**20, 3), limit_mib=limit, max_events=int(counters["max"]))
 
 
-def allocated(host):
-    with urllib.request.urlopen(host + "/internal/diagnostics/allocated-bytes", timeout=5) as response:
+def allocated(key):
+    # Send the local fixture key only to the fixed loopback port. Never follow redirects or use proxies.
+    conn = http.client.HTTPConnection("127.0.0.1", 5100, timeout=5)
+    try:
+        conn.request("GET", "/internal/diagnostics/allocated-bytes", headers={
+            "X-Internal-Service-Key": key, "X-Internal-Service-Scope": "test-sink"
+        })
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"Allocation probe returned HTTP {response.status}")
         return int(response.read())
+    finally:
+        conn.close()
 
 
 def write_report(report, args):
@@ -100,7 +109,69 @@ def trends(report, args):
             print("::warning::" + note if os.getenv("GITHUB_ACTIONS") else note)
 
 
+def azure_metrics(resource_id, start, end):
+    # Keep each replica separate. A change in replica count must not look like per-process growth.
+    response = subprocess.check_output([
+        "az", "monitor", "metrics", "list", "--resource", resource_id,
+        "--metrics", "WorkingSetBytes", "RestartCount", "UsageNanoCores",
+        "--aggregation", "Maximum", "--interval", "1m", "--filter", "revisionName eq '*' and podName eq '*'",
+        "--start-time", start, "--end-time", end, "--only-show-errors", "-o", "json"
+    ], text=True, timeout=90)
+    records = []
+    for metric in json.loads(response)["value"]:
+        for series in metric["timeseries"]:
+            tags = {t["name"]["value"]: t["value"] for t in series.get("metadatavalues", [])}
+            values = [[row["timeStamp"], row["maximum"]] for row in series["data"] if row.get("maximum") is not None]
+            if values:
+                records.append(dict(metric=metric["name"]["value"], tags=tags, maxima=values))
+    return records
+
+
+def run_azure(args, report):
+    target = urllib.parse.urlsplit(args.host_url)
+    if (target.scheme != "https" or not target.hostname or target.username or target.query or target.fragment
+            or target.path not in ("", "/")):
+        raise ValueError("An approved HTTPS issuer origin is required")
+    if not args.azure_worker_id or not args.azure_host_id or args.soak_seconds < 180:
+        raise ValueError("Specify both app resource IDs and at least 180 seconds for one-minute Azure metrics")
+    args.host_url = args.host_url.rstrip("/")
+    report["profile"] = "azure"
+    report["requests_per_endpoint"] = args.requests
+    endpoints = dict(discovery=args.host_url + "/.well-known/openid-configuration",
+                     host_ready=args.host_url + "/health/ready")
+    start = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(args.concurrency) as pool:
+        while time.monotonic() - start < args.soak_seconds:
+            row = {k: sample(pool, url, args.requests, args.concurrency) for k, url in endpoints.items()}
+            row["elapsed"] = round(time.monotonic() - start, 3)
+            report["samples"].append(row)
+            time.sleep(1)
+    end = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    for name, resource in (("host", args.azure_host_id), ("worker", args.azure_worker_id)):
+        series = azure_metrics(resource, report["utc"], end)
+        report[name + "_metrics"] = series
+        if {s["metric"] for s in series} != {"WorkingSetBytes", "RestartCount", "UsageNanoCores"}:
+            report["errors"].append(f"{name} incomplete Azure Monitor data")
+        for item in series:
+            values = item["maxima"]
+            if item["metric"] == "RestartCount" and max(v for _, v in values) > values[0][1]:
+                report["errors"].append(f"{name} replica restarted")
+            if item["metric"] == "WorkingSetBytes" and len(values) >= 2:
+                delta = (values[-1][1] - values[0][1]) / 2**20
+                item["change_mib"] = round(delta, 3)
+                if delta > args.review_growth_mib:
+                    report["review"].append(f"{name} replica peak working set increased {delta:.2f} MiB")
+    for key in endpoints:
+        if any(row[key]["p95_ms"] > args.p95_ms for row in report["samples"]):
+            report["errors"].append(f"{key} p95 exceeds {args.p95_ms} ms")
+    return int(bool(report["errors"]))
+
+
 def run(args, report):
+    if args.azure_host_id or args.azure_worker_id:
+        return run_azure(args, report)
+    if args.host_url != "http://127.0.0.1:5100":
+        raise ValueError("Compose allocation measurements require the fixed local Host address")
     endpoints = dict(discovery=args.host_url + "/.well-known/openid-configuration",
                      host_ready=args.host_url + "/health/ready", worker_ready=args.worker_url + "/health/ready")
     limits = {"host": args.host_limit_mib, "worker": args.worker_limit_mib}
@@ -109,12 +180,14 @@ def run(args, report):
             sample(pool, url, 50, args.concurrency)
         for key, limit in limits.items():
             report["rest"][key] = memory(key, limit)
-        allocated(args.host_url)
+        secret = json.loads(docker("compose", "exec", "-T", "identity-host", "cat",
+                                   "/host-secrets/host-secrets.json"))["identity--test-sink--host"]
+        allocated(secret)
         for name, url in endpoints.items():
-            before = allocated(args.host_url)
+            before = allocated(secret)
             result = sample(pool, url, args.requests, args.concurrency)
             if name != "worker_ready":
-                result["process_bytes_per_request"] = (allocated(args.host_url) - before) // args.requests
+                result["process_bytes_per_request"] = (allocated(secret) - before) // args.requests
             report[name] = result
         start = time.monotonic()
         while time.monotonic() - start < args.soak_seconds or len(report["samples"]) < 3:
@@ -139,6 +212,8 @@ def run(args, report):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--host-url", default="http://127.0.0.1:5100")
+    parser.add_argument("--azure-host-id", help="Approved Azure Container App Host resource ID")
+    parser.add_argument("--azure-worker-id", help="Approved Azure Container App Worker resource ID")
     parser.add_argument("--worker-url", default="http://127.0.0.1:5101")
     parser.add_argument("--requests", type=int, default=500)
     parser.add_argument("--concurrency", type=int, default=4)
@@ -153,7 +228,7 @@ if __name__ == "__main__":
         return subprocess.check_output(["git", *cmd], text=True).strip()
 
     evidence = {
-        "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "revision": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),
         "runner": platform.machine(), "concurrency": options.concurrency,
         "requests_per_endpoint": options.requests, "soak_seconds": options.soak_seconds,
@@ -166,7 +241,8 @@ if __name__ == "__main__":
         evidence["errors"].append(str(exc))
         raise
     finally:
-        trends(evidence, options)
+        if evidence.get("profile") != "azure":
+            trends(evidence, options)
         write_report(evidence, options)
         print(json.dumps({k: v for k, v in evidence.items() if k != "samples"}, indent=2))
     raise SystemExit(result)

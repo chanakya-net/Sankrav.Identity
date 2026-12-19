@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Sankrav.Identity.Application.Features.FeatureSwitches.Commands.UpdateFeatureSwitch;
+using Sankrav.Identity.Domain.Common.Errors;
 using Npgsql;
 using Sankrav.Identity.Domain.Entities;
 using Sankrav.Identity.Infrastructure.Persistence;
@@ -74,6 +76,30 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
     }
 
     [Fact]
+    public async Task ConcurrentSwitchChange_WithOriginalValueRestored_RejectsStaleWriteAndAudit()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync();
+        var options = new DbContextOptionsBuilder<IdentityDbContext>().UseNpgsql(db.HostRuntimeConnectionString).Options;
+        await using var first = new IdentityDbContext(options);
+        await using var second = new IdentityDbContext(options);
+        var stale = new FeatureSwitchRepository(first);
+        var current = new FeatureSwitchRepository(second);
+        var switchName = FeatureSwitch.SmsDelivery;
+        var original = (await stale.FindByNameAsync(switchName, default))!.Enabled;
+        var competing = new UpdateFeatureSwitchCommandHandler(current, new EfUnitOfWork(second), TimeProvider.System);
+        foreach (var value in new[] { !original, original })
+        {
+            var result = await competing.HandleAsync(new(switchName, value, "other", "concurrent change"), default);
+            Assert.False(result.IsError);
+        }
+
+        var update = new UpdateFeatureSwitchCommandHandler(stale, new EfUnitOfWork(first), TimeProvider.System);
+        var rejection = await update.HandleAsync(new(switchName, original, "stale", "write"), default);
+        Assert.Equal(Errors.FeatureSwitch.Changed, rejection.FirstError);
+        Assert.Equal(2, await second.FeatureSwitchAudits.CountAsync());
+    }
+
+    [Fact]
     public async Task ExpiredLease_CannotOverwriteAnotherWorkersDelivery()
     {
         var db = await fixture.CreateMigratedDatabaseAsync();
@@ -116,6 +142,10 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
         await worker.OpenAsync();
         await AssertDeniedAsync(worker, "INSERT INTO identity_delivery_sink_messages DEFAULT VALUES");
         await AssertDeniedAsync(worker, "DELETE FROM identity_delivery_sink_messages");
+        await AssertDeniedAsync(worker, "SELECT * FROM \"AspNetUserTokens\"");
+        await AssertDeniedAsync(worker, "SELECT * FROM \"AspNetUserLogins\"");
+        await AssertDeniedAsync(worker, "SELECT * FROM identity_key_references");
+        await AssertDeniedAsync(worker, "UPDATE identity_feature_switches SET enabled=false");
         await AssertDeniedAsync(worker, "SELECT * FROM \"OpenIddictApplications\"");
         await AssertDeniedAsync(worker, "SELECT * FROM \"OpenIddictAuthorizations\"");
         await AssertDeniedAsync(worker, "SELECT * FROM \"OpenIddictTokens\"");
@@ -124,6 +154,7 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
         await operations.OpenAsync();
         await AssertDeniedAsync(operations, "SELECT recipient FROM identity_delivery_sink_messages");
         await AssertDeniedAsync(operations, "SELECT payload FROM account_delivery");
+        await AssertDeniedAsync(operations, "CREATE TABLE public.ops_denied(id integer)");
         await using var host = new NpgsqlConnection(db.HostRuntimeConnectionString);
         await host.OpenAsync();
         await AssertDeniedAsync(host, "SELECT * FROM new_private_data");

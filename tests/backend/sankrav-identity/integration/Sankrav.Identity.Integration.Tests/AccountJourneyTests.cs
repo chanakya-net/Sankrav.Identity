@@ -271,7 +271,7 @@ public sealed class AccountJourneyTests(SharedPostgresFixture fixture) : IAsyncL
         _clock.Advance(301);
         Assert.True((await Accounts.VerifyAsync(expired, Origin, default)).IsError);
         _clock.Advance(86401);
-        using var cleanup = new AccountCleanup(_scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>(), _clock);
+        using var cleanup = new AccountCleanup(_scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(), _clock);
         using var monitor = new CommandMonitor();
         await cleanup.SweepAsync(default);
         monitor.Expect(1);

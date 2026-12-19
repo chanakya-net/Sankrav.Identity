@@ -22,7 +22,7 @@ public sealed class Program
     public static async Task<int> Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var app = BuildApplication(args);
+        await using var app = BuildApplication(args);
         if (args.Length > 0 && string.Equals(args[0], "codegen", StringComparison.OrdinalIgnoreCase))
         {
             return await app.RunJasperFxCommands(args);

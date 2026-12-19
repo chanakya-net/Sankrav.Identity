@@ -93,10 +93,17 @@ START_TS="$(date +%s)"
 NET_NAME="sankrav-restore-net-$$"
 RESTORE_PG="sankrav-restore-pg-$$"
 RESTORE_HOST="sankrav-restore-host-$$"
+RESTORE_WORKER="sankrav-restore-worker-$$"
+WORKER_VOLUME="sankrav-restore-worker-secrets-$$"
+LIVE_WORKER="$(docker compose -f "$REPO_ROOT/docker-compose.yml" ps -q identity-worker)"
+WORKER_IMAGE="$(docker compose -f "$REPO_ROOT/docker-compose.yml" images -q identity-worker)"
+[[ -n "$LIVE_WORKER" && -n "$WORKER_IMAGE" ]] || exit 1
 RESTORE_SECRETS_VOL="sankrav-restore-secrets-$$"
 RECOVERY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sankrav-key-recovery-XXXXXX")"
 chmod 700 "${RECOVERY_DIR}"
 cleanup() {
+  docker rm -f "$RESTORE_WORKER" >/dev/null 2>&1 || true
+  docker volume rm -f "$WORKER_VOLUME" >/dev/null 2>&1 || true
   docker rm -f "${RESTORE_HOST}" "${RESTORE_PG}" >/dev/null 2>&1 || true
   docker volume rm -f "${RESTORE_SECRETS_VOL}" >/dev/null 2>&1 || true
   docker network rm "${NET_NAME}" >/dev/null 2>&1 || true
@@ -107,7 +114,7 @@ trap cleanup EXIT
 HOST_IMAGE="$(docker compose -f "${REPO_ROOT}/docker-compose.yml" images -q identity-host)"
 
 key_archive_mac() {
-  python3 - "$1" "$RECOVERY_DIR/host-secrets.json.enc" <<'PYTHON'
+  python3 - "$1" "$2" <<'PYTHON'
 import hashlib, hmac, os, pathlib, sys
 
 archive = pathlib.Path(sys.argv[2])
@@ -126,18 +133,24 @@ PYTHON
 # Independent secret-store backup & recovery (separate passphrase/copy, never mounting live volume).
 # Uses the already-built, digest-pinned HOST_IMAGE (no external unpinned image pull) and keeps
 # the recovered file strictly mode 0600 inside an isolated Docker volume.
-docker exec "${LIVE_HOST}" cat /host-secrets/host-secrets.json \
-  | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:IDENTITY_KEY_BACKUP_PASSPHRASE -out "${RECOVERY_DIR}/host-secrets.json.enc"
-chmod 600 "${RECOVERY_DIR}/host-secrets.json.enc"
-key_archive_mac sign
-docker volume create "${RESTORE_SECRETS_VOL}" >/dev/null
-key_archive_mac verify
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:IDENTITY_KEY_BACKUP_PASSPHRASE -in "${RECOVERY_DIR}/host-secrets.json.enc" \
-  | docker run --rm -i --user 0 --entrypoint sh -v "${RESTORE_SECRETS_VOL}:/recovered" "${HOST_IMAGE}" \
-    -eu -c 'umask 077; cat > /recovered/host-secrets.json; chown 1654:1654 /recovered/host-secrets.json; chmod 600 /recovered/host-secrets.json'
-rm -f "${RECOVERY_DIR}/host-secrets.json.enc"
+recover_archive() {
+  local service="$1" live="$2" volume="$3" image="$4"
+  local archive="$RECOVERY_DIR/$service-secrets.json.enc"
+  docker exec "$live" cat "/$service-secrets/$service-secrets.json" |
+    openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:IDENTITY_KEY_BACKUP_PASSPHRASE -out "$archive"
+  chmod 600 "$archive"
+  key_archive_mac sign "$archive"
+  docker volume create "$volume" >/dev/null
+  key_archive_mac verify "$archive"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:IDENTITY_KEY_BACKUP_PASSPHRASE -in "$archive" |
+    docker run --rm -i --network none --user 0 --entrypoint sh -v "$volume:/recovered" "$image" \
+      -eu -c 'umask 077; cat > "$1"; chown 1654:1654 "$1"; chmod 600 "$1"' sh "/recovered/$service-secrets.json"
+}
 
-docker network create "${NET_NAME}" >/dev/null
+recover_archive host "$LIVE_HOST" "$RESTORE_SECRETS_VOL" "$HOST_IMAGE"
+recover_archive worker "$LIVE_WORKER" "$WORKER_VOLUME" "$WORKER_IMAGE"
+
+docker network create --internal "${NET_NAME}" >/dev/null
 docker run -d --name "${RESTORE_PG}" --network "${NET_NAME}" \
   -e POSTGRES_DB=sankrav_identity \
   -e POSTGRES_USER=postgres \
@@ -179,7 +192,7 @@ if [ "${RESTORED_SUMMARY}" != "${BASELINE_SUMMARY}" ] || [ "${RESTORED_MIGRATION
   exit 1
 fi
 
-docker run -d --name "${RESTORE_HOST}" --network "${NET_NAME}" -p 127.0.0.1:5198:8080 \
+docker run -d --name "${RESTORE_HOST}" --network "${NET_NAME}" \
   -v "${RESTORE_SECRETS_VOL}:/host-secrets:ro" \
   -e ASPNETCORE_ENVIRONMENT=Local \
   -e "ConnectionStrings__IdentityDb=Host=${RESTORE_PG};Port=5432;Database=sankrav_identity;Username=identity_host_runtime;Password=${IDENTITY_HOST_PASSWORD:-local-dev-host-password}" \
@@ -195,7 +208,7 @@ docker run -d --name "${RESTORE_HOST}" --network "${NET_NAME}" -p 127.0.0.1:5198
 
 READY_CODE="000"
 for _ in $(seq 1 30); do
-  READY_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5198/health/ready || true)"
+  READY_CODE="$(docker exec "$RESTORE_HOST" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/health/ready || true)"
   if [ "${READY_CODE}" = "200" ]; then
     break
   fi
@@ -216,6 +229,21 @@ if [ "${RECOVERED_PLAIN}" != "${CANARY_PLAIN}" ]; then
   exit 1
 fi
 
+# Boot only inside the isolated network. Never forward restored messages.
+docker run -d --name "$RESTORE_WORKER" --network "$NET_NAME" \
+  -v "$WORKER_VOLUME:/worker-secrets:ro" -e ASPNETCORE_ENVIRONMENT=Local \
+  -e "ConnectionStrings__IdentityDb=Host=$RESTORE_PG;Database=sankrav_identity;Username=identity_worker_runtime;Password=${IDENTITY_WORKER_PASSWORD:-local-dev-worker-password}" \
+  -e "IdentityPlatform__ExpectedMigrationId=$BASELINE_MIGRATION" \
+  -e IdentityPlatform__DatabaseSslMode=Prefer -e SecretStore__Provider=LocalFile \
+  -e SecretStore__LocalStorePath=/worker-secrets/worker-secrets.json \
+  -e Delivery__ForwardToExternalSinks=false "$WORKER_IMAGE" >/dev/null
+
+for _ in $(seq 1 30); do
+  if docker exec "$RESTORE_WORKER" curl -fs http://127.0.0.1:8081/health/ready >/dev/null; then break; fi
+  sleep 0.5
+done
+docker exec "$RESTORE_WORKER" curl -fsS http://127.0.0.1:8081/health/ready >/dev/null
+echo "  Restored Worker ready using its own recovered secrets"
 END_TS="$(date +%s)"
 echo "RESTORE REHEARSAL PASSED in $((END_TS - START_TS))s"
 echo "  PBKDF2-200k HMAC-SHA256 verified: ${BACKUP_FILE}"

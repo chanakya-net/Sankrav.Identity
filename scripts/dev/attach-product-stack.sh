@@ -57,12 +57,15 @@ network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Network
 docker run --rm --network "$network" --label "sankrav.identity.stub=$MODE" \
     -v "$REPO_ROOT/.local-certs/sankrav-local-ca.pem:/ca.pem:ro" -e PRODUCT="$MODE" -i python:3.13-alpine python - <<'PYTHON'
 import json, os, ssl, urllib.request
-base = "https://accounts.sankrav.test"
+base = "https://accounts.sankrav.test:8443"
 issuer = "https://accounts.sankrav.test:8443"
 for kind in ("web", "native"):
     with urllib.request.urlopen(base + "/.well-known/openid-configuration", timeout=5, context=ssl.create_default_context(cafile="/ca.pem")) as response:
         metadata = json.load(response)
     if metadata["issuer"] != issuer or metadata["jwks_uri"] != issuer + "/.well-known/jwks":
         raise SystemExit("Unexpected issuer metadata")
+    with urllib.request.urlopen(metadata["jwks_uri"], timeout=5, context=ssl.create_default_context(cafile="/ca.pem")) as response:
+        if not json.load(response)["keys"]:
+            raise SystemExit("Issuer has no published keys")
     print(os.environ["PRODUCT"] + "-" + kind + "-local: discovery OK")
 PYTHON

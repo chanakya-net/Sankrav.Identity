@@ -21,7 +21,7 @@ public partial class DeliveryMessageEntityType
             "Sankrav.Identity.Domain.Entities.DeliveryMessage",
             typeof(DeliveryMessage),
             baseEntityType,
-            propertyCount: 11,
+            propertyCount: 12,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -97,7 +97,6 @@ public partial class DeliveryMessageEntityType
             typeof(DateTimeOffset),
             propertyInfo: typeof(DeliveryMessage).GetProperty("NextAttemptAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             fieldInfo: typeof(DeliveryMessage).GetField("<NextAttemptAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
-            concurrencyToken: true,
             sentinel: new DateTimeOffset(new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)));
         nextAttemptAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         nextAttemptAtUtc.AddAnnotation("Relational:ColumnName", "next_attempt_at_utc");
@@ -130,6 +129,17 @@ public partial class DeliveryMessageEntityType
             maxLength: 200);
         subject.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         subject.AddAnnotation("Relational:ColumnName", "subject");
+
+        var xmin = runtimeEntityType.AddProperty(
+            "xmin",
+            typeof(uint),
+            concurrencyToken: true,
+            valueGenerated: ValueGenerated.OnAddOrUpdate,
+            beforeSaveBehavior: PropertySaveBehavior.Ignore,
+            afterSaveBehavior: PropertySaveBehavior.Ignore,
+            sentinel: 0u);
+        xmin.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        xmin.AddAnnotation("Relational:ColumnName", "xmin");
 
         var key = runtimeEntityType.AddKey(
             new[] { id });

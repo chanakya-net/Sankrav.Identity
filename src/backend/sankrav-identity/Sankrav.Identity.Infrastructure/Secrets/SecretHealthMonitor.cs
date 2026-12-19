@@ -8,7 +8,7 @@ namespace Sankrav.Identity.Infrastructure.Secrets;
 
 public sealed class SecretHealthMonitor(
     ISecretStore store,
-    IKeyRingHealthProbe ring,
+    KeyRingHealthProbe ring,
     IOptions<IdentityPlatformOptions> platform,
     ReadinessCache cache) : BackgroundService, ISecretStoreHealth
 {
@@ -33,18 +33,21 @@ public sealed class SecretHealthMonitor(
     private async Task CheckAsync(CancellationToken token)
     {
         bool healthy;
+        var previousRing = ring.IsHealthy;
         try
         {
-            healthy = await store.IsHealthyAsync(token)
-                && (!platform.Value.RequireKeyRing || !ring.IsHealthy || await ring.CheckRuntimeHealthAsync(token));
+            healthy = await store.IsHealthyAsync(token);
+            if (healthy && platform.Value.RequireKeyRing && previousRing && !await ring.CheckRuntimeHealthAsync(token))
+            {
+                ring.MarkUnhealthy();
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException
-            || (ex is OperationCanceledException && !token.IsCancellationRequested))
+        catch (Exception ex) when (SecretTransport.IsUnavailable(ex, token) || ex is UnauthorizedAccessException)
         {
             healthy = false;
         }
 
-        if (_healthy != healthy)
+        if (_healthy != healthy || previousRing != ring.IsHealthy)
         {
             _healthy = healthy;
             cache.Invalidate();

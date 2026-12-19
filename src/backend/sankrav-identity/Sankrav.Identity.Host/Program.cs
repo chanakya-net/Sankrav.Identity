@@ -24,7 +24,7 @@ public sealed class Program
     public static async Task<int> Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var app = BuildApplication(args);
+        await using var app = BuildApplication(args);
         if (args.Length > 0 && string.Equals(args[0], "codegen", StringComparison.OrdinalIgnoreCase))
         {
             return await app.RunJasperFxCommands(args);
@@ -152,9 +152,9 @@ public sealed class Program
 
         if (platformOptions.ExposeInternalEndpoints && app.Environment.IsEnvironment("Local"))
         {
-            app.Map("/internal/diagnostics/allocated-bytes", branch =>
-                branch.Run(context => context.Response.WriteAsync(
-                    GC.GetTotalAllocatedBytes(precise: true).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            app.MapGet("/internal/diagnostics/allocated-bytes", () =>
+                    GC.GetTotalAllocatedBytes(precise: true).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .RequireAuthorization(Authentication.InternalServiceAuthenticationHandler.TestSinkPolicy);
         }
 
         if (app.Environment.IsProduction())

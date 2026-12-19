@@ -43,6 +43,11 @@ public sealed class SafeExceptionHandlingMiddleware(
         catch (Exception ex)
 #pragma warning restore CA1031
         {
+            if (context.RequestAborted.IsCancellationRequested)
+            {
+                return;
+            }
+
             if (context.Response.HasStarted)
             {
                 throw;

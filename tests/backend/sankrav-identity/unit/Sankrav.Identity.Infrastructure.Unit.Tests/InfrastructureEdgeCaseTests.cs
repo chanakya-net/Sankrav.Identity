@@ -42,7 +42,7 @@ public sealed class InfrastructureEdgeCaseTests
             .UseNpgsql("Host=127.0.0.1;Port=1;Database=missing;Username=none;Password=none;Timeout=1")
             .Options;
         await using var context = new IdentityDbContext(dbOptions);
-        var probe = new DatabaseReadinessProbe(context);
+        var probe = new DatabaseReadinessProbe(() => context);
 
         var result = await probe.CheckAsync("20261218190228_Baseline", CancellationToken.None);
 

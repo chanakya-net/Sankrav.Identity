@@ -14,6 +14,7 @@ on:
       - "Directory.Build.targets"
       - "Directory.Packages.props"
       - "global.json"
+      - ".config/dotnet-tools.json"
       - ".editorconfig"
       - ".github/workflows/build.yml"
   push:
@@ -37,6 +38,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+
+      - name: Validate Azure configuration offline
+        working-directory: infra/tofu
+        run: |
+          tofu fmt -check -recursive
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+          tofu test
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -95,10 +109,12 @@ jobs:
 
       - name: Verify deployment images, migration replay, HTTPS edge and simulated delivery
         run: |
+          set -o pipefail
           bash scripts/dev/setup-local-https.sh
           docker compose --profile https up -d --build --wait --wait-timeout 180
           bash scripts/db/verify-generated-script.sh artifacts/migrations/identity-baseline.sql
           python3 scripts/perf/verify-stack.py
+          python3 scripts/perf/verify-runtime.py | tee artifacts/perf/gc-profiles.txt
 
       - name: Check latency, runtime allocations, memory growth and OOM counters
         run: |

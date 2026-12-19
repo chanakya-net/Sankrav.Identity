@@ -18,12 +18,10 @@ curl -fsS http://127.0.0.1:5101/health/ready
 
 ## 2. Deploy (Migration Before Rollout)
 
-1. Run `Sankrav.Identity.Migrations` with the `identity_deployer` role (`migrate`).
-2. Re-apply least-privilege runtime grants (`scripts/db/post-migration-grants.sql`).
-3. Verify schema version (`verify-schema`).
-4. Roll out new `Sankrav.Identity.Host` revision (`identity_host_runtime`); wait for `/health/ready` 200 OK.
-5. Roll out new `Sankrav.Identity.Worker` revision (`identity_worker_runtime`); wait for `/health/ready` 200 OK.
-6. Shift traffic and retire old revisions. Never run migrations from Host or Worker startup.
+1. Run `dotnet Sankrav.Identity.Migrations.dll deploy` as `identity_deployer`. This command migrates, applies grants transactionally and verifies the schema. Stop on any failure.
+2. Roll out Host as `identity_host_runtime` and wait for HTTP 200 on `/health/ready`.
+3. Roll out Worker as `identity_worker_runtime` and wait for HTTP 200 on its private readiness probe.
+4. Shift traffic and retire old revisions. Neither runtime process runs migrations.
 
 ## 3. Roll Back a Release
 
@@ -88,7 +86,7 @@ To rotate one credential (e.g. `status-query` for `retail`):
 
 To rotate the Data Protection master key:
 1. Add the new 256-bit key under a new key ID in Key Vault (`ActiveDataProtectionKeyId`).
-2. Keep the previous master key ID available in Key Vault until existing ring keys expire; versioned AES-256-GCM envelopes (`<encryptedSecret version="1" keyId="...">`) automatically decrypt old keys using their tagged `keyId` and wrap new keys under the new active key ID. Runtime readiness also re-checks active master key availability on every readiness cache refresh (every 5 seconds).
+2. Keep the previous master key ID available in Key Vault until existing ring keys expire; versioned AES-256-GCM envelopes (`<encryptedSecret version="1" keyId="...">`) automatically decrypt old keys using their tagged `keyId` and wrap new keys under the new active key ID. Readiness caches its database result for five seconds. A separate monitor checks the secret store every 30 seconds when healthy and retries failures after five seconds. Active master-key metadata has a 60-second positive cache. Full persisted-ring decryption and signing and encryption credential reload run at startup and every five minutes when healthy, retrying after five seconds on failure. Preserve old wrapping keys while any retained ring or backup needs them.
 
 ## Resource growth and Azure test deployment
 

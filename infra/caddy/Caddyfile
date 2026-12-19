@@ -1,4 +1,4 @@
-accounts.sankrav.test:443 {
+accounts.sankrav.test:8443 {
     tls /etc/caddy/certs/accounts.sankrav.test.pem /etc/caddy/certs/accounts.sankrav.test-key.pem
 
     # Never expose internal admin or test-sink routes through the public HTTPS edge.

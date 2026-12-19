@@ -160,6 +160,20 @@ public sealed class ArchitectureAndPinningTests
         }
 
         Assert.Equal("RS256", Read("defaults").GetProperty("SigningAlgorithm").GetString());
+        Type[] contracts =
+        [
+            typeof(Contracts.Issuer), typeof(Contracts.Client), typeof(IdentityResult), typeof(StatusRequest),
+            typeof(StatusResponse), typeof(Contracts.Delivery), typeof(SnapshotRequest), typeof(Snapshot),
+            typeof(Signal), typeof(Receipt), typeof(Logout), typeof(Problem), typeof(Proof),
+        ];
+        foreach (var type in contracts)
+        {
+            var key = type == typeof(IdentityResult) ? "identity" : JsonNamingPolicy.KebabCaseLower.ConvertName(type.Name);
+            var sample = examples.GetProperty(key);
+            var info = ContractJson.Default.GetTypeInfo(type)!;
+            Assert.True(JsonElement.DeepEquals(sample, JsonSerializer.SerializeToElement(sample.Deserialize(info), info)));
+        }
+
         var identity = examples.GetProperty("identity");
         var result = identity.Deserialize(ContractJson.Default.IdentityResult);
         Assert.Equal("otp", Assert.Single(result!.Amr));
@@ -170,6 +184,7 @@ public sealed class ArchitectureAndPinningTests
             var json = invalid.ToJsonString();
             Assert.False(Schema("identity").Evaluate(JsonSerializer.Deserialize<JsonElement>(json)).IsValid);
             Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, ContractJson.Default.IdentityResult));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<IdentityResult>(json, JsonSerializerOptions.Web));
         }
 
         JsonElement Read(string name) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(fixtures, name + ".json")));

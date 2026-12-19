@@ -26,6 +26,8 @@ public interface IKeyMaterialHealthProbe
 
 public interface IServiceCredentialProvider
 {
+    long RotationVersion { get; }
+
     Task<ErrorOr<string>> GetCredentialAsync(
         ServiceCredentialPurpose purpose,
         string scope,

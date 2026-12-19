@@ -32,6 +32,12 @@ if __name__ == "__main__":
     check_edge(".well-known/openid-configuration", 200)
     for path in ("internal", "Internal/platform/switches", "INTERNAL/test-sink/messages", "internal/diagnostics/allocated-bytes"):
         check_edge(path, 404)
+    unauthenticated = subprocess.check_output([
+        "curl", "--silent", "--noproxy", "*", "--output", "/dev/null", "--write-out", "%{response_code}",
+        "http://127.0.0.1:5100/internal/diagnostics/allocated-bytes"
+    ], text=True)
+    if unauthenticated != "401":
+        raise RuntimeError("Local allocation diagnostics must require service authentication")
     tag = uuid.uuid4().hex
     sql(f"""
         INSERT INTO identity_delivery_sink_messages
@@ -55,4 +61,6 @@ if __name__ == "__main__":
     sms = [x for x in read("8190/messages") if x["body"] == tag]
     if len(emails) != 1 or len(sms) != 1 or sms[0]["recipient"] != "+12025550123":
         raise RuntimeError("Unexpected simulator captures")
+    # Delete only this run's synthetic rows so the retry loop cannot distort later measurements.
+    sql(f"DELETE FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'")
     print("TLS edge, SMTP, SMS simulator, restored-row allowlists and malformed recipients passed")

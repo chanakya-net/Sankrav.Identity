@@ -10,6 +10,8 @@ public sealed class EfUnitOfWork(IdentityDbContext dbContext) : IUnitOfWork
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken) =>
         dbContext.SaveChangesAsync(cancellationToken);
 
+    public bool IsConcurrencyConflict(Exception exception) => exception is DbUpdateConcurrencyException;
+
     public bool IsWriteFailure(Exception exception) =>
         exception is DbUpdateException or PostgresException;
 }
@@ -42,7 +44,7 @@ public sealed class FeatureSwitchRepository(IdentityDbContext dbContext) : IFeat
     }
 }
 
-public sealed class DatabaseReadinessProbe(IdentityDbContext dbContext) : IDatabaseReadinessProbe
+public sealed class DatabaseReadinessProbe(Func<IdentityDbContext> getContext) : IDatabaseReadinessProbe
 {
     // Checks presence of the required migration (not exact latest equality) so forward-compatible
     // schema N+1 migrations keep release N healthy during deploy and rollback (Stage 2 seq diagram 2).
@@ -60,7 +62,7 @@ public sealed class DatabaseReadinessProbe(IdentityDbContext dbContext) : IDatab
                 return new DatabaseSchemaProbeResult(Connected: true, ExpectedMigrationPresent: false);
             }
 
-            var present = await dbContext.Database
+            var present = await getContext().Database
                 .SqlQueryRaw<bool>(MigrationPresentSql, expectedMigrationId.Trim())
                 .SingleAsync(cancellationToken);
             return new DatabaseSchemaProbeResult(Connected: true, ExpectedMigrationPresent: present);
@@ -68,6 +70,10 @@ public sealed class DatabaseReadinessProbe(IdentityDbContext dbContext) : IDatab
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
         {
             return new DatabaseSchemaProbeResult(Connected: true, ExpectedMigrationPresent: false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new DatabaseSchemaProbeResult(Connected: false, ExpectedMigrationPresent: false);
         }
         catch (NpgsqlException)
         {

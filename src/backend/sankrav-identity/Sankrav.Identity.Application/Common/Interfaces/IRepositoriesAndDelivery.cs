@@ -7,6 +7,7 @@ namespace Sankrav.Identity.Application.Common.Interfaces;
 public interface IUnitOfWork
 {
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
+    bool IsConcurrencyConflict(Exception exception);
     bool IsWriteFailure(Exception exception);
 }
 

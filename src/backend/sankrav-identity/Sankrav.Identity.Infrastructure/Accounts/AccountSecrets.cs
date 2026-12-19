@@ -6,8 +6,10 @@ namespace Sankrav.Identity.Infrastructure.Accounts;
 
 public sealed class AccountSecrets(ISecretStore store)
 {
-    private readonly Lazy<byte[]> _delivery = new(() => Read(store, "account-delivery-v1"));
-    private readonly Lazy<byte[]> _proof = new(() => Read(store, "account-proof-v1"));
+    private readonly Lazy<byte[]> _delivery = new(
+        () => Read(store, "account-delivery-v1"), LazyThreadSafetyMode.PublicationOnly);
+    private readonly Lazy<byte[]> _proof = new(
+        () => Read(store, "account-proof-v1"), LazyThreadSafetyMode.PublicationOnly);
 
     private static byte[] Read(ISecretStore store, string name)
     {
@@ -48,6 +50,6 @@ public sealed class AccountSecrets(ISecretStore store)
         cipher.Decrypt(data.AsSpan(0, 12), data.AsSpan(28), data.AsSpan(12, 16), clear);
         var parts = Encoding.UTF8.GetString(clear).Split('\n', 2);
         CryptographicOperations.ZeroMemory(clear);
-        return (parts[0], parts[1]);
+        return parts.Length == 2 ? (parts[0], parts[1]) : throw new CryptographicException();
     }
 }

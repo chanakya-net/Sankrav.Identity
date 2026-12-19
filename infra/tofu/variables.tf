@@ -2,6 +2,10 @@ variable "environment" {
   type        = string
   description = "Isolated environment name (e.g. test)."
   default     = "test"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9]{0,9}$", var.environment))
+    error_message = "Use a lowercase alphanumeric suffix of 1-10 characters, starting with a letter."
+  }
 }
 
 variable "location" {
@@ -21,13 +25,13 @@ variable "issuer_uri" {
   default     = ""
   validation {
     condition     = var.issuer_uri == "" || can(regex("^https://[a-z0-9.-]+$", var.issuer_uri))
-    error_message = "Use the generated HTTPS origin or an approved HTTPS hostname with DNS and TLS already configured."
+    error_message = "Use the generated HTTPS origin or an approved HTTPS hostname in the configured Azure DNS zone."
   }
 }
 
 variable "allowed_hosts" {
   type        = string
-  description = "Optional semicolon-delimited AllowedHosts override for Host (defaults to issuer host)."
+  description = "Additional semicolon-delimited Host names, alongside the issuer and generated origin."
   default     = ""
 }
 
@@ -80,7 +84,7 @@ variable "worker_extra_secret_names" {
 
 variable "approved_egress_cidrs" {
   type        = list(string)
-  description = "Explicitly approved external CIDR ranges for email/SMS provider HTTPS egress (empty by default)."
+  description = "Worker-only external CIDR ranges for email/SMS provider HTTPS egress (empty by default)."
   default     = []
 }
 
@@ -144,4 +148,57 @@ variable "breach_file" {
     condition     = startswith(var.breach_file, "/")
     error_message = "Set an absolute path for the production dataset."
   }
+}
+
+variable "runtime_limits" {
+  description = "Per-service managed heap percentage, GC mode, connection pools and scale bounds."
+  type = object({
+    host = object({
+      heap_percent = optional(number, 65)
+      server_gc    = optional(bool)
+      db_pool      = optional(number, 20)
+      context_pool = optional(number, 8)
+      min_replicas = optional(number, 1)
+      max_replicas = optional(number, 4)
+    })
+    worker = object({
+      heap_percent = optional(number, 65)
+      server_gc    = optional(bool)
+      db_pool      = optional(number, 4)
+      context_pool = optional(number, 4)
+      min_replicas = optional(number, 1)
+      max_replicas = optional(number, 2)
+    })
+  })
+  default = { host = {}, worker = {} }
+  validation {
+    condition = alltrue([for r in values(var.runtime_limits) :
+      r.heap_percent < 100 && r.max_replicas >= r.min_replicas &&
+      alltrue([for n in [r.heap_percent, r.db_pool, r.context_pool, r.min_replicas, r.max_replicas] : n > 0 && n == floor(n)])
+    ])
+    error_message = "Use positive whole numbers, a heap percentage below 100 and ordered replica bounds."
+  }
+}
+
+variable "dedicated_memory_gib" {
+  description = "Set a service's RAM in GiB to opt into its E4 dedicated profile. Leave null for Consumption."
+  type        = object({ host = optional(number), worker = optional(number) })
+  default     = {}
+  validation {
+    condition = alltrue([for n in values(var.dedicated_memory_gib) :
+      n == null ? true : n >= 0.5 && n <= 30 && floor(n * 2) == n * 2
+    ])
+    error_message = "Choose 0.5 to 30 GiB in half-GiB increments within the dedicated node's usable capacity."
+  }
+}
+
+variable "postgres_sku" {
+  type    = string
+  default = "B_Standard_B1ms"
+}
+
+variable "issuer_dns_zone" {
+  description = "Existing public Azure DNS zone for a custom issuer subdomain."
+  type        = object({ name = string, resource_group = string })
+  default     = null
 }

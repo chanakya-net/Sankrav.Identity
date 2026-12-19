@@ -31,21 +31,33 @@ public sealed class KeyRingWarmupHostedService(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var healthy = keyRingProbe.IsHealthy && keyMaterialProbe.IsHealthy;
-            await Task.Delay(TimeSpan.FromSeconds(healthy ? 300 : 5), stoppingToken);
+            for (var tick = 0; tick < 60; tick++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                if (!keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy)
+                {
+                    break;
+                }
+            }
+
             await RefreshAsync(stoppingToken);
         }
     }
 
     private async Task RefreshAsync(CancellationToken token)
     {
-        var healthy = keyRingProbe.IsHealthy && keyMaterialProbe.IsHealthy;
+        var previous = (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy);
         try
         {
             await credentials.LoadAsync(token);
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             await VerifyPersistedKeysAsync(db, scope.ServiceProvider, token);
+            var store = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.ISecretStore>();
+            var id = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SecretStoreOptions>>()
+                .Value.ActiveDataProtectionKeyId;
+            var active = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, id.Trim(), token);
+            CryptographicOperations.ZeroMemory(active);
             keyRingProbe.ResetFailures();
             var protector = dataProtectionProvider.CreateProtector(Purpose);
             if (protector.Unprotect(protector.Protect(ProbePayload)) != ProbePayload)
@@ -58,12 +70,12 @@ public sealed class KeyRingWarmupHostedService(
         catch (Exception ex) when (ex is CryptographicException or FormatException or System.Xml.XmlException
             or Npgsql.NpgsqlException or DbUpdateException or InvalidOperationException or IOException
             or Azure.Identity.AuthenticationFailedException or TimeoutException or ArgumentException
-            || (ex is OperationCanceledException && !token.IsCancellationRequested))
+            || SecretTransport.IsUnavailable(ex, token))
         {
             keyRingProbe.MarkUnhealthy();
         }
 
-        if (healthy != (keyRingProbe.IsHealthy && keyMaterialProbe.IsHealthy))
+        if (previous != (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy))
         {
             readiness.Invalidate();
         }
@@ -88,7 +100,7 @@ public sealed class KeyRingWarmupHostedService(
                 throw new CryptographicException("Unencrypted key.");
             }
 
-            _ = decryptor.Decrypt(encrypted);
+            _ = await decryptor.DecryptAsync(encrypted, token);
         }
     }
 }

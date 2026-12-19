@@ -2,6 +2,8 @@
 
 19 December 2026 · Local follow-up on the Stage 3 branch after review of Stage 2 merge `899ce40`.
 
+See the [second review, GC measurements and recovery checks](runtime-follow-up.md) for current results. The measurements below are retained for comparison.
+
 ## Decision
 
 **Track and explain growth across releases.** Record both passing and failing measurements. More functionality,

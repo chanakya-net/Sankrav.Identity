@@ -11,6 +11,11 @@ public static partial class Errors
         public const string ReasonRequiredCode = "FeatureSwitch.ReasonRequired";
         public const string NotFoundCode = "FeatureSwitch.NotFound";
 
+        public const string ChangedCode = "FeatureSwitch.Changed";
+
+        public static Error Changed =>
+            Error.Conflict(ChangedCode, "This switch changed during the update. Reload it before retrying.");
+
         public static Error NameRequired =>
             Error.Validation(
                 NameRequiredCode,

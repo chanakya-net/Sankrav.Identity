@@ -39,6 +39,7 @@ trap cleanup EXIT
 
 echo "Step 1: Verify healthy release N before N+1 migration"
 curl -fsS http://127.0.0.1:5100/health/ready >/dev/null
+curl -fsS http://127.0.0.1:5101/health/ready >/dev/null
 
 echo "Step 2: Apply forward-compatible schema N+1 addition (additive nullable column + migration history)"
 docker exec "${PG_CONTAINER}" psql -U identity_deployer -d sankrav_identity -v ON_ERROR_STOP=1 -c "
@@ -53,28 +54,27 @@ docker exec -i "${PG_CONTAINER}" psql -U identity_deployer -d sankrav_identity -
 echo "Step 3: Verify release N remains healthy during N+1 migration window (zero downtime)"
 sleep 6
 curl -fsS http://127.0.0.1:5100/health/ready >/dev/null
+curl -fsS http://127.0.0.1:5101/health/ready >/dev/null
 
 echo "Step 4: Simulate failing release N+2 (requires unapplied migration) — must block at readiness (503)"
-FAIL_CID="$(docker compose run --rm --no-deps \
-  -e IdentityPlatform__ExpectedMigrationId=20991231235959_UnappliedMigration \
-  -d identity-host)"
-
-HTTP_STATUS="000"
-for _ in $(seq 1 30); do
-  HTTP_STATUS="$(docker exec "$FAIL_CID" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/health/ready || true)"
-  if [ "${HTTP_STATUS}" != "000" ] && [ -n "${HTTP_STATUS}" ]; then
-    break
-  fi
-  sleep 0.5
+for service in identity-host identity-worker; do
+  port=8080
+  if [[ "$service" == identity-worker ]]; then port=8081; fi
+  FAIL_CID="$(docker compose run --rm --no-deps \
+    -e IdentityPlatform__ExpectedMigrationId=20991231235959_UnappliedMigration \
+    -d "$service")"
+  status=000
+  for _ in $(seq 1 30); do
+    status="$(docker exec "$FAIL_CID" curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health/ready" || true)"
+    if [[ "$status" == 503 ]]; then break; fi
+    sleep 0.5
+  done
+  [[ "$status" == 503 ]] || { echo "$service returned $status instead of 503" >&2; exit 1; }
+  docker exec "$FAIL_CID" curl -fsS "http://127.0.0.1:$port/health/live" >/dev/null
+  echo "$service stayed live and failed readiness with 503"
+  docker rm -f "$FAIL_CID" >/dev/null
+  FAIL_CID=""
 done
-
-if [ "${HTTP_STATUS}" != "503" ]; then
-  echo "ERROR: Expected failing release readiness 503, got ${HTTP_STATUS}" >&2
-  exit 1
-fi
-
-docker rm -f "${FAIL_CID}" >/dev/null 2>&1 || true
-FAIL_CID=""
 
 echo "Step 5: Roll back by launching fresh release N instance against N+1 schema left in place"
 ROLLBACK_CID="$(docker compose run --rm --no-deps -d identity-host)"

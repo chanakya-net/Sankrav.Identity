@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219103120_ProtectDeliveryLeases";
+    public override string LastMigrationId => "20261219110448_UseSystemRowVersions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -422,7 +422,6 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("delivered_at_utc");
 
                 b.Property<DateTimeOffset>("NextAttemptAtUtc")
-                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("next_attempt_at_utc");
 
@@ -443,6 +442,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("subject");
+
+                b.Property<uint>("xmin")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
 
                 b.HasKey("Id");
 
@@ -470,7 +475,6 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("description");
 
                 b.Property<bool>("Enabled")
-                    .IsConcurrencyToken()
                     .HasColumnType("boolean")
                     .HasColumnName("enabled");
 
@@ -483,6 +487,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(120)
                     .HasColumnType("character varying(120)")
                     .HasColumnName("updated_by");
+
+                b.Property<uint>("xmin")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
 
                 b.HasKey("Name");
 

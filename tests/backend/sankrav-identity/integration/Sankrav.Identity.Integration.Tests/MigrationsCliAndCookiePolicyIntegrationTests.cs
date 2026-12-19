@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -159,23 +162,50 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
         Assert.Null(antiforgery.Cookie.Domain);
         Assert.StartsWith("__Host-", antiforgery.Cookie.Name, StringComparison.Ordinal);
 
-        // Trigger a real SignInAsync through ASP.NET Core cookie auth and inspect the emitted Set-Cookie header.
-        using var scope = factory.Services.CreateScope();
-        var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        httpContext.Request.Scheme = "https";
-        httpContext.Request.Host = new HostString("accounts.sankrav.test");
-
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, "sub-cookie-test")],
-            IdentityConstants.ApplicationScheme));
-        await httpContext.SignInAsync(IdentityConstants.ApplicationScheme, principal);
-
-        var setCookie = httpContext.Response.Headers[HeaderNames.SetCookie].ToString();
+        // Append a deliberately parent-scoped cookie alongside a real login through the actual Host pipeline.
+        await using var scoped = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddControllers().AddApplicationPart(typeof(CookieProbeController).Assembly)));
+        using var client = scoped.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://accounts.sankrav.test"),
+            HandleCookies = false,
+        });
+        using var response = await client.GetAsync("/policy-probe");
+        response.EnsureSuccessStatusCode();
+        var setCookie = string.Join(" ", response.Headers.GetValues(HeaderNames.SetCookie));
+        Assert.Contains("probe=ok", setCookie, StringComparison.Ordinal);
         Assert.Contains("__Host-sankrav-id=", setCookie, StringComparison.Ordinal);
         Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("secure", setCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", setCookie, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("domain=", setCookie, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Host_MissingConnectionSecret_ServesUnavailableUntilRecovery()
+    {
+        var path = Path.Combine(_tempDir, "connection.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(hostSecretsPath: path);
+        const string name = "identity--db-connection--host";
+        await using var root = new IdentityHostFactory(string.Empty, path, db.LatestMigrationId, new QueryCountInterceptor());
+        await using var factory = root.WithWebHostBuilder(builder =>
+            builder.UseSetting("IdentityPlatform:DatabaseConnectionSecretName", name));
+        using var client = factory.CreateClient();
+        Assert.Equal(200, (int)(await client.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(503, (int)(await client.GetAsync("/health/ready")).StatusCode);
+        var store = factory.Services.GetRequiredService<Application.Common.Interfaces.ISecretStore>();
+        Assert.False((await store.SetSecretAsync(name, db.HostRuntimeConnectionString, default)).IsError);
+        for (var attempt = 0; attempt < 30; attempt++)
+        {
+            if ((await client.GetAsync("/health/ready")).IsSuccessStatusCode)
+            {
+                return;
+            }
+
+            await Task.Delay(500);
+        }
+
+        Assert.Fail("Host did not recover after the DB secret was restored.");
     }
 
     [Fact]
@@ -320,5 +350,19 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
         Assert.Equal(1, Convert.ToInt32(
             await cmd.ExecuteScalarAsync(),
             System.Globalization.CultureInfo.InvariantCulture));
+    }
+}
+
+public sealed class CookieProbeController : ControllerBase
+{
+    [HttpGet("/policy-probe")]
+    public async Task<IActionResult> IssueAsync()
+    {
+        Response.Cookies.Append("probe", "ok", new CookieOptions { Domain = ".sankrav.test" });
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "sub-cookie-test")],
+            IdentityConstants.ApplicationScheme));
+        await HttpContext.SignInAsync(IdentityConstants.ApplicationScheme, principal);
+        return Ok();
     }
 }

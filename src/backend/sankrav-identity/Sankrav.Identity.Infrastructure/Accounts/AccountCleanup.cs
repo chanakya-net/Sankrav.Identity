@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Sankrav.Identity.Infrastructure.Accounts;
 
-public sealed class AccountCleanup(NpgsqlDataSource database, TimeProvider clock) : BackgroundService
+public sealed class AccountCleanup(IServiceScopeFactory scopes, TimeProvider clock) : BackgroundService
 {
     private const string Cleanup = """
         WITH stale AS (
@@ -26,6 +27,8 @@ public sealed class AccountCleanup(NpgsqlDataSource database, TimeProvider clock
 
     public async Task SweepAsync(CancellationToken token)
     {
+        await using var scope = scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
         await using var cmd = database.CreateCommand(Cleanup);
         cmd.Parameters.AddWithValue("now", clock.GetUtcNow());
         await cmd.ExecuteNonQueryAsync(token);
@@ -40,7 +43,8 @@ public sealed class AccountCleanup(NpgsqlDataSource database, TimeProvider clock
             {
                 await SweepAsync(stoppingToken);
             }
-            catch (NpgsqlException)
+            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException
+                || (ex is OperationCanceledException && !stoppingToken.IsCancellationRequested))
             {
                 AccountRuntime.Record("cleanup", "unavailable");
             }

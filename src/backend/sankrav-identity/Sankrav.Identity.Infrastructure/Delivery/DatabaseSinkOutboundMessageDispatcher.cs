@@ -150,7 +150,7 @@ public sealed class DeliveryOutboxProcessor(
     private static readonly TimeSpan ClaimLeaseDuration = TimeSpan.FromMinutes(2);
 
     public const string ClaimBatchSql =
-        "SELECT id, channel, recipient, subject, body, correlation_id, status, " +
+        "SELECT xmin, id, channel, recipient, subject, body, correlation_id, status, " +
         "attempt_count, created_at_utc, next_attempt_at_utc, delivered_at_utc " +
         "FROM public.identity_delivery_sink_messages " +
         "WHERE (status = 'Pending' OR status = 'InProgress') AND next_attempt_at_utc <= {0} " +
@@ -177,19 +177,25 @@ public sealed class DeliveryOutboxProcessor(
             }
 
             bool delivered;
+            var started = false;
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                started = true;
                 delivered = await DispatchAsync(message, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // Return unfinished reservations only while this batch still owns them.
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                var ids = claimed.Skip(index).Select(item => item.Id).ToArray();
+                // An in-flight request can have reached the provider even when our wait was cancelled.
+                var ids = claimed.Skip(started ? index + 1 : index).Select(item => item.Id).ToArray();
                 var lease = message.NextAttemptAtUtc;
                 await dbContext.DeliveryMessages
-                    .Where(item => ids.Contains(item.Id) && item.NextAttemptAtUtc == lease && item.Status == DeliveryStatus.InProgress)
+                    .Where(item => ids.Contains(item.Id)
+                        && item.NextAttemptAtUtc == lease
+                        && item.Status == DeliveryStatus.InProgress
+                        && item.AttemptCount > 0)
                     .ExecuteUpdateAsync(update => update
                         .SetProperty(item => item.Status, DeliveryStatus.Pending)
                         .SetProperty(item => item.NextAttemptAtUtc, nowUtc)

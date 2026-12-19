@@ -99,9 +99,10 @@ public static class DependencyInjection
                 && !string.IsNullOrWhiteSpace(liveOptions.DatabaseConnectionSecretName))
             {
                 var secretStore = sp.GetRequiredService<ISecretStore>();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var secretResult = secretStore.GetSecretAsync(
                     liveOptions.DatabaseConnectionSecretName,
-                    CancellationToken.None).GetAwaiter().GetResult();
+                    timeout.Token).GetAwaiter().GetResult();
                 rawConnection = secretResult.IsError ? null : secretResult.Value;
             }
 
@@ -138,7 +139,8 @@ public static class DependencyInjection
 
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IFeatureSwitchRepository, FeatureSwitchRepository>();
-        services.AddScoped<IDatabaseReadinessProbe, DatabaseReadinessProbe>();
+        services.AddScoped<IDatabaseReadinessProbe>(sp =>
+            new DatabaseReadinessProbe(sp.GetRequiredService<IdentityDbContext>));
     }
 
     private static void RegisterSecretsAndDataProtection(

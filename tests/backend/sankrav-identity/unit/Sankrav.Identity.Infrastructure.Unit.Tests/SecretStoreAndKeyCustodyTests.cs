@@ -119,6 +119,20 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
     }
 
     [Fact]
+    public async Task VaultTransport_HandlesRetriesButPreservesCallerCancellation()
+    {
+        var client = Substitute.For<SecretClient>();
+        client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(new HttpRequestException());
+        client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(new AggregateException(new HttpRequestException()));
+        client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>()).Throws(new TaskCanceledException());
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        Assert.True((await vault.GetSecretAsync("read", default)).IsError);
+        Assert.True((await vault.SetSecretAsync("write", "data", default)).IsError);
+        Assert.False(await vault.IsHealthyAsync(default));
+        await Assert.ThrowsAsync<TaskCanceledException>(() => vault.IsHealthyAsync(new CancellationToken(true)));
+    }
+
+    [Fact]
     public async Task KeyMaterialAndServiceCredentials_LoadValidateAndRotateIndependently()
     {
         var store = CreateLocalStore(out var options);

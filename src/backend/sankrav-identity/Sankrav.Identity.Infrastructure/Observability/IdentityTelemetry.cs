@@ -29,8 +29,14 @@ public static class IdentityTelemetry
     public static readonly Counter<long> DeploymentMarkersCounter =
         Meter.CreateCounter<long>("identity.deployment.markers");
 
-    public static BatchActivityExportProcessor CreateTraceQueue(BaseExporter<Activity> exporter) =>
-        new(exporter, maxQueueSize: 512, scheduledDelayMilliseconds: 1000, maxExportBatchSize: 64);
+    public static void ConfigureTraceQueue(OtlpExporterOptions exporter)
+    {
+        ArgumentNullException.ThrowIfNull(exporter);
+        exporter.ExportProcessorType = ExportProcessorType.Batch;
+        exporter.BatchExportProcessorOptions.MaxQueueSize = 512;
+        exporter.BatchExportProcessorOptions.MaxExportBatchSize = 64;
+        exporter.BatchExportProcessorOptions.ScheduledDelayMilliseconds = 1000;
+    }
 
     public static IServiceCollection AddIdentityOpenTelemetry(
         this IServiceCollection services,
@@ -65,7 +71,11 @@ public static class IdentityTelemetry
                     .AddProcessor(new TraceRedactor());
                 if (hasOtlp && otlpUri is not null)
                 {
-                    tracing.AddProcessor(CreateTraceQueue(new OtlpTraceExporter(new OtlpExporterOptions { Endpoint = otlpUri })));
+                    tracing.AddOtlpExporter(exporter =>
+                    {
+                        exporter.Endpoint = otlpUri;
+                        ConfigureTraceQueue(exporter);
+                    });
                 }
             })
             .WithMetrics(metrics =>

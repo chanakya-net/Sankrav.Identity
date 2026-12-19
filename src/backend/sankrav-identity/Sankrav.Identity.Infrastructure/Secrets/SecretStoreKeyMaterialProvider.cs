@@ -101,6 +101,9 @@ public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
 
 public sealed class ServiceCredentialProvider(ISecretStore secretStore) : IServiceCredentialProvider
 {
+    private long _rotationVersion;
+    public long RotationVersion => Interlocked.Read(ref _rotationVersion);
+
     public async Task<ErrorOr<string>> GetCredentialAsync(
         ServiceCredentialPurpose purpose,
         string scope,
@@ -133,9 +136,15 @@ public sealed class ServiceCredentialProvider(ISecretStore secretStore) : IServi
             return descriptor.Errors;
         }
 
-        return await secretStore.SetSecretAsync(
+        var result = await secretStore.SetSecretAsync(
             descriptor.Value.SecretName,
             newSecretValue,
             cancellationToken);
+        if (!result.IsError)
+        {
+            Interlocked.Increment(ref _rotationVersion);
+        }
+
+        return result;
     }
 }

@@ -104,7 +104,14 @@ public sealed class ExecutionPlanHarnessTests(SharedPostgresFixture fixture)
             "SELECT \"Id\", security_revision FROM public.\"AspNetUsers\" WHERE \"NormalizedUserName\" = 'VOL-2500@SANKRAV.TEST'");
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(userLookupPlan, GrowingTables));
 
+        var grants = await ExplainAsync(
+            conn, "authorization", "SELECT \"Status\" FROM \"OpenIddictAuthorizations\" WHERE \"Id\"='vol-1234'");
+        Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(grants, GrowingTables));
+        Assert.Contains("Index", grants, StringComparison.Ordinal);
         await using var tx = await conn.BeginTransactionAsync();
+        await using var sms = new NpgsqlCommand(
+            "UPDATE identity_delivery_sink_messages SET channel='Sms' WHERE status='Pending'", conn);
+        Assert.True(await sms.ExecuteNonQueryAsync() > 0);
         var claim = DeliveryOutboxProcessor.ClaimBatchSql
             .Replace("{0}", "now()", StringComparison.Ordinal)
             .Replace("{1}", "50", StringComparison.Ordinal);

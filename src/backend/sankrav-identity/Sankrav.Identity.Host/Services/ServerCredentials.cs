@@ -7,29 +7,66 @@ namespace Sankrav.Identity.Host.Services;
 
 public sealed class ServerCredentials(
     SecretStoreKeyMaterialProvider provider,
-    IOptions<SecretStoreOptions> secrets,
+    IOptionsMonitor<SecretStoreOptions> secrets,
     IOptionsMonitorCache<OpenIddictServerOptions> cache,
-    KeyMaterialHealthProbe health)
+    KeyMaterialHealthProbe health) : IDisposable
 {
+    private readonly SemaphoreSlim _reload = new(1, 1);
     private sealed record Material(List<SigningCredentials> Signing, EncryptingCredentials Encryption);
     private volatile Material? _current;
 
     public async Task LoadAsync(CancellationToken token)
     {
-        if (health.IsHealthy)
+        await _reload.WaitAsync(token);
+        try
         {
-            return;
-        }
+            var next = await ReadMaterialAsync(token);
+            if (next is null)
+            {
+                Withdraw();
+                return;
+            }
 
-        var settings = secrets.Value;
-        var keys = new List<SigningCredentials>();
-        foreach (var id in settings.ValidationSigningKeyIds.Prepend(settings.ActiveSigningKeyId).Distinct(StringComparer.Ordinal))
+            _current = next;
+            cache.Clear();
+            health.MarkHealthy();
+        }
+        catch (Exception ex) when (SecretTransport.IsUnavailable(ex, token) || ex is OptionsValidationException)
         {
+            Withdraw();
+        }
+        finally
+        {
+            _reload.Release();
+        }
+    }
+
+    public void Dispose() => _reload.Dispose();
+
+    private void Withdraw()
+    {
+        health.MarkUnhealthy();
+        _current = null;
+        cache.Clear();
+    }
+
+    private async Task<Material?> ReadMaterialAsync(CancellationToken token)
+    {
+        var settings = secrets.CurrentValue;
+        var ids = settings.ValidationSigningKeyIds.Prepend(settings.ActiveSigningKeyId)
+            .Select(id => id?.Trim()).Distinct(StringComparer.Ordinal);
+        var keys = new List<SigningCredentials>();
+        foreach (var id in ids)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                return null;
+            }
+
             var key = await provider.LoadSigningKeyAsync(id, token);
             if (key.IsError)
             {
-                health.MarkUnhealthy();
-                return;
+                return null;
             }
 
             keys.Add(new SigningCredentials(key.Value, SecurityAlgorithms.RsaSha256));
@@ -38,16 +75,13 @@ public sealed class ServerCredentials(
         var encryption = await provider.LoadEncryptionKeyAsync(settings.ActiveEncryptionKeyId, token);
         if (encryption.IsError)
         {
-            health.MarkUnhealthy();
-            return;
+            return null;
         }
 
-        _current = new Material(keys, new EncryptingCredentials(
+        return new Material(keys, new EncryptingCredentials(
             encryption.Value,
             SecurityAlgorithms.Aes256KW,
             SecurityAlgorithms.Aes256CbcHmacSha512));
-        cache.Clear();
-        health.MarkHealthy();
     }
 
     public void Configure(OpenIddictServerOptions options)

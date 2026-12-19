@@ -15,7 +15,7 @@ public sealed class TelemetryPipelineTests
     public void TraceExport_StripsUntrustedFieldsAndDropsImmutableEvents()
     {
         using var exporter = new TraceSink();
-        using var queue = IdentityTelemetry.CreateTraceQueue(exporter);
+        using var queue = CreateTraceQueue(exporter);
         using var filter = new TraceRedactor();
         using var activity = NewSpan();
         activity.SetTag("url.full", "https://example.test/reset?token=marker");
@@ -44,7 +44,7 @@ public sealed class TelemetryPipelineTests
         var sink = new LogSink(gate);
         using var logger = new LoggerConfiguration().WriteBounded(sink, new LogEventRedactor(), 512, sink).CreateLogger();
         using var exporter = new TraceSink(gate);
-        using var queue = IdentityTelemetry.CreateTraceQueue(exporter);
+        using var queue = CreateTraceQueue(exporter);
         try
         {
             Flood(2000);
@@ -72,6 +72,16 @@ public sealed class TelemetryPipelineTests
                 queue.OnEnd(span);
             }
         }
+    }
+
+    private static BatchActivityExportProcessor CreateTraceQueue(TraceSink exporter)
+    {
+        var options = new OpenTelemetry.Exporter.OtlpExporterOptions();
+        IdentityTelemetry.ConfigureTraceQueue(options);
+        Assert.Equal(ExportProcessorType.Batch, options.ExportProcessorType);
+        var queue = options.BatchExportProcessorOptions;
+        return new BatchActivityExportProcessor(
+            exporter, queue.MaxQueueSize, queue.ScheduledDelayMilliseconds, queue.ExporterTimeoutMilliseconds, queue.MaxExportBatchSize);
     }
 
     private static Activity NewSpan()

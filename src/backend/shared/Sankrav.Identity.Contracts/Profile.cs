@@ -22,8 +22,8 @@ public record Issuer(
     string Metadata,
     string Jwks,
     string Algorithm,
-    int ClockToleranceSeconds,
-    int CacheSeconds,
+    [property: JsonRequired] int ClockToleranceSeconds,
+    [property: JsonRequired] int CacheSeconds,
     string KidPattern);
 
 public record Client(
@@ -38,19 +38,19 @@ public record Client(
     string[] Scopes,
     string[] KeyReferences,
     string Owner,
-    bool Disabled);
+    [property: JsonRequired] bool Disabled);
 
 public record IdentityResult(
     string Iss,
     string Aud,
     string Sub,
     string Sid,
-    long Iat,
-    long Exp,
+    [property: JsonRequired] long Iat,
+    [property: JsonRequired] long Exp,
     string Nonce,
-    [property: JsonPropertyName("auth_time")] long AuthTime,
+    [property: JsonPropertyName("auth_time"), JsonRequired] long AuthTime,
     string[] Amr,
-    [property: JsonPropertyName("security_revision")] long SecurityRevision,
+    [property: JsonPropertyName("security_revision"), JsonRequired] long SecurityRevision,
     string? Email = null,
     [property: JsonPropertyName("email_verified")] bool? EmailVerified = null,
     [property: JsonPropertyName("phone_number")] string? PhoneNumber = null,
@@ -65,7 +65,7 @@ public record StatusRequest(
     Binding[] Items);
 
 public record Status(
-    bool Active,
+    [property: JsonRequired] bool Active,
     long? Revision = null,
     long? ExpiresAt = null,
     long? ContactVersion = null);
@@ -75,30 +75,30 @@ public record StatusResponse(
 
 public record LifecycleEvent(
     string Id,
-    long Position,
-    long OccurredAt,
+    [property: JsonRequired] long Position,
+    [property: JsonRequired] long OccurredAt,
     string Sub,
     string Type,
-    int PayloadVersion,
-    JsonElement Payload);
+    [property: JsonRequired] int PayloadVersion,
+    [property: JsonRequired] JsonElement Payload);
 
 public record Delivery(
     string Iss,
     string Aud,
-    long Iat,
-    long Exp,
+    [property: JsonRequired] long Iat,
+    [property: JsonRequired] long Exp,
     LifecycleEvent[] Events);
 
 public record SnapshotRequest(
-    long After,
-    int Limit);
+    [property: JsonRequired] long After,
+    [property: JsonRequired] int Limit);
 
 public record Change(
-    long Position,
+    [property: JsonRequired] long Position,
     string Sub,
-    long Revision,
-    bool Active,
-    long ContactVersion,
+    [property: JsonRequired] long Revision,
+    [property: JsonRequired] bool Active,
+    [property: JsonRequired] long ContactVersion,
     string? RevokedSid = null);
 
 public record Snapshot(
@@ -114,16 +114,15 @@ public record Signal(
 
 public record Receipt(
     string Id,
-    bool Committed);
+    [property: JsonRequired] bool Committed);
 
 public record Logout(
     string Iss,
     string Aud,
-    long Iat,
-    long Exp,
+    [property: JsonRequired] long Iat,
+    [property: JsonRequired] long Exp,
     string Jti,
-    Dictionary<string,
-    JsonElement> Events,
+    Dictionary<string, JsonElement> Events,
     string? Sub = null,
     string? Sid = null);
 
@@ -136,9 +135,9 @@ public record Proof(
     string Sid,
     string Operation,
     string Method,
-    long AuthTime,
-    long Revision,
-    long ExpiresAt);
+    [property: JsonRequired] long AuthTime,
+    [property: JsonRequired] long Revision,
+    [property: JsonRequired] long ExpiresAt);
 
 [JsonSourceGenerationOptions(
     RespectRequiredConstructorParameters = true,
