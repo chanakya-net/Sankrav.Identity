@@ -20,7 +20,7 @@ public partial class IdentityApplicationUserEntityType
             "Sankrav.Identity.Infrastructure.Persistence.IdentityApplicationUser",
             typeof(IdentityApplicationUser),
             baseEntityType,
-            propertyCount: 18,
+            propertyCount: 27,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -87,6 +87,16 @@ public partial class IdentityApplicationUserEntityType
             sentinel: false);
         emailConfirmed.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
 
+        var language = runtimeEntityType.AddProperty(
+            "Language",
+            typeof(string),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("Language", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<Language>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            maxLength: 32);
+        language.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        language.AddAnnotation("Relational:DefaultValue", "en");
+
         var lockoutEnabled = runtimeEntityType.AddProperty(
             "LockoutEnabled",
             typeof(bool),
@@ -102,6 +112,16 @@ public partial class IdentityApplicationUserEntityType
             fieldInfo: typeof(IdentityUser<Guid>).GetField("<LockoutEnd>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             nullable: true);
         lockoutEnd.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var lockoutLevel = runtimeEntityType.AddProperty(
+            "LockoutLevel",
+            typeof(int),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("LockoutLevel", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<LockoutLevel>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: 0);
+        lockoutLevel.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        lockoutLevel.AddAnnotation("Relational:DefaultValue", 0);
 
         var normalizedEmail = runtimeEntityType.AddProperty(
             "NormalizedEmail",
@@ -121,6 +141,14 @@ public partial class IdentityApplicationUserEntityType
             maxLength: 256);
         normalizedUserName.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
 
+        var passwordEnrolledAtUtc = runtimeEntityType.AddProperty(
+            "PasswordEnrolledAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("PasswordEnrolledAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<PasswordEnrolledAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        passwordEnrolledAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
         var passwordHash = runtimeEntityType.AddProperty(
             "PasswordHash",
             typeof(string),
@@ -128,6 +156,14 @@ public partial class IdentityApplicationUserEntityType
             fieldInfo: typeof(IdentityUser<Guid>).GetField("<PasswordHash>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             nullable: true);
         passwordHash.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var passwordRevokedAtUtc = runtimeEntityType.AddProperty(
+            "PasswordRevokedAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("PasswordRevokedAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<PasswordRevokedAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        passwordRevokedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
 
         var phoneNumber = runtimeEntityType.AddProperty(
             "PhoneNumber",
@@ -144,6 +180,34 @@ public partial class IdentityApplicationUserEntityType
             fieldInfo: typeof(IdentityUser<Guid>).GetField("<PhoneNumberConfirmed>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             sentinel: false);
         phoneNumberConfirmed.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var policyAcceptedAtUtc = runtimeEntityType.AddProperty(
+            "PolicyAcceptedAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("PolicyAcceptedAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<PolicyAcceptedAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        policyAcceptedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var profileVersion = runtimeEntityType.AddProperty(
+            "ProfileVersion",
+            typeof(long),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("ProfileVersion", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<ProfileVersion>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: 0L);
+        profileVersion.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        profileVersion.AddAnnotation("Relational:DefaultValue", 1L);
+
+        var protectedRecovery = runtimeEntityType.AddProperty(
+            "ProtectedRecovery",
+            typeof(bool),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("ProtectedRecovery", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<ProtectedRecovery>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: false);
+        protectedRecovery.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        protectedRecovery.AddAnnotation("Relational:DefaultValue", false);
 
         var securityRevision = runtimeEntityType.AddProperty(
             "SecurityRevision",
@@ -164,6 +228,16 @@ public partial class IdentityApplicationUserEntityType
             nullable: true);
         securityStamp.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
 
+        var status = runtimeEntityType.AddProperty(
+            "Status",
+            typeof(string),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("Status", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<Status>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            maxLength: 16);
+        status.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        status.AddAnnotation("Relational:DefaultValue", "pending");
+
         var twoFactorEnabled = runtimeEntityType.AddProperty(
             "TwoFactorEnabled",
             typeof(bool),
@@ -171,6 +245,16 @@ public partial class IdentityApplicationUserEntityType
             fieldInfo: typeof(IdentityUser<Guid>).GetField("<TwoFactorEnabled>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             sentinel: false);
         twoFactorEnabled.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var updatedAtUtc = runtimeEntityType.AddProperty(
+            "UpdatedAtUtc",
+            typeof(DateTimeOffset),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("UpdatedAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<UpdatedAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: new DateTimeOffset(new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)));
+        updatedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        updatedAtUtc.AddAnnotation("Relational:DefaultValueSql", "CURRENT_TIMESTAMP");
 
         var userName = runtimeEntityType.AddProperty(
             "UserName",

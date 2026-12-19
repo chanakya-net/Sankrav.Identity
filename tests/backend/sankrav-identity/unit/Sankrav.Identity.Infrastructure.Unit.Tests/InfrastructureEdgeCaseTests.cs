@@ -19,6 +19,7 @@ using Serilog.Parsing;
 
 namespace Sankrav.Identity.Infrastructure.Unit.Tests;
 
+[Collection("Exporter environment")]
 public sealed class InfrastructureEdgeCaseTests
 {
     private static readonly MessageTemplateParser Parser = new();
@@ -42,7 +43,7 @@ public sealed class InfrastructureEdgeCaseTests
             .UseNpgsql("Host=127.0.0.1;Port=1;Database=missing;Username=none;Password=none;Timeout=1")
             .Options;
         await using var context = new IdentityDbContext(dbOptions);
-        var probe = new DatabaseReadinessProbe(context);
+        var probe = new DatabaseReadinessProbe(() => context);
 
         var result = await probe.CheckAsync("20261218190228_Baseline", CancellationToken.None);
 
@@ -63,8 +64,9 @@ public sealed class InfrastructureEdgeCaseTests
                 ActiveDataProtectionKeyId = "dp-missing",
             });
             var store = new LocalFileSecretStore(opts);
-            var probe = new KeyRingHealthProbe(store, opts, TimeProvider.System);
-            var encryptor = new SecretStoreXmlEncryptor(store, opts, probe);
+            var monitor = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+            monitor.CurrentValue.Returns(opts.Value);
+            var encryptor = new SecretStoreXmlEncryptor(store, monitor);
 
             Assert.Throws<CryptographicException>(() => encryptor.Encrypt(new XElement("key")));
 
@@ -102,6 +104,7 @@ public sealed class InfrastructureEdgeCaseTests
 
         var validPlatform = new IdentityPlatformOptions
         {
+            ExpectedMigrationId = "baseline",
             IssuerUri = "https://accounts.sankrav.com",
             DatabaseSslMode = "VerifyFull",
             TrustedProxyCidrs = ["10.42.0.0/23"],
@@ -240,7 +243,9 @@ public sealed class InfrastructureEdgeCaseTests
         var clock = new TestAdvanceableClock(new DateTimeOffset(2026, 12, 18, 18, 0, 0, TimeSpan.Zero));
         store.SecretExistsAsync(secretName, Arg.Any<CancellationToken>()).Returns(true);
 
-        var probe = new KeyRingHealthProbe(store, secretOpts, clock);
+        var monitor = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+        monitor.CurrentValue.Returns(secretOpts.Value);
+        var probe = new KeyRingHealthProbe(store, monitor, clock);
         probe.MarkHealthy();
         Assert.True(await probe.CheckRuntimeHealthAsync(CancellationToken.None));
         // Positive cache prevents calling SecretExistsAsync again within 60s.
@@ -256,6 +261,11 @@ public sealed class InfrastructureEdgeCaseTests
         // Once the transient outage clears, readiness recovers automatically without restart.
         store.SecretExistsAsync(secretName, Arg.Any<CancellationToken>()).Returns(true);
         Assert.True(await probe.CheckRuntimeHealthAsync(CancellationToken.None));
+
+        monitor.CurrentValue.Returns(new SecretStoreOptions { ActiveDataProtectionKeyId = "dp-rotated" });
+        Assert.False(await probe.CheckRuntimeHealthAsync(CancellationToken.None));
+        await store.Received(1).SecretExistsAsync(
+            $"{SecretStoreXmlEncryptor.MasterKeyPrefix}dp-rotated", Arg.Any<CancellationToken>());
 
         probe.RecordDecryptionFailure();
         probe.MarkHealthy();

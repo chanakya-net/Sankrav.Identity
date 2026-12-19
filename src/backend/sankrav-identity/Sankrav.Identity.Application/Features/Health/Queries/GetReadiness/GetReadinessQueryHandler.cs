@@ -11,7 +11,7 @@ public sealed record GetReadinessQuery;
 
 public sealed class GetReadinessQueryHandler(
     IDatabaseReadinessProbe databaseProbe,
-    ISecretStore secretStore,
+    ISecretStoreHealth secretStore,
     IKeyRingHealthProbe keyRingProbe,
     IKeyMaterialHealthProbe keyMaterialProbe,
     ReadinessCache cache)
@@ -26,6 +26,27 @@ public sealed class GetReadinessQueryHandler(
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(clock);
 
+        if (options.Value.ReadinessCacheSeconds > 0 && cache.TryGet(clock.GetUtcNow()) is { } hit)
+        {
+            return ToResult(hit);
+        }
+
+        await cache.Refresh.WaitAsync(cancellationToken);
+        try
+        {
+            return await RefreshAsync(options, clock, cancellationToken);
+        }
+        finally
+        {
+            cache.Refresh.Release();
+        }
+    }
+
+    private async Task<ErrorOr<ReadinessSnapshot>> RefreshAsync(
+        IOptions<IdentityPlatformOptions> options,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
         var nowUtc = clock.GetUtcNow();
         var settings = options.Value;
 
@@ -38,10 +59,11 @@ public sealed class GetReadinessQueryHandler(
             }
         }
 
+        var generation = cache.Generation;
         var dbResult = await databaseProbe.CheckAsync(settings.ExpectedMigrationId, cancellationToken);
-        var secretStoreHealthy = await secretStore.IsHealthyAsync(cancellationToken);
+        var secretStoreHealthy = secretStore.IsHealthy;
         var keyRingHealthy = !settings.RequireKeyRing
-            || await keyRingProbe.CheckRuntimeHealthAsync(cancellationToken);
+            || keyRingProbe.IsHealthy;
         var signingKeysHealthy = !settings.RequireSigningKeys || keyMaterialProbe.IsHealthy;
         var schemaMatched = dbResult.Connected && dbResult.ExpectedMigrationPresent;
 
@@ -59,7 +81,7 @@ public sealed class GetReadinessQueryHandler(
 
         if (settings.ReadinessCacheSeconds > 0)
         {
-            cache.Set(snapshot, TimeSpan.FromSeconds(settings.ReadinessCacheSeconds), nowUtc);
+            cache.Set(snapshot, TimeSpan.FromSeconds(settings.ReadinessCacheSeconds), nowUtc, generation);
         }
 
         return ToResult(snapshot);

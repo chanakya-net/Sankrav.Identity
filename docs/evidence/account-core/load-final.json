@@ -1,0 +1,142 @@
+{
+  "postMilliseconds": {
+    "enroll": {
+      "n": 40,
+      "median": 46.78454151144251,
+      "p95": 56.098708999343216,
+      "p99": 64.97666699578986,
+      "sequentialPerSecond": 22.89555773144898
+    },
+    "verify": {
+      "n": 40,
+      "median": 8.091729483567178,
+      "p95": 13.167332974262536,
+      "p99": 40.37208395311609,
+      "sequentialPerSecond": 109.85780322591282
+    },
+    "password": {
+      "n": 40,
+      "median": 38.20720801013522,
+      "p95": 43.0863750516437,
+      "p99": 45.134374988265336,
+      "sequentialPerSecond": 28.118480833329023
+    },
+    "reject": {
+      "n": 40,
+      "median": 28.977125009987503,
+      "p95": 33.57029100880027,
+      "p99": 34.71550001995638,
+      "sequentialPerSecond": 35.71125262346054
+    }
+  },
+  "samples": [
+    {
+      "seconds": 0,
+      "memoryBytes": {
+        "host": 129400832,
+        "worker": 95756288
+      },
+      "limitChallengeDelivery": [
+        70,
+        48,
+        0
+      ]
+    },
+    {
+      "seconds": 25,
+      "memoryBytes": {
+        "host": 156717056,
+        "worker": 115892224
+      },
+      "limitChallengeDelivery": [
+        87,
+        52,
+        0
+      ]
+    },
+    {
+      "seconds": 50,
+      "memoryBytes": {
+        "host": 160366592,
+        "worker": 117854208
+      },
+      "limitChallengeDelivery": [
+        112,
+        57,
+        0
+      ]
+    },
+    {
+      "seconds": 75,
+      "memoryBytes": {
+        "host": 164855808,
+        "worker": 125669376
+      },
+      "limitChallengeDelivery": [
+        137,
+        62,
+        0
+      ]
+    },
+    {
+      "seconds": 100,
+      "memoryBytes": {
+        "host": 165625856,
+        "worker": 131670016
+      },
+      "limitChallengeDelivery": [
+        134,
+        67,
+        0
+      ]
+    },
+    {
+      "seconds": 125,
+      "memoryBytes": {
+        "host": 177217536,
+        "worker": 131829760
+      },
+      "limitChallengeDelivery": [
+        135,
+        72,
+        0
+      ]
+    },
+    {
+      "seconds": 150,
+      "memoryBytes": {
+        "host": 199868416,
+        "worker": 132026368
+      },
+      "limitChallengeDelivery": [
+        136,
+        77,
+        0
+      ]
+    },
+    {
+      "seconds": 175,
+      "memoryBytes": {
+        "host": 169459712,
+        "worker": 130404352
+      },
+      "limitChallengeDelivery": [
+        137,
+        82,
+        0
+      ]
+    },
+    {
+      "seconds": 200,
+      "memoryBytes": {
+        "host": 170045440,
+        "worker": 130801664
+      },
+      "limitChallengeDelivery": [
+        162,
+        87,
+        0
+      ]
+    }
+  ]
+}

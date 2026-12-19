@@ -6,6 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="../../../../scripts/db/post-migration-grants.sql" Link="post-migration-grants.sql"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\Sankrav.Identity.Infrastructure\Sankrav.Identity.Infrastructure.csproj" />
   </ItemGroup>
 

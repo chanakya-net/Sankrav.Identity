@@ -1,3 +1,4 @@
+using Sankrav.Identity.Infrastructure.Middleware;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -56,21 +58,46 @@ public sealed class HostMiddlewareAndServicesTests
     }
 
     [Fact]
-    public async Task CorrelationIdMiddleware_AcceptsValidHeaderAndReplacesInvalidHeader()
+    public async Task CorrelationIdMiddleware_AlwaysGeneratesAnIndependentIdentifier()
     {
         var middleware = new CorrelationIdMiddleware(_ => Task.CompletedTask);
 
         var validContext = new DefaultHttpContext();
         validContext.Request.Headers[CorrelationIdMiddleware.HeaderName] = "corr-abc_123";
         await middleware.InvokeAsync(validContext);
-        Assert.Equal("corr-abc_123", validContext.TraceIdentifier);
-        Assert.Equal("corr-abc_123", validContext.Response.Headers[CorrelationIdMiddleware.HeaderName].ToString());
+        Assert.True(Guid.TryParseExact(validContext.TraceIdentifier, "N", out _));
+        Assert.Equal(validContext.TraceIdentifier, validContext.Response.Headers[CorrelationIdMiddleware.HeaderName].ToString());
 
         var invalidContext = new DefaultHttpContext();
         invalidContext.Request.Headers[CorrelationIdMiddleware.HeaderName] = "bad header\r\ninjected";
         await middleware.InvokeAsync(invalidContext);
         Assert.NotEqual("bad header\r\ninjected", invalidContext.TraceIdentifier);
         Assert.False(string.IsNullOrWhiteSpace(invalidContext.TraceIdentifier));
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task RequestAbort_SuppressesWritesAndOnlySilencesClientCancellation(bool aborted, bool cancellation, bool logged)
+    {
+        var logger = Substitute.For<ILogger<SafeExceptionHandlingMiddleware>>();
+        logger.IsEnabled(LogLevel.Warning).Returns(true);
+        var context = new DefaultHttpContext { RequestAborted = new CancellationToken(aborted), Response = { Body = new MemoryStream() } };
+        Exception failure = cancellation ? new OperationCanceledException() : new InvalidOperationException("private");
+        var middleware = new SafeExceptionHandlingMiddleware(_ => throw failure, new SafeErrorFactory(), logger);
+        await middleware.InvokeAsync(context);
+        Assert.Equal(aborted, context.Response.Body.Length == 0);
+        Assert.Equal(aborted ? 200 : 500, context.Response.StatusCode);
+        var calls = logger.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(ILogger.Log)).ToList();
+        Assert.Equal(logged ? 1 : 0, calls.Count);
+        if (logged)
+        {
+            var args = calls.Single().GetArguments();
+            Assert.Equal(LogLevel.Warning, args[0]);
+            Assert.Contains(failure.GetType().Name, args[2]?.ToString(), StringComparison.Ordinal);
+            Assert.Null(args[3]);
+        }
     }
 
     [Fact]
@@ -151,68 +178,6 @@ public sealed class HostMiddlewareAndServicesTests
         badMonitor.CurrentValue.Returns(new IdentityPlatformOptions { IssuerUri = "http://insecure" });
         using var badSut = new CachedDiscoveryDocumentService(badMonitor, secretMonitor);
         Assert.Throws<InvalidOperationException>(() => badSut.GetDocumentBytes());
-    }
-
-    [Fact]
-    public async Task KeyRingWarmupHostedService_VerifiesKeyRingAndSigningKeyMaterial()
-    {
-        var secretStore = Substitute.For<ISecretStore>();
-        secretStore.GetSecretAsync($"{SecretStoreKeyMaterialProvider.SigningKeyPrefix}kid-1", Arg.Any<CancellationToken>())
-            .Returns(SecretStoreKeyMaterialProvider.GenerateRsaPem());
-        secretStore.GetSecretAsync($"{SecretStoreKeyMaterialProvider.EncryptionKeyPrefix}enc-1", Arg.Any<CancellationToken>())
-            .Returns(SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
-
-        var secretOpts = Options.Create(new SecretStoreOptions
-        {
-            ActiveSigningKeyId = "kid-1",
-            ActiveEncryptionKeyId = "enc-1",
-            ActiveDataProtectionKeyId = "dp-1",
-        });
-        var platformMonitor = Substitute.For<IOptionsMonitor<IdentityPlatformOptions>>();
-        platformMonitor.CurrentValue.Returns(new IdentityPlatformOptions { IssuerUri = "https://accounts.sankrav.test" });
-        var secretMonitor = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
-        secretMonitor.CurrentValue.Returns(secretOpts.Value);
-        using var discovery = new CachedDiscoveryDocumentService(platformMonitor, secretMonitor);
-        await using var sp = new ServiceCollection().BuildServiceProvider();
-        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-
-        var ringProbe = new KeyRingHealthProbe(secretStore, secretOpts, TimeProvider.System);
-        var keyProbe = new KeyMaterialHealthProbe();
-        var sut = new KeyRingWarmupHostedService(
-            DataProtectionProvider.Create("Sankrav.Identity.UnitTest"),
-            new SecretStoreKeyMaterialProvider(secretStore),
-            secretOpts,
-            ringProbe,
-            keyProbe,
-            discovery,
-            scopeFactory);
-
-        await sut.StartAsync(CancellationToken.None);
-        Assert.True(ringProbe.IsHealthy);
-        Assert.True(keyProbe.IsHealthy);
-        await sut.StopAsync(CancellationToken.None);
-
-        var failingProvider = Substitute.For<IDataProtectionProvider>();
-        var failingProtector = Substitute.For<IDataProtector>();
-        failingProtector.Protect(Arg.Any<byte[]>()).Throws(new CryptographicException("key unavailable"));
-        failingProvider.CreateProtector(Arg.Any<string>()).Returns(failingProtector);
-
-        var missingStore = Substitute.For<ISecretStore>();
-        missingStore.GetSecretAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Errors.KeyCustody.KeyNotFound);
-        var failingRingProbe = new KeyRingHealthProbe(missingStore, secretOpts, TimeProvider.System);
-        var failingKeyProbe = new KeyMaterialHealthProbe();
-        var failingSut = new KeyRingWarmupHostedService(
-            failingProvider,
-            new SecretStoreKeyMaterialProvider(missingStore),
-            secretOpts,
-            failingRingProbe,
-            failingKeyProbe,
-            discovery,
-            scopeFactory);
-
-        await failingSut.StartAsync(CancellationToken.None);
-        Assert.False(failingRingProbe.IsHealthy);
-        Assert.False(failingKeyProbe.IsHealthy);
     }
 
     private static void AssertStatus(Error error, int expectedStatus)

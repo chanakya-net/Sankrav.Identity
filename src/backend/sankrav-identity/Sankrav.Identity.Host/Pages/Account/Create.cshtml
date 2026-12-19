@@ -1,0 +1,30 @@
+@page
+@model CreateModel
+@{
+    ViewData["Title"] = "Create account";
+    var phone = Model.Options.SmsEnabled && Request.Query["method"] == "phone";
+}
+<form method="post">
+    <input type="hidden" name="phone" value="@(phone ? "true" : "false")" />
+    <label>Name<input name="name" maxlength="200" autocomplete="name" required /></label>
+    <label>Language<select name="language"><option value="en">English</option></select></label>
+    @if (phone)
+    {
+        <label>Phone with country code<input type="tel" name="destination" autocomplete="tel" required /></label>
+    }
+    else
+    {
+        <label>Email<input type="email" name="destination" autocomplete="email" required /></label>
+        <label>Password<input type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required /></label>
+        <small>Use at least @Model.Options.MinimumLength characters. Avoid passwords exposed in a breach.</small>
+    }
+    <label><input type="checkbox" name="accepted" value="true" required /> I agree to the account policy.</label>
+    <button>Send verification code</button>
+</form>
+<nav>
+    @if (Model.Options.SmsEnabled)
+    {
+        <a asp-page="Create" asp-route-method="@(phone ? "email" : "phone")">Use @(phone ? "email" : "phone")</a>
+    }
+    <a asp-page="SignIn">Sign in</a>
+</nav>

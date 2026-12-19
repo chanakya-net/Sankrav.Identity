@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Sankrav.Identity.Application.Common.Interfaces;
 using Sankrav.Identity.Application.Common.Options;
 using Sankrav.Identity.Domain.Enums;
+using Sankrav.Identity.Domain.Common.Errors;
 
 namespace Sankrav.Identity.Host.Authentication;
 
@@ -32,19 +33,25 @@ public sealed class InternalServiceCredentialCache(
     {
         var key = $"{purpose}:{principal}";
         var now = clock.GetUtcNow();
-        if (_entries.TryGetValue(key, out var cached) && cached.ExpiresAtUtc > now)
+        var version = credentials.RotationVersion;
+        if (_entries.TryGetValue(key, out var cached) && cached.Version == version && cached.ExpiresAtUtc > now)
         {
             return cached.Result;
         }
 
         var fresh = await credentials.GetCredentialAsync(purpose, principal, cancellationToken);
-        _entries[key] = new CachedEntry(fresh, now.Add(CacheTtl));
+        if (!fresh.IsError || fresh.FirstError.Code == Errors.KeyCustody.CredentialNotFoundCode)
+        {
+            var lifetime = fresh.IsError ? TimeSpan.FromSeconds(5) : CacheTtl;
+            _entries[key] = new CachedEntry(fresh, now.Add(lifetime), version);
+        }
+
         return fresh;
     }
 
     public void Clear() => _entries.Clear();
 
-    private sealed record CachedEntry(ErrorOr<string> Result, DateTimeOffset ExpiresAtUtc);
+    private sealed record CachedEntry(ErrorOr<string> Result, DateTimeOffset ExpiresAtUtc, long Version);
 }
 
 public sealed class InternalServiceAuthenticationHandler(

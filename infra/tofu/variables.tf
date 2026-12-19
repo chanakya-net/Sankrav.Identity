@@ -2,12 +2,20 @@ variable "environment" {
   type        = string
   description = "Isolated environment name (e.g. test)."
   default     = "test"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9]{0,9}$", var.environment))
+    error_message = "Use a lowercase alphanumeric suffix of 1-10 characters, starting with a letter."
+  }
 }
 
 variable "location" {
   type        = string
   description = "Azure region."
   default     = "centralindia"
+  validation {
+    condition     = can(regex("^[a-z0-9]+$", var.location))
+    error_message = "Use an Azure location code such as centralindia for the regional Storage service tag."
+  }
 }
 
 variable "tenant_id" {
@@ -18,12 +26,16 @@ variable "tenant_id" {
 variable "issuer_uri" {
   type        = string
   description = "Pinned HTTPS issuer URI for this environment."
-  default     = "https://accounts-test.sankrav.com"
+  default     = ""
+  validation {
+    condition     = var.issuer_uri == "" || can(regex("^https://[a-z0-9.-]+$", var.issuer_uri))
+    error_message = "Use the generated HTTPS origin or an approved HTTPS hostname in the configured Azure DNS zone."
+  }
 }
 
 variable "allowed_hosts" {
   type        = string
-  description = "Optional semicolon-delimited AllowedHosts override for Host (defaults to issuer host)."
+  description = "Additional semicolon-delimited Host names, alongside the issuer and generated origin."
   default     = ""
 }
 
@@ -76,7 +88,7 @@ variable "worker_extra_secret_names" {
 
 variable "approved_egress_cidrs" {
   type        = list(string)
-  description = "Explicitly approved external CIDR ranges for email/SMS provider HTTPS egress (empty by default)."
+  description = "Worker-only external CIDR ranges for email/SMS provider HTTPS egress (empty by default)."
   default     = []
 }
 
@@ -110,4 +122,87 @@ variable "tags" {
     service = "sankrav-identity"
     managed = "opentofu"
   }
+}
+
+variable "runtime_cpu" {
+  type        = object({ host = number, worker = number })
+  description = "Consumption uses 2 GiB per vCPU. Set dedicated_memory_gib to select Dedicated E4 with up to 3.5 vCPUs."
+  default     = { host = 0.25, worker = 0.25 }
+
+  validation {
+    condition     = alltrue([for cpu in values(var.runtime_cpu) : cpu >= 0.25 && cpu <= 4 && floor(cpu * 4) == cpu * 4])
+    error_message = "Use quarter-core steps from 0.25 through 4 vCPUs on Consumption or 3.5 on Dedicated E4 with dedicated_memory_gib."
+  }
+}
+
+variable "acr_resource_id" {
+  type        = string
+  description = "Resource ID of the existing regional Azure Container Registry with registry-wide RBAC."
+}
+
+variable "acr_login_server" {
+  type        = string
+  description = "Login server of the same regional ACR, without a URL scheme."
+}
+
+variable "breach_file" {
+  type        = string
+  description = "Readable path inside the deployment image containing the approved password blocklist."
+  validation {
+    condition     = startswith(var.breach_file, "/")
+    error_message = "Set an absolute path for the production dataset."
+  }
+}
+
+variable "runtime_limits" {
+  description = "Per-service managed heap percentage, GC mode, connection pools and scale bounds."
+  type = object({
+    host = object({
+      heap_percent = optional(number, 65)
+      server_gc    = optional(bool)
+      db_pool      = optional(number, 20)
+      context_pool = optional(number, 8)
+      min_replicas = optional(number, 1)
+      max_replicas = optional(number, 4)
+    })
+    worker = object({
+      heap_percent = optional(number, 65)
+      server_gc    = optional(bool)
+      db_pool      = optional(number, 4)
+      context_pool = optional(number, 4)
+      min_replicas = optional(number, 1)
+      max_replicas = optional(number, 2)
+    })
+  })
+  default = { host = {}, worker = {} }
+  validation {
+    condition = alltrue([for r in values(var.runtime_limits) :
+      r.heap_percent < 100 && r.max_replicas >= r.min_replicas &&
+      alltrue([for n in [r.heap_percent, r.db_pool, r.context_pool, r.min_replicas, r.max_replicas] : n > 0 && n == floor(n)])
+    ])
+    error_message = "Use positive whole numbers, a heap percentage below 100 and ordered replica bounds."
+  }
+}
+
+variable "dedicated_memory_gib" {
+  description = "Set a service's RAM in GiB to opt into its E4 dedicated profile (at most 3.5 vCPUs per replica). Leave null for Consumption."
+  type        = object({ host = optional(number), worker = optional(number) })
+  default     = {}
+  validation {
+    condition = alltrue([for n in values(var.dedicated_memory_gib) :
+      n == null ? true : n >= 0.5 && n <= 30 && floor(n * 2) == n * 2
+    ])
+    error_message = "Choose 0.5 to 30 GiB in half-GiB increments within the dedicated node's usable capacity."
+  }
+}
+
+variable "postgres_sku" {
+  type    = string
+  default = "B_Standard_B1ms"
+}
+
+variable "issuer_dns_zone" {
+  description = "Existing public Azure DNS zone for a custom issuer subdomain."
+  type        = object({ name = string, resource_group = string })
+  default     = null
 }

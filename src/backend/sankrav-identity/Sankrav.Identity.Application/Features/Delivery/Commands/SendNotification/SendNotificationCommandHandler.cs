@@ -66,9 +66,9 @@ public sealed class SendNotificationCommandHandler(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var smsSwitch = await featureSwitches.FindByNameAsync(FeatureSwitch.SmsDelivery, cancellationToken);
+        var enabled = await featureSwitches.IsEnabledAsync(FeatureSwitch.SmsDelivery, cancellationToken);
         // Fail closed when the sms_delivery switch row is missing or disabled.
-        if (smsSwitch is null || !smsSwitch.Enabled)
+        if (!enabled)
         {
             return Errors.Delivery.ChannelDisabled;
         }

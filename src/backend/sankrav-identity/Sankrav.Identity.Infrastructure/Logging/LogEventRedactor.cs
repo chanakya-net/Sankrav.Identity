@@ -17,7 +17,7 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
     private static readonly HashSet<string> CredentialNames =
     [
         with(StringComparer.Ordinal),
-        "authorization", "proxyauthorization", "cookie", "setcookie", "querystring", "form", "formbody",
+        "xinternalservicekey", "authorization", "proxyauthorization", "cookie", "setcookie", "querystring", "form", "formbody",
         "code", "verificationcode", "confirmationcode", "otp", "otpcode", "pin",
         "totpcode", "recoverycode", "recoverycodes",
         "token", "accesstoken", "refreshtoken", "idtoken", "rawtoken", "bearer",
@@ -260,8 +260,12 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
         }
     }
 
-    private bool IsSensitive(string name) =>
-        IsCredentialName(name) || (_maskPersonalData && IsPersonalDataName(name));
+    private bool IsSensitive(string name)
+    {
+        var normalized = Normalize(name);
+        return Matches(normalized, CredentialNames, CredentialSuffixes)
+            || (_maskPersonalData && Matches(normalized, PersonalNames, PersonalSuffixes));
+    }
 
     private static bool Matches(string normalized, HashSet<string> exactNames, string[] suffixes)
     {
@@ -321,7 +325,7 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
 
     [GeneratedRegex(
         """(?<![A-Za-z0-9_])(?<name>[A-Za-z0-9_-]*?(?:token|password|passwd|secret|api[_-]?key)"""
-        + """|pwd|otp|signature|sig|(?:verification|confirmation|otp|reset|sms)[_-]?code)"""
+        + """|x[_-]?internal[_-]?service[_-]?key|pwd|otp|signature|sig|(?:verification|confirmation|otp|reset|sms)[_-]?code)"""
         + """(?<sep>["']?\s*[=:]\s*)(?:(?<quote>["'])(?!\*\*\*)[^"']*|(?!\*\*\*)[^&\s#;,'"{}\]]+)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NamedSecret();
@@ -329,7 +333,7 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
     [GeneratedRegex(@"(?<=[?&#;])code=(?!\*\*\*)[^&\s#'""]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex QueryCode();
 
-    [GeneratedRegex(@"https?://[^\s""']+\?[^\s""']+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"https?://[^\s""']+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveUrl();
 
     [GeneratedRegex(@"^(?<type>[A-Za-z_][\w.+`]*Exception)(?: \((?:0x[0-9A-Fa-f]+|-?\d+)\))?(?::|\r?\n)", RegexOptions.CultureInvariant)]

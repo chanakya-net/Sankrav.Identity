@@ -18,10 +18,7 @@ public static class IdentityLoggingExtensions
                 .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                 .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
                 .Enrich.FromLogContext()
-                .WriteTo.Async(
-                    sink => sink.Sink(new RedactingSink(CreateConsoleSink(), redactor)),
-                    bufferSize: 1024,
-                    blockWhenFull: false);
+                .WriteBounded(CreateConsoleSink(), redactor, 1024);
         });
         return builder;
     }

@@ -1,3 +1,5 @@
+using Sankrav.Identity.Infrastructure.Delivery;
+using Sankrav.Identity.Application.Common.Interfaces;
 using ErrorOr;
 using JasperFx;
 using Sankrav.Identity.Application;
@@ -20,7 +22,7 @@ public sealed class Program
     public static async Task<int> Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var app = BuildApplication(args);
+        await using var app = BuildApplication(args);
         if (args.Length > 0 && string.Equals(args[0], "codegen", StringComparison.OrdinalIgnoreCase))
         {
             return await app.RunJasperFxCommands(args);
@@ -37,6 +39,7 @@ public sealed class Program
         builder.AddWorkerLogging();
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment, DatabaseRoleKind.WorkerRuntime);
+        builder.Services.AddScoped<IDeliveryOutboxProcessor, AccountDelivery>();
         builder.Services.AddSingleton<DeliveryLoopWorker>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DeliveryLoopWorker>());
         builder.Services.AddSankravIdentityWolverine(
@@ -49,6 +52,9 @@ public sealed class Program
 
         var app = builder.Build();
         IdentityTelemetry.DeploymentMarkersCounter.Add(1);
+        app.UseMiddleware<Infrastructure.Middleware.CorrelationIdMiddleware>();
+        app.UseMiddleware<Infrastructure.Middleware.SecurityHeadersMiddleware>();
+        app.UseMiddleware<Infrastructure.Middleware.SafeExceptionHandlingMiddleware>();
         MapHealthRoutes(app);
         return app;
     }

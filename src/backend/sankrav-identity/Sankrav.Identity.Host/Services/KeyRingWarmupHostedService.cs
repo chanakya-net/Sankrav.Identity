@@ -1,8 +1,9 @@
+using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
+using Sankrav.Identity.Application.Features.Health;
 using Sankrav.Identity.Infrastructure.Observability;
 using Sankrav.Identity.Infrastructure.Persistence;
 using Sankrav.Identity.Infrastructure.Secrets;
@@ -11,126 +12,101 @@ namespace Sankrav.Identity.Host.Services;
 
 public sealed class KeyRingWarmupHostedService(
     IDataProtectionProvider dataProtectionProvider,
-    SecretStoreKeyMaterialProvider keyMaterialProvider,
-    IOptions<SecretStoreOptions> secretOptions,
+    ServerCredentials credentials,
     KeyRingHealthProbe keyRingProbe,
     KeyMaterialHealthProbe keyMaterialProbe,
-    CachedDiscoveryDocumentService discoveryDocumentService,
-    IServiceScopeFactory scopeFactory) : IHostedService
+    ReadinessCache readiness,
+    IServiceScopeFactory scopeFactory) : BackgroundService
 {
     private const string Purpose = "Sankrav.Identity.KeyRing.ReadinessProbe";
     private const string ProbePayload = "keyring-probe-v1";
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        await VerifyPersistedKeysDecryptAsync(cancellationToken);
-        VerifyKeyRing();
-        await VerifyKeyMaterialAsync(cancellationToken);
-        discoveryDocumentService.Invalidate();
+        await RefreshAsync(cancellationToken);
         IdentityTelemetry.DeploymentMarkersCounter.Add(1);
+        await base.StartAsync(cancellationToken);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private async Task VerifyPersistedKeysDecryptAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            for (var tick = 0; tick < 60; tick++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                if (!keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy)
+                {
+                    break;
+                }
+            }
+
+            await RefreshAsync(stoppingToken);
+        }
+    }
+
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        var previous = (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy);
         try
         {
+            await credentials.LoadAsync(token);
             await using var scope = scopeFactory.CreateAsyncScope();
-            var dbContext = scope.ServiceProvider.GetService<IdentityDbContext>();
-            if (dbContext is null)
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await VerifyPersistedKeysAsync(db, scope.ServiceProvider, token);
+            var store = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.ISecretStore>();
+            var id = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>()
+                .CurrentValue.ActiveDataProtectionKeyId;
+            if (string.IsNullOrWhiteSpace(id))
             {
-                return;
+                throw new CryptographicException("Active data protection key ID is required.");
             }
 
-            var xmlEntries = await dbContext.DataProtectionKeys
-                .AsNoTracking()
-                .Select(k => k.Xml)
-                .ToListAsync(cancellationToken);
-
-            var decryptor = new SecretStoreXmlDecryptor(scope.ServiceProvider);
-            foreach (var xml in xmlEntries)
-            {
-                if (string.IsNullOrWhiteSpace(xml))
-                {
-                    continue;
-                }
-
-                var doc = XElement.Parse(xml);
-                foreach (var encrypted in doc.Descendants("encryptedSecret"))
-                {
-                    _ = decryptor.Decrypt(encrypted);
-                }
-            }
-        }
-        catch (CryptographicException)
-        {
-            keyRingProbe.RecordDecryptionFailure();
-        }
-        catch (FormatException)
-        {
-            keyRingProbe.RecordDecryptionFailure();
-        }
-        catch (System.Xml.XmlException)
-        {
-            keyRingProbe.RecordDecryptionFailure();
-        }
-        catch (Npgsql.NpgsqlException)
-        {
-            keyRingProbe.MarkUnhealthy();
-        }
-    }
-
-    private void VerifyKeyRing()
-    {
-        if (keyRingProbe.HasDecryptionFailure)
-        {
-            keyRingProbe.MarkUnhealthy();
-            return;
-        }
-
-        try
-        {
+            var active = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, id.Trim(), token);
+            CryptographicOperations.ZeroMemory(active);
+            keyRingProbe.ResetFailures();
             var protector = dataProtectionProvider.CreateProtector(Purpose);
-            var protectedPayload = protector.Protect(ProbePayload);
-            var roundTripped = protector.Unprotect(protectedPayload);
-            if (!keyRingProbe.HasDecryptionFailure
-                && string.Equals(roundTripped, ProbePayload, StringComparison.Ordinal))
+            if (protector.Unprotect(protector.Protect(ProbePayload)) != ProbePayload)
             {
-                keyRingProbe.MarkHealthy();
+                throw new CryptographicException("Key ring verification failed.");
             }
-            else
-            {
-                keyRingProbe.MarkUnhealthy();
-            }
+
+            keyRingProbe.MarkHealthy();
         }
-        catch (CryptographicException)
+        catch (Exception ex) when (ex is CryptographicException or FormatException or System.Xml.XmlException
+            or Npgsql.NpgsqlException or DbUpdateException or InvalidOperationException or IOException
+            or Azure.Identity.AuthenticationFailedException or TimeoutException or ArgumentException or OptionsValidationException
+            || SecretTransport.IsUnavailable(ex, token))
         {
             keyRingProbe.MarkUnhealthy();
         }
-        catch (InvalidOperationException)
+
+        if (previous != (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy))
         {
-            keyRingProbe.MarkUnhealthy();
+            readiness.Invalidate();
         }
     }
 
-    private async Task VerifyKeyMaterialAsync(CancellationToken cancellationToken)
+    public static async Task VerifyPersistedKeysAsync(IdentityDbContext db, IServiceProvider services, CancellationToken token)
     {
-        var settings = secretOptions.Value;
-        var signingKey = await keyMaterialProvider.LoadSigningKeyAsync(
-            settings.ActiveSigningKeyId,
-            cancellationToken);
-        var encryptionKey = await keyMaterialProvider.LoadEncryptionKeyAsync(
-            settings.ActiveEncryptionKeyId,
-            cancellationToken);
+        ArgumentNullException.ThrowIfNull(db);
+        var entries = await db.DataProtectionKeys.AsNoTracking().Select(k => k.Xml).ToListAsync(token);
+        var decryptor = new SecretStoreXmlDecryptor(services);
+        foreach (var xml in entries)
+        {
+            var doc = XElement.Parse(xml ?? throw new CryptographicException("Empty key."));
+            if (doc.Name.LocalName == "revocation")
+            {
+                continue;
+            }
 
-        if (!signingKey.IsError && !encryptionKey.IsError)
-        {
-            keyMaterialProbe.MarkHealthy();
-        }
-        else
-        {
-            keyMaterialProbe.MarkUnhealthy();
+            var encrypted = doc.Descendants("encryptedSecret").Single();
+            if (doc.Descendants("masterKey").Any())
+            {
+                throw new CryptographicException("Unencrypted key.");
+            }
+
+            _ = await decryptor.DecryptAsync(encrypted, token);
         }
     }
 }

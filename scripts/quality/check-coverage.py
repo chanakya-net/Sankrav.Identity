@@ -2,6 +2,7 @@
 """Enforce minimum line coverage across Sankrav.Identity production assemblies."""
 import argparse
 import glob
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -51,11 +52,15 @@ def main() -> int:
             for cls in pkg.findall(".//class"):
                 fname = cls.attrib.get("filename", "")
                 cname = cls.attrib.get("name", "")
+                path = fname.replace("\\", "/")
+                scaffold = ".Migrations/Migrations/" in path and (
+                    path.endswith((".Designer.cs", "ModelSnapshot.cs"))
+                    or re.search(r"/\d{14}_\w+\.cs$", path)
+                )
                 if (
-                    "/Migrations/Migrations/" in fname
-                    or "\\Migrations\\Migrations\\" in fname
-                    or "/obj/" in fname
-                    or "\\obj\\" in fname
+                    scaffold
+                    or "/obj/" in path
+                    or path.endswith(".g.cs")
                     or "Generated" in fname
                     or "JsonContext" in cname
                     or "ContractJson" in cname

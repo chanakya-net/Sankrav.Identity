@@ -144,6 +144,8 @@ public sealed class SharedPostgresFixture : IAsyncLifetime
     {
         var builder = new NpgsqlConnectionStringBuilder(AdminConnectionString)
         {
+            // Raw test connections target a unique database per case. Runtime registrations set their own pool bounds.
+            Pooling = false,
             Database = dbName,
             Username = username,
             Password = password,

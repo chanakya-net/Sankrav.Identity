@@ -20,7 +20,7 @@ public partial class FeatureSwitchEntityType
             "Sankrav.Identity.Domain.Entities.FeatureSwitch",
             typeof(FeatureSwitch),
             baseEntityType,
-            propertyCount: 5,
+            propertyCount: 6,
             keyCount: 1);
 
         var name = runtimeEntityType.AddProperty(
@@ -68,6 +68,17 @@ public partial class FeatureSwitchEntityType
             maxLength: 120);
         updatedBy.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         updatedBy.AddAnnotation("Relational:ColumnName", "updated_by");
+
+        var xmin = runtimeEntityType.AddProperty(
+            "xmin",
+            typeof(uint),
+            concurrencyToken: true,
+            valueGenerated: ValueGenerated.OnAddOrUpdate,
+            beforeSaveBehavior: PropertySaveBehavior.Ignore,
+            afterSaveBehavior: PropertySaveBehavior.Ignore,
+            sentinel: 0u);
+        xmin.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        xmin.AddAnnotation("Relational:ColumnName", "xmin");
 
         var key = runtimeEntityType.AddKey(
             new[] { name });

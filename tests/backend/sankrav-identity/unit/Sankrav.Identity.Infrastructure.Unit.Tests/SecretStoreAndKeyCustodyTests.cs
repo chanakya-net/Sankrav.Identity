@@ -9,6 +9,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Sankrav.Identity.Application.Common.Interfaces;
 using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Application.Features.Health;
 using Sankrav.Identity.Domain.Common.Errors;
 using Sankrav.Identity.Domain.Enums;
 using Sankrav.Identity.Infrastructure.Persistence;
@@ -118,6 +119,159 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         Assert.True(await sut.IsHealthyAsync(CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(400, Errors.KeyCustody.KeyMaterialInvalidCode)]
+    [InlineData(409, Errors.KeyCustody.KeyMaterialInvalidCode)]
+    [InlineData(401, Errors.KeyCustody.VaultAccessDeniedCode)]
+    [InlineData(403, Errors.KeyCustody.VaultAccessDeniedCode)]
+    [InlineData(404, Errors.KeyCustody.KeyNotFoundCode)]
+    [InlineData(429, Errors.Platform.SecretStoreUnavailableCode)]
+    public async Task VaultReadsAndWrites_ClassifyStatusAcrossRetryAttempts(int status, string code)
+    {
+        var failure = new RequestFailedException(status, "fixture");
+        var wrapped = new AggregateException(new HttpRequestException(), new AggregateException(failure));
+        foreach (var exception in new Exception[] { failure, wrapped })
+        {
+            var client = Substitute.For<SecretClient>();
+            var vault = new AzureKeyVaultSecretStore(client, "health");
+            client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(exception);
+            client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(exception);
+            client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>()).Throws(exception);
+            var read = await vault.GetSecretAsync("read", default);
+            Assert.Equal(code, read.FirstError.Code);
+            Assert.Equal(code, (await vault.SetSecretAsync("write", "data", default)).FirstError.Code);
+            Assert.False(await vault.IsHealthyAsync(default));
+            if (status is 401 or 403)
+            {
+                Assert.Equal(ErrorOr.ErrorType.Failure, read.FirstError.Type);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TransientFailureWithNestedEmptyAggregate_DoesNotInvalidateKeyMaterial()
+    {
+        var failure = new AggregateException(new HttpRequestException(), new AggregateException());
+        Assert.True(SecretTransport.IsUnavailable(failure, default));
+        Assert.False(SecretTransport.IsUnavailable(new AggregateException(new AggregateException()), default));
+        var client = Substitute.For<SecretClient>();
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(failure);
+        client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(failure);
+        var read = await vault.GetSecretAsync("read", default);
+        var write = await vault.SetSecretAsync("write", "data", default);
+        Assert.Equal(Errors.Platform.SecretStoreUnavailableCode, read.FirstError.Code);
+        Assert.Equal(Errors.Platform.SecretStoreUnavailableCode, write.FirstError.Code);
+    }
+
+    [Fact]
+    public async Task VaultReadsAndWrites_PreserveCallerCancellation()
+    {
+        var token = new CancellationToken(canceled: true);
+        foreach (var failure in new Exception[]
+        {
+            new OperationCanceledException(token),
+            new RequestFailedException(403, "fixture"),
+            new AggregateException(new HttpRequestException(), new AggregateException()),
+        })
+        {
+            var client = Substitute.For<SecretClient>();
+            var vault = new AzureKeyVaultSecretStore(client, "health");
+            client.GetSecretAsync("read", null, token).Throws(failure);
+            client.SetSecretAsync("write", "data", token).Throws(failure);
+            var read = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vault.GetSecretAsync("read", token));
+            var write = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vault.SetSecretAsync("write", "data", token));
+            Assert.Equal(token, read.CancellationToken);
+            Assert.Equal(token, write.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task MixedVaultFailures_PrioritizeAccessDenialThenMissingKey()
+    {
+        var client = Substitute.For<SecretClient>();
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        var missing = new RequestFailedException(404, "missing");
+        var rejected = new RequestFailedException(409, "conflict");
+        var denied = new RequestFailedException(403, "denied");
+        client.GetSecretAsync("missing", null, Arg.Any<CancellationToken>())
+            .Throws(new AggregateException(missing, rejected));
+        client.GetSecretAsync("denied", null, Arg.Any<CancellationToken>())
+            .Throws(new AggregateException(missing, new AggregateException(rejected, denied)));
+        Assert.Equal(Errors.KeyCustody.KeyNotFoundCode, (await vault.GetSecretAsync("missing", default)).FirstError.Code);
+        Assert.Equal(Errors.KeyCustody.VaultAccessDeniedCode, (await vault.GetSecretAsync("denied", default)).FirstError.Code);
+    }
+
+    [Fact]
+    public async Task UnrelatedAggregateFailures_EscapeTheVaultBoundary()
+    {
+        foreach (var exception in new[]
+        {
+            new AggregateException(),
+            new AggregateException(new InvalidOperationException()),
+            new AggregateException(new RequestFailedException(403, "denied"), new AggregateException(new InvalidOperationException())),
+        })
+        {
+            var client = Substitute.For<SecretClient>();
+            var vault = new AzureKeyVaultSecretStore(client, "health");
+            client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(exception);
+            client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(exception);
+            client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>()).Throws(exception);
+            await Assert.ThrowsAsync<AggregateException>(() => vault.GetSecretAsync("read", default));
+            await Assert.ThrowsAsync<AggregateException>(() => vault.SetSecretAsync("write", "data", default));
+            await Assert.ThrowsAsync<AggregateException>(() => vault.IsHealthyAsync(default));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(408, true)]
+    [InlineData(429, true)]
+    [InlineData(500, true)]
+    [InlineData(503, true)]
+    [InlineData(401, false)]
+    [InlineData(403, false)]
+    [InlineData(404, false)]
+    public void VaultFailures_OnlyTransportErrorsAreTransient(int status, bool transient)
+    {
+        var error = new RequestFailedException(status, "fixture");
+        Assert.Equal(transient, SecretTransport.IsUnavailable(error, default));
+        Assert.Equal(transient, SecretTransport.IsUnavailable(new AggregateException(new HttpRequestException(), error), default));
+    }
+
+    [Fact]
+    public async Task InvalidReload_WithdrawsRingHealthAndInvalidatesReadiness()
+    {
+        var store = Substitute.For<ISecretStore>();
+        store.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var settings = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+        settings.CurrentValue.Throws(new OptionsValidationException("", typeof(SecretStoreOptions), ["Invalid key ID"]));
+        var ring = new KeyRingHealthProbe(store, settings, TimeProvider.System);
+        ring.MarkHealthy();
+        using var cache = new ReadinessCache();
+        var platform = Options.Create(new IdentityPlatformOptions { RequireKeyRing = true });
+        using var service = new SecretHealthMonitor(store, ring, platform, cache);
+        await service.StartAsync(default);
+        await service.StopAsync(default);
+        Assert.False(service.IsHealthy);
+        Assert.False(ring.IsHealthy);
+        Assert.Equal(1, cache.Generation);
+    }
+
+    [Fact]
+    public async Task VaultTransport_HandlesRetriesButPreservesCallerCancellation()
+    {
+        var client = Substitute.For<SecretClient>();
+        client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(new HttpRequestException());
+        client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(new AggregateException(new HttpRequestException()));
+        client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>()).Throws(new TaskCanceledException());
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        Assert.True((await vault.GetSecretAsync("read", default)).IsError);
+        Assert.True((await vault.SetSecretAsync("write", "data", default)).IsError);
+        Assert.False(await vault.IsHealthyAsync(default));
+        await Assert.ThrowsAsync<TaskCanceledException>(() => vault.IsHealthyAsync(new CancellationToken(true)));
+    }
+
     [Fact]
     public async Task KeyMaterialAndServiceCredentials_LoadValidateAndRotateIndependently()
     {
@@ -208,7 +362,9 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
             SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64(),
             CancellationToken.None);
 
-        var probe = new KeyRingHealthProbe(store, Options.Create(options), TimeProvider.System);
+        var monitor = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+        monitor.CurrentValue.Returns(options);
+        var probe = new KeyRingHealthProbe(store, monitor, TimeProvider.System);
         Assert.False(probe.IsHealthy);
 
         var services = new ServiceCollection();
@@ -217,18 +373,18 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         services.AddSingleton(probe);
         using var sp = services.BuildServiceProvider();
 
-        var encryptor = new SecretStoreXmlEncryptor(store, Options.Create(options), probe);
+        var encryptor = new SecretStoreXmlEncryptor(store, monitor);
         var decryptor = new SecretStoreXmlDecryptor(sp);
         var plaintext = new XElement("key", new XElement("masterKey", "super-secret-ring-material"));
 
         // Encrypt under v1.
         var encryptedV1 = encryptor.Encrypt(plaintext);
-        Assert.True(probe.IsHealthy);
+        Assert.False(probe.IsHealthy);
         Assert.Equal("dp-unit-v1", encryptedV1.EncryptedElement.Attribute("keyId")?.Value);
         Assert.DoesNotContain("super-secret-ring-material", encryptedV1.EncryptedElement.ToString(), StringComparison.Ordinal);
 
         // Rotate active master key to v2: old v1 envelope still decrypts, new envelope uses v2.
-        options.ActiveDataProtectionKeyId = "dp-unit-v2";
+        monitor.CurrentValue.Returns(new SecretStoreOptions { ActiveDataProtectionKeyId = "dp-unit-v2" });
         var decryptedV1AfterRotation = decryptor.Decrypt(encryptedV1.EncryptedElement);
         Assert.Equal(plaintext.ToString(), decryptedV1AfterRotation.ToString());
 

@@ -5,6 +5,10 @@ terraform {
   backend "azurerm" {}
 
   required_providers {
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.6"
+    }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "~> 4.20"
@@ -22,13 +26,35 @@ provider "azurerm" {
 }
 
 locals {
-  issuer_host        = split("/", trimprefix(trimprefix(var.issuer_uri, "https://"), "http://"))[0]
-  host_allowed_hosts = var.allowed_hosts != "" ? var.allowed_hosts : local.issuer_host
+  host_ingress = {
+    external      = true
+    allowInsecure = false
+    targetPort    = 8080
+    transport     = "auto"
+    traffic       = [{ weight = 100, latestRevision = true }]
+  }
+  worker_subnet   = "10.42.4.0/23"
+  runtime_subnets = ["10.42.0.0/23", local.worker_subnet]
+  runtime_env = { for service, r in var.runtime_limits : service => {
+    # Numeric GC environment settings are parsed in hexadecimal, including percentages.
+    DOTNET_GCHeapHardLimitPercent                      = format("0x%X", r.heap_percent)
+    DOTNET_gcServer                                    = coalesce(r.server_gc, var.runtime_cpu[service] >= 2) ? "1" : "0"
+    IdentityPlatform__DbContextPoolSize                = tostring(r.context_pool)
+    "IdentityPlatform__${title(service)}DbPoolMaxSize" = tostring(r.db_pool)
+  } }
+
+  host_name          = "ca-id-host-${var.environment}"
+  default_host       = "${local.host_name}.${azurerm_container_app_environment.identity.default_domain}"
+  issuer_host        = var.issuer_uri == "" ? local.default_host : trimprefix(var.issuer_uri, "https://")
+  issuer             = "https://${local.issuer_host}"
+  host_allowed_hosts = join(";", distinct(compact([local.issuer_host, local.default_host, var.allowed_hosts])))
 
   host_secret_names = toset(concat(
     [
       "identity--db-connection--host",
       "identity--health-probe",
+      "account-delivery-v1",
+      "account-proof-v1",
       "identity--signing-key--${var.active_signing_key_id}",
       "identity--encryption-key--${var.active_encryption_key_id}",
       "identity--dp-master-key--${var.active_dp_key_id}",
@@ -40,6 +66,7 @@ locals {
     [
       "identity--db-connection--worker",
       "identity--health-probe",
+      "account-delivery-v1",
     ],
     var.worker_extra_secret_names,
   ))
@@ -85,7 +112,7 @@ resource "azurerm_network_security_group" "apps_egress" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "5432"
-    source_address_prefix      = "10.42.0.0/23"
+    source_address_prefixes    = local.runtime_subnets
     destination_address_prefix = "10.42.2.0/24"
   }
 
@@ -97,7 +124,7 @@ resource "azurerm_network_security_group" "apps_egress" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "443"
-    source_address_prefix      = "10.42.0.0/23"
+    source_address_prefixes    = local.runtime_subnets
     destination_address_prefix = "10.42.3.0/24"
   }
 
@@ -109,7 +136,7 @@ resource "azurerm_network_security_group" "apps_egress" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "443"
-    source_address_prefix      = "10.42.0.0/23"
+    source_address_prefixes    = local.runtime_subnets
     destination_address_prefix = "AzureActiveDirectory"
   }
 
@@ -121,7 +148,7 @@ resource "azurerm_network_security_group" "apps_egress" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "443"
-    source_address_prefix      = "10.42.0.0/23"
+    source_address_prefixes    = local.runtime_subnets
     destination_address_prefix = "AzureMonitor"
   }
 
@@ -133,8 +160,39 @@ resource "azurerm_network_security_group" "apps_egress" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "443"
-    source_address_prefix      = "10.42.0.0/23"
+    source_address_prefixes    = local.runtime_subnets
     destination_address_prefix = "AzureContainerRegistry"
+  }
+
+  dynamic "security_rule" {
+    for_each = {
+      MicrosoftContainerRegistry  = 150
+      "AzureFrontDoor.FirstParty" = 151
+      "Storage.${var.location}"   = 152
+    }
+    content {
+      name                       = "Platform-${security_rule.value}"
+      priority                   = security_rule.value
+      direction                  = "Outbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = "443"
+      source_address_prefixes    = local.runtime_subnets
+      destination_address_prefix = security_rule.key
+    }
+  }
+
+  security_rule {
+    name                       = "AllowPlatformDNS"
+    priority                   = 160
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_port_range          = "*"
+    destination_port_range     = "53"
+    source_address_prefixes    = local.runtime_subnets
+    destination_address_prefix = "AzurePlatformDNS"
   }
 
   dynamic "security_rule" {
@@ -147,7 +205,7 @@ resource "azurerm_network_security_group" "apps_egress" {
       protocol                   = "Tcp"
       source_port_range          = "*"
       destination_port_range     = "443"
-      source_address_prefix      = "10.42.0.0/23"
+      source_address_prefix      = local.worker_subnet
       destination_address_prefix = security_rule.value
     }
   }
@@ -160,7 +218,7 @@ resource "azurerm_network_security_group" "apps_egress" {
     protocol                   = "*"
     source_port_range          = "*"
     destination_port_range     = "*"
-    source_address_prefix      = "10.42.0.0/23"
+    source_address_prefixes    = local.runtime_subnets
     destination_address_prefix = "Internet"
   }
 }
@@ -170,10 +228,36 @@ resource "azurerm_subnet" "apps" {
   resource_group_name  = azurerm_resource_group.identity.name
   virtual_network_name = azurerm_virtual_network.identity.name
   address_prefixes     = ["10.42.0.0/23"]
+  delegation {
+    name = "container-apps"
+    service_delegation {
+      name    = "Microsoft.App/environments"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
 }
 
 resource "azurerm_subnet_network_security_group_association" "apps" {
   subnet_id                 = azurerm_subnet.apps.id
+  network_security_group_id = azurerm_network_security_group.apps_egress.id
+}
+
+resource "azurerm_subnet" "worker" {
+  name                 = "snet-identity-worker"
+  resource_group_name  = azurerm_resource_group.identity.name
+  virtual_network_name = azurerm_virtual_network.identity.name
+  address_prefixes     = [local.worker_subnet]
+  delegation {
+    name = "container-apps"
+    service_delegation {
+      name    = "Microsoft.App/environments"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+
+resource "azurerm_subnet_network_security_group_association" "worker" {
+  subnet_id                 = azurerm_subnet.worker.id
   network_security_group_id = azurerm_network_security_group.apps_egress.id
 }
 
@@ -345,7 +429,7 @@ resource "azurerm_postgresql_flexible_server" "identity" {
   delegated_subnet_id           = azurerm_subnet.postgres.id
   private_dns_zone_id           = azurerm_private_dns_zone.postgres.id
   public_network_access_enabled = false
-  sku_name                      = "B_Standard_B1ms"
+  sku_name                      = var.postgres_sku
   storage_mb                    = 32768
   backup_retention_days         = 14
   geo_redundant_backup_enabled  = false
@@ -368,44 +452,101 @@ resource "azurerm_container_app_environment" "identity" {
   resource_group_name        = azurerm_resource_group.identity.name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.identity.id
   infrastructure_subnet_id   = azurerm_subnet.apps.id
-  tags                       = var.tags
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
+  dynamic "workload_profile" {
+    for_each = var.dedicated_memory_gib.host == null ? [] : [1]
+    content {
+      name                  = "memory"
+      workload_profile_type = "E4"
+      minimum_count         = 1
+      maximum_count         = var.runtime_limits.host.max_replicas
+    }
+  }
+  tags = var.tags
 }
 
-# PLATFORM SIZING NOTE (Spec 13.4): Azure Container Apps minimum valid memory for 0.25 vCPU is 0.5Gi.
-# Process memory budgets (256 MiB Host / 128 MiB Worker) remain enforced via DOTNET_GCHeapHardLimit
-# and local Compose/CI checks; see docs/azure-proposal.md for explicit budget-decision sign-off.
+resource "azurerm_container_app_environment" "worker" {
+  name                           = "cae-id-worker-${var.environment}"
+  location                       = azurerm_resource_group.identity.location
+  resource_group_name            = azurerm_resource_group.identity.name
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.identity.id
+  infrastructure_subnet_id       = azurerm_subnet.worker.id
+  internal_load_balancer_enabled = true
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
+  dynamic "workload_profile" {
+    for_each = var.dedicated_memory_gib.worker == null ? [] : [1]
+    content {
+      name                  = "memory"
+      workload_profile_type = "E4"
+      minimum_count         = 1
+      maximum_count         = var.runtime_limits.worker.max_replicas
+    }
+  }
+  tags = var.tags
+}
+
+# Flexible Consumption sizing. Local regression limits are documented separately in docs/azure-proposal.md.
 resource "azurerm_container_app" "host" {
-  name                         = "ca-sankrav-identity-host-${var.environment}"
+  name                         = local.host_name
   container_app_environment_id = azurerm_container_app_environment.identity.id
   resource_group_name          = azurerm_resource_group.identity.name
   revision_mode                = "Single"
   tags                         = var.tags
 
+  workload_profile_name = var.dedicated_memory_gib.host == null ? "Consumption" : "memory"
+
+  lifecycle {
+    precondition {
+      condition     = var.dedicated_memory_gib.host == null || var.runtime_cpu.host <= 3.5
+      error_message = "Reserve CPU for the E4 node runtime. Use at most 3.5 vCPUs for the host."
+    }
+  }
+
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.host.id]
   }
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.host.id
+  }
 
   ingress {
-    external_enabled           = true
-    allow_insecure_connections = false
-    target_port                = 8080
-    transport                  = "auto"
+    external_enabled           = local.host_ingress.external
+    allow_insecure_connections = local.host_ingress.allowInsecure
+    target_port                = local.host_ingress.targetPort
+    transport                  = local.host_ingress.transport
     traffic_weight {
-      percentage      = 100
-      latest_revision = true
+      percentage      = local.host_ingress.traffic[0].weight
+      latest_revision = local.host_ingress.traffic[0].latestRevision
     }
   }
 
   template {
-    min_replicas = 1
-    max_replicas = 4
+    min_replicas = var.runtime_limits.host.min_replicas
+    max_replicas = var.runtime_limits.host.max_replicas
+    http_scale_rule {
+      name                = "host-concurrency"
+      concurrent_requests = "50"
+    }
 
     container {
-      name   = "identity-host"
+      name = "identity-host"
+      env {
+        name  = "Accounts__BreachFile"
+        value = var.breach_file
+      }
       image  = var.host_image
-      cpu    = 0.25
-      memory = "0.5Gi"
+      cpu    = var.runtime_cpu.host
+      memory = format("%gGi", coalesce(var.dedicated_memory_gib.host, 2 * var.runtime_cpu.host))
 
       env {
         name  = "ASPNETCORE_ENVIRONMENT"
@@ -419,21 +560,20 @@ resource "azurerm_container_app" "host" {
         name  = "AllowedHosts"
         value = local.host_allowed_hosts
       }
-      env {
-        name  = "DOTNET_gcServer"
-        value = "0"
+      dynamic "env" {
+        for_each = local.runtime_env.host
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       env {
         name  = "DOTNET_GCConserveMemory"
         value = "5"
       }
       env {
-        name  = "DOTNET_GCHeapHardLimit"
-        value = "0x4000000"
-      }
-      env {
         name  = "IdentityPlatform__IssuerUri"
-        value = var.issuer_uri
+        value = local.issuer
       }
       env {
         name  = "IdentityPlatform__ExpectedMigrationId"
@@ -503,32 +643,51 @@ resource "azurerm_container_app" "host" {
   }
 
   depends_on = [
+    azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
     azurerm_role_assignment.host_kv_secrets,
   ]
 }
 
 resource "azurerm_container_app" "worker" {
-  name                         = "ca-sankrav-identity-worker-${var.environment}"
-  container_app_environment_id = azurerm_container_app_environment.identity.id
+  name                         = "ca-id-worker-${var.environment}"
+  container_app_environment_id = azurerm_container_app_environment.worker.id
   resource_group_name          = azurerm_resource_group.identity.name
   revision_mode                = "Single"
   tags                         = var.tags
+
+  workload_profile_name = var.dedicated_memory_gib.worker == null ? "Consumption" : "memory"
+
+  lifecycle {
+    precondition {
+      condition     = var.dedicated_memory_gib.worker == null || var.runtime_cpu.worker <= 3.5
+      error_message = "Reserve CPU for the E4 node runtime. Use at most 3.5 vCPUs for the worker."
+    }
+  }
 
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.worker.id]
   }
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.worker.id
+  }
 
   template {
-    min_replicas = 1
-    max_replicas = 2
+    min_replicas = var.runtime_limits.worker.min_replicas
+    max_replicas = var.runtime_limits.worker.max_replicas
+    custom_scale_rule {
+      name             = "worker-cpu"
+      custom_rule_type = "cpu"
+      metadata         = { type = "Utilization", value = "70" }
+    }
 
     container {
       name   = "identity-worker"
       image  = var.worker_image
-      cpu    = 0.25
-      memory = "0.5Gi"
+      cpu    = var.runtime_cpu.worker
+      memory = format("%gGi", coalesce(var.dedicated_memory_gib.worker, 2 * var.runtime_cpu.worker))
 
       env {
         name  = "ASPNETCORE_ENVIRONMENT"
@@ -542,17 +701,16 @@ resource "azurerm_container_app" "worker" {
         name  = "AllowedHosts"
         value = "localhost;127.0.0.1"
       }
-      env {
-        name  = "DOTNET_gcServer"
-        value = "0"
+      dynamic "env" {
+        for_each = local.runtime_env.worker
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       env {
         name  = "DOTNET_GCConserveMemory"
         value = "5"
-      }
-      env {
-        name  = "DOTNET_GCHeapHardLimit"
-        value = "0x2000000"
       }
       env {
         name  = "IdentityPlatform__ExpectedMigrationId"
@@ -602,6 +760,7 @@ resource "azurerm_container_app" "worker" {
   }
 
   depends_on = [
+    azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
     azurerm_role_assignment.worker_kv_secrets,
   ]
@@ -610,7 +769,7 @@ resource "azurerm_container_app" "worker" {
 # Deployment-only migration job executed before Host/Worker rollouts.
 # Runs `deploy` (migrate + apply least-privilege runtime grants + verify-schema).
 resource "azurerm_container_app_job" "migrations" {
-  name                         = "caj-sankrav-identity-migrate-${var.environment}"
+  name                         = "caj-id-migrate-${var.environment}"
   location                     = azurerm_resource_group.identity.location
   resource_group_name          = azurerm_resource_group.identity.name
   container_app_environment_id = azurerm_container_app_environment.identity.id
@@ -618,9 +777,15 @@ resource "azurerm_container_app_job" "migrations" {
   replica_retry_limit          = 0
   tags                         = var.tags
 
+  workload_profile_name = "Consumption"
+
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.migrations.id]
+  }
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.migrations.id
   }
 
   manual_trigger_config {
@@ -664,6 +829,7 @@ resource "azurerm_container_app_job" "migrations" {
   }
 
   depends_on = [
+    azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
     azurerm_role_assignment.migrations_kv_secrets,
   ]
@@ -672,7 +838,7 @@ resource "azurerm_container_app_job" "migrations" {
 # One-time environment bootstrap job creating the 4 least-privilege PostgreSQL roles
 # (identity_deployer, identity_host_runtime, identity_worker_runtime, identity_readonly_ops).
 resource "azurerm_container_app_job" "bootstrap_roles" {
-  name                         = "caj-sankrav-identity-bootstrap-roles-${var.environment}"
+  name                         = "caj-id-bootstrap-${var.environment}"
   location                     = azurerm_resource_group.identity.location
   resource_group_name          = azurerm_resource_group.identity.name
   container_app_environment_id = azurerm_container_app_environment.identity.id
@@ -680,9 +846,15 @@ resource "azurerm_container_app_job" "bootstrap_roles" {
   replica_retry_limit          = 0
   tags                         = var.tags
 
+  workload_profile_name = "Consumption"
+
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.bootstrap.id]
+  }
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.bootstrap.id
   }
 
   manual_trigger_config {
@@ -726,6 +898,7 @@ resource "azurerm_container_app_job" "bootstrap_roles" {
   }
 
   depends_on = [
+    azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
     azurerm_postgresql_flexible_server_database.identity,
     azurerm_role_assignment.bootstrap_kv_secrets,
@@ -735,8 +908,21 @@ resource "azurerm_container_app_job" "bootstrap_roles" {
 # Non-DDL operational job for audited feature-switch updates in Azure using the host runtime
 # DB role (cannot run DDL and cannot UPDATE/DELETE identity_feature_switch_audits).
 # Audit actor is derived automatically from PostgreSQL current_user + CONTAINER_APP_JOB_EXECUTION_NAME.
+resource "azurerm_user_assigned_identity" "ops" {
+  name                = "uami-sankrav-identity-ops-${var.environment}"
+  location            = azurerm_resource_group.identity.location
+  resource_group_name = azurerm_resource_group.identity.name
+  tags                = var.tags
+}
+
+resource "azurerm_role_assignment" "ops_db" {
+  scope                = "${azurerm_key_vault.identity.id}/secrets/identity--db-connection--host"
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.ops.principal_id
+}
+
 resource "azurerm_container_app_job" "ops_switches" {
-  name                         = "caj-sankrav-identity-ops-switches-${var.environment}"
+  name                         = "caj-id-switches-${var.environment}"
   location                     = azurerm_resource_group.identity.location
   resource_group_name          = azurerm_resource_group.identity.name
   container_app_environment_id = azurerm_container_app_environment.identity.id
@@ -744,9 +930,15 @@ resource "azurerm_container_app_job" "ops_switches" {
   replica_retry_limit          = 0
   tags                         = var.tags
 
+  workload_profile_name = "Consumption"
+
   identity {
     type         = "UserAssigned"
-    identity_ids = [azurerm_user_assigned_identity.host.id]
+    identity_ids = [azurerm_user_assigned_identity.ops.id]
+  }
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.ops.id
   }
 
   manual_trigger_config {
@@ -768,7 +960,7 @@ resource "azurerm_container_app_job" "ops_switches" {
       }
       env {
         name  = "AZURE_CLIENT_ID"
-        value = azurerm_user_assigned_identity.host.client_id
+        value = azurerm_user_assigned_identity.ops.client_id
       }
       env {
         name  = "SecretStore__Provider"
@@ -790,8 +982,22 @@ resource "azurerm_container_app_job" "ops_switches" {
   }
 
   depends_on = [
+    azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
     azurerm_postgresql_flexible_server_database.identity,
-    azurerm_role_assignment.host_kv_secrets,
+    azurerm_role_assignment.ops_db,
   ]
+}
+
+resource "azurerm_role_assignment" "image_pull" {
+  for_each = {
+    host       = azurerm_user_assigned_identity.host.principal_id
+    worker     = azurerm_user_assigned_identity.worker.principal_id
+    migrations = azurerm_user_assigned_identity.migrations.principal_id
+    bootstrap  = azurerm_user_assigned_identity.bootstrap.principal_id
+    ops        = azurerm_user_assigned_identity.ops.principal_id
+  }
+  scope                = var.acr_resource_id
+  role_definition_name = "AcrPull"
+  principal_id         = each.value
 }

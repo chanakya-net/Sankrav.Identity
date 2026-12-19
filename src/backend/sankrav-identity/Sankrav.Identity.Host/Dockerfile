@@ -40,11 +40,9 @@ COPY --from=build /app/publish .
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
-    DOTNET_gcServer=0 \
     DOTNET_GCConserveMemory=5 \
     DOTNET_GCRetainVM=0 \
-    DOTNET_TieredPGO=0 \
-    DOTNET_GCHeapHardLimit=0x4000000
+    DOTNET_TieredPGO=0
 
 EXPOSE 8080
 USER $APP_UID

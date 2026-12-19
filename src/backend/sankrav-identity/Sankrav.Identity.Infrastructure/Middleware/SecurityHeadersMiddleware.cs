@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 
-namespace Sankrav.Identity.Host.Middleware;
+namespace Sankrav.Identity.Infrastructure.Middleware;
 
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
@@ -19,6 +21,11 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         ApplyHeaders(context);
+        context.Response.OnStarting(static state =>
+        {
+            ApplyHeaders((HttpContext)state);
+            return Task.CompletedTask;
+        }, context);
         return next(context);
     }
 
@@ -26,7 +33,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         var headers = context.Response.Headers;
-        headers[HeaderNames.ContentSecurityPolicy] = ContentSecurityPolicyValue;
+        headers[HeaderNames.ContentSecurityPolicy] = context.Request.Path.StartsWithSegments("/Account")
+            ? ContentSecurityPolicyValue + "; script-src 'self'; style-src 'self'"
+            : ContentSecurityPolicyValue;
         headers[HeaderNames.XFrameOptions] = FrameOptionsValue;
         headers[HeaderNames.XContentTypeOptions] = ContentTypeOptionsValue;
         headers["Referrer-Policy"] = ReferrerPolicyValue;
@@ -37,7 +46,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             headers[HeaderNames.StrictTransportSecurity] = StrictTransportSecurityValue;
         }
 
-        if (IsCacheableMetadataPath(context.Request.Path))
+        if (context.Response.StatusCode == 200 && IsCacheableMetadataPath(context.Request.Path))
         {
             headers[HeaderNames.CacheControl] = DiscoveryCacheControlValue;
         }

@@ -9,8 +9,6 @@ services:
       IDENTITY_HOST_PASSWORD: ${IDENTITY_HOST_PASSWORD:-local-dev-host-password}
       IDENTITY_WORKER_PASSWORD: ${IDENTITY_WORKER_PASSWORD:-local-dev-worker-password}
       IDENTITY_OPS_PASSWORD: ${IDENTITY_OPS_PASSWORD:-local-dev-ops-password}
-    ports:
-      - "127.0.0.1:5439:5432"
     volumes:
       - identity_pgdata:/var/lib/postgresql/data
       - ./scripts/db/bootstrap-roles.sql:/docker-entrypoint-initdb.d/bootstrap-roles.sql.tmpl:ro
@@ -48,9 +46,6 @@ services:
 
   identity-mailpit:
     image: axllent/mailpit:v1.24
-    ports:
-      - "127.0.0.1:8125:8025"
-      - "127.0.0.1:1125:1025"
     mem_limit: 64m
 
   identity-sms-sim:
@@ -58,8 +53,6 @@ services:
     command: ["python3", "/app/server.py"]
     volumes:
       - ./infra/sms-simulator/server.py:/app/server.py:ro
-    ports:
-      - "127.0.0.1:8190:8090"
     mem_limit: 32m
     healthcheck:
       test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8090/health\")'"]
@@ -68,6 +61,7 @@ services:
       retries: 10
 
   identity-host:
+    networks: [default, account_edge]
     build:
       context: .
       dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Host/Dockerfile
@@ -78,14 +72,13 @@ services:
         condition: service_started
     mem_limit: 256m
     memswap_limit: 256m
-    ports:
-      - "127.0.0.1:5100:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Local
+      DOTNET_gcServer: "0"
       DOTNET_GCHeapHardLimit: "0x4000000"
       ConnectionStrings__IdentityDb: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_host_runtime;Password=${IDENTITY_HOST_PASSWORD:-local-dev-host-password}"
-      IdentityPlatform__IssuerUri: "https://accounts.sankrav.test"
-      IdentityPlatform__ExpectedMigrationId: "20261218193547_PlatformTables"
+      IdentityPlatform__IssuerUri: "https://accounts.sankrav.test:8443"
+      IdentityPlatform__ExpectedMigrationId: "20261219110448_UseSystemRowVersions"
       IdentityPlatform__ExposeInternalEndpoints: "true"
       IdentityPlatform__DatabaseSslMode: "Prefer"
       SecretStore__Provider: "LocalFile"
@@ -117,13 +110,12 @@ services:
         condition: service_healthy
     mem_limit: 128m
     memswap_limit: 128m
-    ports:
-      - "127.0.0.1:5101:8081"
     environment:
       ASPNETCORE_ENVIRONMENT: Local
+      DOTNET_gcServer: "0"
       DOTNET_GCHeapHardLimit: "0x2000000"
       ConnectionStrings__IdentityDb: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_worker_runtime;Password=${IDENTITY_WORKER_PASSWORD:-local-dev-worker-password}"
-      IdentityPlatform__ExpectedMigrationId: "20261218193547_PlatformTables"
+      IdentityPlatform__ExpectedMigrationId: "20261219110448_UseSystemRowVersions"
       IdentityPlatform__DatabaseSslMode: "Prefer"
       SecretStore__Provider: "LocalFile"
       SecretStore__LocalStorePath: "/worker-secrets/worker-secrets.json"
@@ -142,16 +134,55 @@ services:
 
   identity-https-proxy:
     image: caddy:2-alpine
+    networks:
+      ingress: {}
+      clients:
+        aliases: [accounts.sankrav.test]
+      account_edge:
+        ipv4_address: 172.30.73.3
     profiles: ["https"]
     depends_on:
       identity-host:
         condition: service_healthy
     mem_limit: 64m
     ports:
-      - "127.0.0.1:8443:443"
+      - "${IDENTITY_HTTPS_BIND:-127.0.0.1}:8443:8443"
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./.local-certs:/etc/caddy/certs:ro
+      - ./.local-certs/accounts.sankrav.test.pem:/etc/caddy/certs/accounts.sankrav.test.pem:ro
+      - ./.local-certs/accounts.sankrav.test-key.pem:/etc/caddy/certs/accounts.sankrav.test-key.pem:ro
+
+  # Only these fixed TCP listeners and the HTTPS edge get a non-internal interface.
+  identity-loopback:
+    image: haproxy:3.2-alpine@sha256:b0277d2d1dd31051fc74fe5f81b3ed1c9df10046b43a5ec3cf7eb3ce1e7a7d62
+    networks: [default, ingress]
+    mem_limit: 48m
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1 && haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    volumes:
+      - ./infra/loopback.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:5439:5432"
+      - "127.0.0.1:8125:8025"
+      - "127.0.0.1:1125:1025"
+      - "127.0.0.1:8190:8090"
+      - "127.0.0.1:5100:8080"
+      - "127.0.0.1:5101:8081"
+
+networks:
+  ingress: {}
+  clients:
+    internal: true
+  default:
+    internal: true
+  account_edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.73.0/29
 
 volumes:
   identity_pgdata:

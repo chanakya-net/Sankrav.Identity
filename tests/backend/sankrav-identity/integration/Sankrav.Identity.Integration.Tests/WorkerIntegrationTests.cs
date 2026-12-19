@@ -107,6 +107,22 @@ public sealed class WorkerIntegrationTests(SharedPostgresFixture fixture) : IDis
     }
 
     [Fact]
+    public async Task MissingConnectionSecret_AllowsLivenessAndRecoversWhenRepaired()
+    {
+        var path = Path.Combine(_tempDir, "worker-connection.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(workerSecretsPath: path);
+        const string name = "identity--db-connection--worker";
+        await using var factory = new IdentityWorkerFactory(null, path, db.LatestMigrationId, dbConnectionSecretName: name);
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
+        var store = factory.Services.GetRequiredService<Application.Common.Interfaces.ISecretStore>();
+        Assert.False((await store.SetSecretAsync(name, db.WorkerRuntimeConnectionString, default)).IsError);
+        factory.Services.GetRequiredService<Application.Features.Health.ReadinessCache>().Invalidate();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+    }
+
+    [Fact]
     public async Task Worker_FailsReadinessWhenExpectedMigrationMissing()
     {
         var workerSecretsPath = Path.Combine(_tempDir, "worker-secrets.json");

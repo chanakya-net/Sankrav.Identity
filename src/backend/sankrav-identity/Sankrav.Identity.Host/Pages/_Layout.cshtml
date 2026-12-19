@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>@ViewData["Title"] · Sankrav Account</title>
+    <link rel="stylesheet" href="/account.css" />
+</head>
+<body>
+    <main>
+        <a class="brand" href="/Account/SignIn"><span aria-hidden="true">S</span> Sankrav Account</a>
+        <h1>@ViewData["Title"]</h1>
+        <div role="alert" asp-validation-summary="All"></div>
+        @RenderBody()
+    </main>
+</body>
+</html>

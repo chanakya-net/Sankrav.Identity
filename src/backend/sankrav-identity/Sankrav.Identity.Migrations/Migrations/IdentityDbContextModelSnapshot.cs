@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218193547_PlatformTables";
+    public override string LastMigrationId => "20261219110448_UseSystemRowVersions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -443,13 +443,20 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasColumnName("subject");
 
+                b.Property<uint>("xmin")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
                 b.HasKey("Id");
+
+                b.HasIndex("NextAttemptAtUtc")
+                    .HasDatabaseName("ix_identity_delivery_sink_due")
+                    .HasFilter("status IN ('Pending', 'InProgress')");
 
                 b.HasIndex("Channel", "CreatedAtUtc")
                     .HasDatabaseName("ix_identity_delivery_sink_channel_created");
-
-                b.HasIndex("Status", "NextAttemptAtUtc")
-                    .HasDatabaseName("ix_identity_delivery_sink_status_next_attempt");
 
                 b.ToTable("identity_delivery_sink_messages");
             });
@@ -480,6 +487,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(120)
                     .HasColumnType("character varying(120)")
                     .HasColumnName("updated_by");
+
+                b.Property<uint>("xmin")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
 
                 b.HasKey("Name");
 
@@ -592,11 +605,23 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("EmailConfirmed")
                     .HasColumnType("boolean");
 
+                b.Property<string>("Language")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasDefaultValue("en");
+
                 b.Property<bool>("LockoutEnabled")
                     .HasColumnType("boolean");
 
                 b.Property<DateTimeOffset?>("LockoutEnd")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("LockoutLevel")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
 
                 b.Property<string>("NormalizedEmail")
                     .HasMaxLength(256)
@@ -606,14 +631,33 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
 
+                b.Property<DateTimeOffset?>("PasswordEnrolledAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("PasswordHash")
                     .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("PasswordRevokedAtUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("PhoneNumber")
                     .HasColumnType("text");
 
                 b.Property<bool>("PhoneNumberConfirmed")
                     .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset?>("PolicyAcceptedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("ProfileVersion")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(1L);
+
+                b.Property<bool>("ProtectedRecovery")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
 
                 b.Property<long>("SecurityRevision")
                     .ValueGeneratedOnAdd()
@@ -624,8 +668,20 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("SecurityStamp")
                     .HasColumnType("text");
 
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasDefaultValue("pending");
+
                 b.Property<bool>("TwoFactorEnabled")
                     .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 b.Property<string>("UserName")
                     .HasMaxLength(256)

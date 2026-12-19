@@ -142,6 +142,36 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         }
     }
 
+    // Until provider sessions exist, populate OpenIddict grants as a separate volume proxy.
+    public async Task SeedVolumeQueuesAsync(int accounts, CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(accounts, 1);
+        var now = clock.GetUtcNow();
+        const string sql = """
+            INSERT INTO "OpenIddictAuthorizations" ("Id","Subject","Status","Type","CreationDate")
+            SELECT 'vol-'||g,'vol-user-'||((g-1)/3+1),'valid','permanent',@now
+            FROM generate_series(@start*3+1,@last*3) g ON CONFLICT ("Id") DO NOTHING;
+
+            INSERT INTO identity_delivery_sink_messages
+                (id,channel,recipient,subject,body,correlation_id,status,attempt_count,created_at_utc,next_attempt_at_utc)
+            SELECT ('40000000-0000-0000-0000-'||lpad(to_hex(g),12,'0'))::uuid,
+                'Email','volume@sankrav.test','Synthetic','Volume fixture','vol-'||g,
+                CASE WHEN g%1000=0 THEN 'Pending' ELSE 'Delivered' END,1,@now,@now
+            FROM generate_series(@start*10+1,@last*10) g ON CONFLICT (id) DO NOTHING;
+            """;
+        for (var start = 0; start < accounts; start += 5000)
+        {
+            await dbContext.Database.ExecuteSqlRawAsync(
+                sql,
+                [
+                    new NpgsqlParameter("start", start),
+                    new NpgsqlParameter("last", Math.Min(start + 5000, accounts)),
+                    new NpgsqlParameter("now", now),
+                ],
+                token);
+        }
+    }
+
     public static async Task BootstrapHostLocalSecretsAsync(
         ISecretStore hostSecretStore,
         SecretStoreOptions options,
@@ -174,6 +204,11 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
             cancellationToken);
 
+        foreach (var name in new[] { "account-proof-v1", "account-delivery-v1" })
+        {
+            await EnsureSecretAsync(hostSecretStore, name, SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64, cancellationToken);
+        }
+
         var hostScopes = new[]
         {
             (ServiceCredentialPurpose.CodeRedemption, "stub-web"),
@@ -199,7 +234,19 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         }
     }
 
-    // Worker secrets store never receives signing keys, encryption keys, or data protection master keys.
+    public static async Task ShareDeliveryKeyAsync(ISecretStore host, ISecretStore worker, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(worker);
+        const string name = "account-delivery-v1";
+        var key = await host.GetSecretAsync(name, token);
+        if (key.IsError || (await worker.SetSecretAsync(name, key.Value, token)).IsError)
+        {
+            throw new InvalidOperationException("Cannot provision account delivery key.");
+        }
+    }
+
+    // No issuer, proof or data protection keys go to the worker.
     public static async Task BootstrapWorkerLocalSecretsAsync(
         ISecretStore workerSecretStore,
         string healthProbeSecretName,

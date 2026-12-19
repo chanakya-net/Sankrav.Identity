@@ -17,142 +17,131 @@ public static class Profile
         Encoding.UTF8.GetByteCount(payload.GetRawText()) <= PayloadBytes;
 }
 
-public sealed record Issuer
-{
-    public required string Iss { get; init; }
-    public required string Metadata { get; init; }
-    public required string Jwks { get; init; }
-    public required string Algorithm { get; init; }
-    public int ClockToleranceSeconds { get; init; }
-    public int CacheSeconds { get; init; }
-    public required string KidPattern { get; init; }
-}
+public record Issuer(
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Metadata,
+    [property: JsonRequired] string Jwks,
+    [property: JsonRequired] string Algorithm,
+    [property: JsonRequired] int ClockToleranceSeconds,
+    [property: JsonRequired] int CacheSeconds,
+    [property: JsonRequired] string KidPattern);
 
-public sealed record Client
-{
-    public required string ClientId { get; init; }
-    public required string Product { get; init; }
-    public required string Platform { get; init; }
-    public required string Environment { get; init; }
-    public required string ClientType { get; init; }
-    public required IReadOnlyList<string> RedirectUris { get; init; }
-    public required IReadOnlyList<string> LogoutUris { get; init; }
-    public required string DisplayName { get; init; }
-    public required IReadOnlyList<string> Scopes { get; init; }
-    public required IReadOnlyList<string> KeyReferences { get; init; }
-    public required string Owner { get; init; }
-    public bool Disabled { get; init; }
-}
+public record Client(
+    [property: JsonRequired] string ClientId,
+    [property: JsonRequired] string Product,
+    [property: JsonRequired] string Platform,
+    [property: JsonRequired] string Environment,
+    [property: JsonRequired] string ClientType,
+    [property: JsonRequired] string[] RedirectUris,
+    [property: JsonRequired] string[] LogoutUris,
+    [property: JsonRequired] string DisplayName,
+    [property: JsonRequired] string[] Scopes,
+    [property: JsonRequired] string[] KeyReferences,
+    [property: JsonRequired] string Owner,
+    [property: JsonRequired] bool Disabled);
 
-public sealed record IdentityResult
-{
-    public required string Iss { get; init; }
-    public required string Aud { get; init; }
-    public required string Sub { get; init; }
-    public required string Sid { get; init; }
-    public long Iat { get; init; }
-    public long Exp { get; init; }
-    public required string Nonce { get; init; }
+public record IdentityResult(
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Aud,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Sid,
+    [property: JsonRequired] long Iat,
+    [property: JsonRequired] long Exp,
+    [property: JsonRequired] string Nonce,
+    [property: JsonPropertyName("auth_time"), JsonRequired] long AuthTime,
+    [property: JsonRequired] string[] Amr,
+    [property: JsonPropertyName("security_revision"), JsonRequired] long SecurityRevision,
+    string? Email = null,
+    [property: JsonPropertyName("email_verified")] bool? EmailVerified = null,
+    [property: JsonPropertyName("phone_number")] string? PhoneNumber = null,
+    [property: JsonPropertyName("phone_number_verified")] bool? PhoneNumberVerified = null,
+    string? Name = null);
 
-    [JsonPropertyName("auth_time")]
-    public long AuthTime { get; init; }
+public record Binding(
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Sid);
 
-    public required IReadOnlyList<string> Amr { get; init; }
+public record StatusRequest(
+    [property: JsonRequired] Binding[] Items);
 
-    [JsonPropertyName("security_revision")]
-    public long SecurityRevision { get; init; }
-
-    public string? Email { get; init; }
-
-    [JsonPropertyName("email_verified")]
-    public bool? EmailVerified { get; init; }
-
-    [JsonPropertyName("phone_number")]
-    public string? PhoneNumber { get; init; }
-
-    [JsonPropertyName("phone_number_verified")]
-    public bool? PhoneNumberVerified { get; init; }
-
-    public string? Name { get; init; }
-}
-
-public sealed record Binding(string Sub, string Sid);
-
-public sealed record StatusRequest(IReadOnlyList<Binding> Items);
-
-public sealed record Status(
-    bool Active,
+public record Status(
+    [property: JsonRequired] bool Active,
     long? Revision = null,
     long? ExpiresAt = null,
     long? ContactVersion = null);
 
-public sealed record StatusResponse(IReadOnlyList<Status> Items);
+public record StatusResponse(
+    [property: JsonRequired] Status[] Items);
 
-public sealed record LifecycleEvent
-{
-    public required string Id { get; init; }
-    public long Position { get; init; }
-    public long OccurredAt { get; init; }
-    public required string Sub { get; init; }
-    public required string Type { get; init; }
-    public int PayloadVersion { get; init; }
-    public JsonElement Payload { get; init; }
-}
+public record LifecycleEvent(
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] long Position,
+    [property: JsonRequired] long OccurredAt,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Type,
+    [property: JsonRequired] int PayloadVersion,
+    [property: JsonRequired] JsonElement Payload);
 
-public sealed record Delivery(
-    string Iss,
-    string Aud,
-    long Iat,
-    long Exp,
-    IReadOnlyList<LifecycleEvent> Events);
+public record Delivery(
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Aud,
+    [property: JsonRequired] long Iat,
+    [property: JsonRequired] long Exp,
+    [property: JsonRequired] LifecycleEvent[] Events);
 
-public sealed record SnapshotRequest(long After, int Limit);
+public record SnapshotRequest(
+    [property: JsonRequired] long After,
+    [property: JsonRequired] int Limit);
 
-public sealed record Change(
-    long Position,
-    string Sub,
-    long Revision,
-    bool Active,
-    long ContactVersion,
+public record Change(
+    [property: JsonRequired] long Position,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] long Revision,
+    [property: JsonRequired] bool Active,
+    [property: JsonRequired] long ContactVersion,
     string? RevokedSid = null);
 
-public sealed record Snapshot(IReadOnlyList<Change> Items, long? NextKey);
+public record Snapshot(
+    [property: JsonRequired] Change[] Items,
+    long? NextKey = null);
 
-public sealed record Signal(
-    string Id,
-    string Sub,
-    string Type,
+public record Signal(
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Type,
     string? CaseId = null,
     string? Status = null);
 
-public sealed record Receipt(string Id, bool Committed);
+public record Receipt(
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] bool Committed);
 
-public sealed record Logout
-{
-    public required string Iss { get; init; }
-    public required string Aud { get; init; }
-    public long Iat { get; init; }
-    public long Exp { get; init; }
-    public required string Jti { get; init; }
-    public required IReadOnlyDictionary<string, JsonElement> Events { get; init; }
-    public string? Sub { get; init; }
-    public string? Sid { get; init; }
-}
+public record Logout(
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Aud,
+    [property: JsonRequired] long Iat,
+    [property: JsonRequired] long Exp,
+    [property: JsonRequired] string Jti,
+    [property: JsonRequired] Dictionary<string, JsonElement> Events,
+    string? Sub = null,
+    string? Sid = null);
 
-public sealed record Problem(string Code, string TraceId);
+public record Problem(
+    [property: JsonRequired] string Code,
+    [property: JsonRequired] string TraceId);
 
-public sealed record Proof
-{
-    public required string Sub { get; init; }
-    public required string Sid { get; init; }
-    public required string Operation { get; init; }
-    public required string Method { get; init; }
-    public long AuthTime { get; init; }
-    public long Revision { get; init; }
-    public long ExpiresAt { get; init; }
-}
+public record Proof(
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Sid,
+    [property: JsonRequired] string Operation,
+    [property: JsonRequired] string Method,
+    [property: JsonRequired] long AuthTime,
+    [property: JsonRequired] long Revision,
+    [property: JsonRequired] long ExpiresAt);
 
 [JsonSourceGenerationOptions(
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]

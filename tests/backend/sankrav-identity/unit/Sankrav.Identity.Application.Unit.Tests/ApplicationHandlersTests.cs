@@ -25,10 +25,12 @@ internal sealed class FakeTimeProvider(DateTimeOffset startUtc) : TimeProvider
     public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
 }
 
-public sealed class GetReadinessQueryHandlerTests
+public sealed class GetReadinessQueryHandlerTests : IDisposable
 {
+    public void Dispose() => _cache.Dispose();
+
     private readonly IDatabaseReadinessProbe _dbProbe = Substitute.For<IDatabaseReadinessProbe>();
-    private readonly ISecretStore _secretStore = Substitute.For<ISecretStore>();
+    private readonly ISecretStoreHealth _secretStore = Substitute.For<ISecretStoreHealth>();
     private readonly IKeyRingHealthProbe _keyRingProbe = Substitute.For<IKeyRingHealthProbe>();
     private readonly IKeyMaterialHealthProbe _keyMaterialProbe = Substitute.For<IKeyMaterialHealthProbe>();
     private readonly ReadinessCache _cache = new();
@@ -50,8 +52,8 @@ public sealed class GetReadinessQueryHandlerTests
     {
         _dbProbe.CheckAsync(_options.ExpectedMigrationId, Arg.Any<CancellationToken>())
             .Returns(new DatabaseSchemaProbeResult(true, true));
-        _secretStore.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _keyRingProbe.CheckRuntimeHealthAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _secretStore.IsHealthy.Returns(true);
+        _keyRingProbe.IsHealthy.Returns(true);
         _keyMaterialProbe.IsHealthy.Returns(true);
 
         var sut = CreateSut();
@@ -75,8 +77,8 @@ public sealed class GetReadinessQueryHandlerTests
     {
         _dbProbe.CheckAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new DatabaseSchemaProbeResult(false, false));
-        _secretStore.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _keyRingProbe.CheckRuntimeHealthAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _secretStore.IsHealthy.Returns(true);
+        _keyRingProbe.IsHealthy.Returns(true);
         _keyMaterialProbe.IsHealthy.Returns(true);
 
         var result = await CreateSut().HandleAsync(new GetReadinessQuery(), Options.Create(_options), _clock, CancellationToken.None);
@@ -90,8 +92,8 @@ public sealed class GetReadinessQueryHandlerTests
     {
         _dbProbe.CheckAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new DatabaseSchemaProbeResult(true, false));
-        _secretStore.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _keyRingProbe.CheckRuntimeHealthAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _secretStore.IsHealthy.Returns(true);
+        _keyRingProbe.IsHealthy.Returns(true);
         _keyMaterialProbe.IsHealthy.Returns(true);
 
         var result = await CreateSut().HandleAsync(new GetReadinessQuery(), Options.Create(_options), _clock, CancellationToken.None);
@@ -105,7 +107,7 @@ public sealed class GetReadinessQueryHandlerTests
     {
         _dbProbe.CheckAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new DatabaseSchemaProbeResult(true, true));
-        _secretStore.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _secretStore.IsHealthy.Returns(false);
         _keyRingProbe.IsHealthy.Returns(true);
         _keyMaterialProbe.IsHealthy.Returns(true);
 
@@ -113,7 +115,7 @@ public sealed class GetReadinessQueryHandlerTests
         Assert.Equal(Errors.Platform.SecretStoreUnavailableCode, secretDown.FirstError.Code);
 
         _cache.Invalidate();
-        _secretStore.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _secretStore.IsHealthy.Returns(true);
         _keyMaterialProbe.IsHealthy.Returns(false);
 
         var keyDown = await CreateSut().HandleAsync(new GetReadinessQuery(), Options.Create(_options), _clock, CancellationToken.None);
@@ -125,8 +127,8 @@ public sealed class GetReadinessQueryHandlerTests
     {
         _dbProbe.CheckAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new DatabaseSchemaProbeResult(true, true));
-        _secretStore.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _keyRingProbe.CheckRuntimeHealthAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _secretStore.IsHealthy.Returns(true);
+        _keyRingProbe.IsHealthy.Returns(false);
         _keyMaterialProbe.IsHealthy.Returns(true);
 
         var hostResult = await CreateSut().HandleAsync(new GetReadinessQuery(), Options.Create(_options), _clock, CancellationToken.None);
@@ -209,7 +211,7 @@ public sealed class FeatureSwitchAndDeliveryHandlerTests
         _dispatcher.EnqueueSmsAsync(Arg.Any<DeliveryMessage>(), Arg.Any<CancellationToken>()).Returns(smsId);
 
         // Missing switch row must fail closed.
-        _switchRepo.FindByNameAsync(FeatureSwitch.SmsDelivery, Arg.Any<CancellationToken>()).Returns((FeatureSwitch?)null);
+        _switchRepo.IsEnabledAsync(FeatureSwitch.SmsDelivery, Arg.Any<CancellationToken>()).Returns(false);
         var sut = new SendNotificationCommandHandler(_dispatcher, _switchRepo, _clock);
         var missingSwitchSms = await sut.HandleAsync(
             new SendSmsCommand("+15550100003", "OTP", "c0"),
@@ -217,7 +219,7 @@ public sealed class FeatureSwitchAndDeliveryHandlerTests
         Assert.Equal(Errors.Delivery.ChannelDisabledCode, missingSwitchSms.FirstError.Code);
 
         var enabledSwitch = FeatureSwitch.Create(FeatureSwitch.SmsDelivery, true, "SMS", "seed", _clock.GetUtcNow()).Value;
-        _switchRepo.FindByNameAsync(FeatureSwitch.SmsDelivery, Arg.Any<CancellationToken>()).Returns(enabledSwitch);
+        _switchRepo.IsEnabledAsync(FeatureSwitch.SmsDelivery, Arg.Any<CancellationToken>()).Returns(enabledSwitch.Enabled);
 
         var emailRes = await sut.HandleAsync(
             new SendEmailCommand("a@sankrav.test", "Subj", "Body", "c1"),
@@ -238,7 +240,7 @@ public sealed class FeatureSwitchAndDeliveryHandlerTests
         Assert.Equal(Errors.Delivery.RecipientRequiredCode, badSms.FirstError.Code);
 
         var disabledSwitch = FeatureSwitch.Create(FeatureSwitch.SmsDelivery, false, "SMS", "seed", _clock.GetUtcNow()).Value;
-        _switchRepo.FindByNameAsync(FeatureSwitch.SmsDelivery, Arg.Any<CancellationToken>()).Returns(disabledSwitch);
+        _switchRepo.IsEnabledAsync(FeatureSwitch.SmsDelivery, Arg.Any<CancellationToken>()).Returns(disabledSwitch.Enabled);
 
         var blockedSms = await sut.HandleAsync(
             new SendSmsCommand("+15550100003", "OTP", "c5"),

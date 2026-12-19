@@ -1,6 +1,7 @@
 [Bb]in/
 [Oo]bj/
 TestResults/
+__pycache__/
 artifacts/
 *.user
 *.suo

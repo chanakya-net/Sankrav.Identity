@@ -14,6 +14,7 @@ on:
       - "Directory.Build.targets"
       - "Directory.Packages.props"
       - "global.json"
+      - ".config/dotnet-tools.json"
       - ".editorconfig"
       - ".github/workflows/build.yml"
   push:
@@ -31,9 +32,35 @@ jobs:
   build_and_test:
     name: Build, test, coverage (>90%), plans, and contracts
     runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: identity-ci
+      IDENTITY_PLAN_DIR: ${{ github.workspace }}/artifacts/plans
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+
+      - name: Validate Azure configuration offline
+        working-directory: infra/tofu
+        run: |
+          tofu fmt -check -recursive
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+          plan_log=$(mktemp)
+          trap 'unlink "$plan_log"' EXIT
+          tofu test -verbose -json-into="$plan_log" > "$RUNNER_TEMP/tofu-test.log" || {
+            # Read all diagnostic events so later verbose plans cannot displace an early assertion.
+            jq -er 'select(.type == "diagnostic") |
+              [."@testrun", .diagnostic.summary, .diagnostic.detail] | map(select(. != null)) | join("\n")' \
+              "$plan_log" || tofu test -no-color
+            exit 1
+          }
+          python3 check-issuer-plan.py --tests < "$plan_log"
+          python3 -W error::ResourceWarning -m unittest discover -s tests
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -47,6 +74,15 @@ jobs:
 
       - name: Build solution with analyzers (Release, warnings as errors)
         run: dotnet build Sankrav.Identity.slnx --configuration Release --no-restore
+
+      - name: Check remote soak reporting and stack cleanup offline
+        run: |
+          set -o pipefail
+          python3 -W error::ResourceWarning -m unittest discover -s scripts/perf 2>&1 | tee "$RUNNER_TEMP/perf-tests.log"
+          # Warnings raised by a socket finalizer can surface only as unraisable exceptions on stderr.
+          if grep -q 'ResourceWarning:' "$RUNNER_TEMP/perf-tests.log"; then
+            exit 1
+          fi
 
       - name: Verify container memory limits (Host 256m, Worker 128m)
         run: bash scripts/perf/check-container-limits.sh
@@ -62,8 +98,10 @@ jobs:
 
       - name: Run hot-path allocation benchmark gate
         run: |
+          set -o pipefail
+          mkdir -p artifacts/perf
           dotnet run --project tests/backend/sankrav-identity/benchmarks/Sankrav.Identity.Benchmarks/Sankrav.Identity.Benchmarks.csproj \
-            --configuration Release --no-build --no-restore
+            --configuration Release --no-build --no-restore | tee artifacts/perf/allocations.txt
 
       - name: Verify precompiled EF Core model is up to date
         run: |
@@ -88,9 +126,51 @@ jobs:
             --configuration Release --no-build --output artifacts/contracts
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v1 artifacts/contracts/v1
 
-      - name: Upload contract fixtures and migration SQL artefacts
+      - name: Verify deployment images, migration replay, HTTPS edge and simulated delivery
+        run: |
+          set -o pipefail
+          bash scripts/dev/setup-local-https.sh
+          docker compose --profile https up -d --build --wait --wait-timeout 180
+          bash scripts/db/verify-generated-script.sh artifacts/migrations/identity-baseline.sql
+          python3 scripts/perf/verify-stack.py
+          python3 scripts/perf/verify-runtime.py | tee artifacts/perf/gc-profiles.txt
+
+      - name: Check latency, runtime allocations, memory growth and OOM counters
+        run: |
+          set -o pipefail
+          python3 scripts/perf/load-soak.py --out artifacts/perf/smoke.json 2>&1 | tee artifacts/perf/smoke.log
+          if python3 scripts/perf/load-soak.py --worker-limit-mib 1 --soak-seconds 1; then
+            echo "Expected invalid worker budget to fail" >&2
+            exit 1
+          fi
+
+      - name: Retain performance evidence even when a gate fails
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: sankrav-identity-v1-artefacts
-          path: artifacts/
+          name: performance-evidence-${{ github.sha }}
+          path: |
+            artifacts/perf/
+            artifacts/plans/
+          retention-days: 30
+
+      - name: Archive the tested Host, Worker and Migrations images
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/images
+          docker image save identity-ci-identity-host identity-ci-identity-worker identity-ci-identity-migrate |
+            gzip -1 > artifacts/images/identity.tar.gz
+
+      - name: Remove isolated CI stack
+        if: always()
+        run: docker compose --profile https down --volumes --remove-orphans
+
+      - name: Upload contract fixtures, SQL and tested images
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sankrav-identity-1.0.0-${{ github.sha }}
+          path: |
+            artifacts/contracts/
+            artifacts/migrations/
+            artifacts/images/
           retention-days: 30

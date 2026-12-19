@@ -1,0 +1,23 @@
+@page
+@model VerifyModel
+@{
+    ViewData["Title"] = Model.Complete ? "All set" : "Verify your details";
+}
+@if (Model.Complete)
+{
+    <p>Sign in to continue.</p>
+}
+else
+{
+    <p id="instruction">Check your messages for the next step. You can request another message after @Model.Options.CooldownSeconds seconds.</p>
+    <form method="post" id="confirmation" hidden="@(Model.Purpose == ProofPurpose.Reset)">
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="purpose" value="@Model.Purpose" />
+        <label id="code">Verification code<input name="value" autocomplete="one-time-code" inputmode="numeric" required /></label>
+        <small id="expiry">Codes expire after @(Model.Options.CodeSeconds / 60) minutes.</small>
+        <label hidden id="reset">New password<input name="password" type="password" autocomplete="new-password" disabled /></label>
+        <button>Confirm</button>
+    </form>
+    <script src="/verify.js" defer></script>
+}
+<nav><a asp-page="SignIn">Sign in</a><a asp-page="Create">Start again</a></nav>

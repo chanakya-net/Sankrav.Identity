@@ -263,49 +263,43 @@ public sealed class DeliveryMessageAndValueObjectTests
         Assert.True(Profile.Fits(smallDoc.RootElement));
         Assert.False(Profile.Fits(bigDoc.RootElement));
 
-        var issuer = new Issuer
-        {
-            Iss = "https://accounts.sankrav.test",
-            Metadata = "https://accounts.sankrav.test/.well-known/openid-configuration",
-            Jwks = "https://accounts.sankrav.test/.well-known/jwks",
-            Algorithm = "RS256",
-            ClockToleranceSeconds = 60,
-            CacheSeconds = 300,
-            KidPattern = "^kid-[a-z0-9-]+$",
-        };
-        var client = new Client
-        {
-            ClientId = "stub-web",
-            Product = "stub",
-            Platform = "web",
-            Environment = "local",
-            ClientType = "confidential",
-            RedirectUris = ["https://stub.sankrav.test/cb"],
-            LogoutUris = ["https://stub.sankrav.test/logout"],
-            DisplayName = "Stub Web",
-            Scopes = ["openid", "profile"],
-            KeyReferences = ["kid-1"],
-            Owner = "identity",
-            Disabled = false,
-        };
-        var identityResult = new IdentityResult
-        {
-            Iss = issuer.Iss,
-            Aud = "stub-web",
-            Sub = "sub-1",
-            Sid = "sid-1",
-            Iat = 100,
-            Exp = 400,
-            Nonce = "n-1",
-            AuthTime = 100,
-            Amr = ["pwd"],
-            SecurityRevision = 1,
-            Email = "a@sankrav.test",
-            EmailVerified = true,
-            PhoneNumber = "+919800000001",
-            PhoneNumberVerified = true,
-            Name = "Alice",
-        };
+        var issuer = new Issuer(
+            Iss: "https://accounts.sankrav.test",
+            Metadata: "https://accounts.sankrav.test/.well-known/openid-configuration",
+            Jwks: "https://accounts.sankrav.test/.well-known/jwks",
+            Algorithm: "RS256",
+            ClockToleranceSeconds: 60,
+            CacheSeconds: 300,
+            KidPattern: "^kid-[a-z0-9-]+$");
+        var client = new Client(
+            ClientId: "stub-web",
+            Product: "stub",
+            Platform: "web",
+            Environment: "local",
+            ClientType: "confidential",
+            RedirectUris: ["https://stub.sankrav.test/cb"],
+            LogoutUris: ["https://stub.sankrav.test/logout"],
+            DisplayName: "Stub Web",
+            Scopes: ["openid", "profile"],
+            KeyReferences: ["kid-1"],
+            Owner: "identity",
+            Disabled: false);
+        var identityResult = new IdentityResult(
+            Iss: issuer.Iss,
+            Aud: "stub-web",
+            Sub: "sub-1",
+            Sid: "sid-1",
+            Iat: 100,
+            Exp: 400,
+            Nonce: "n-1",
+            AuthTime: 100,
+            Amr: ["pwd"],
+            SecurityRevision: 1,
+            Email: "a@sankrav.test",
+            EmailVerified: true,
+            PhoneNumber: "+919800000001",
+            PhoneNumberVerified: true,
+            Name: "Alice");
 
         Assert.Equal(issuer.Iss, JsonSerializer.Deserialize(
             JsonSerializer.Serialize(issuer, ContractJson.Default.Issuer), ContractJson.Default.Issuer)!.Iss);
@@ -315,7 +309,7 @@ public sealed class DeliveryMessageAndValueObjectTests
             JsonSerializer.Serialize(identityResult, ContractJson.Default.IdentityResult), ContractJson.Default.IdentityResult)!.Sub);
         Assert.Equal(Errors.Delivery.SinkUnavailableCode, Errors.Delivery.SinkUnavailable.Code);
         var unknownPurpose = ServiceCredentialDescriptor.Create((ServiceCredentialPurpose)99, "retail");
-        Assert.Equal("identity--unknown--retail", unknownPurpose.Value.SecretName);
+        Assert.True(unknownPurpose.IsError);
     }
 
     [Fact]
@@ -324,43 +318,37 @@ public sealed class DeliveryMessageAndValueObjectTests
         using var smallDoc = JsonDocument.Parse("{\"k\":\"v\"}");
         var statusReq = new StatusRequest([new Binding("sub-1", "sid-1")]);
         var statusResp = new StatusResponse([new Status(true, 1, 900, 2)]);
-        var evt = new LifecycleEvent
-        {
-            Id = "evt-1",
-            Position = 1,
-            OccurredAt = 100,
-            Sub = "sub-1",
-            Type = "SessionRevoked",
-            PayloadVersion = 1,
-            Payload = smallDoc.RootElement.Clone(),
-        };
+        var evt = new LifecycleEvent(
+            Id: "evt-1",
+            Position: 1,
+            OccurredAt: 100,
+            Sub: "sub-1",
+            Type: "SessionRevoked",
+            PayloadVersion: 1,
+            Payload: smallDoc.RootElement.Clone());
         var delivery = new Delivery("https://accounts.sankrav.test", "retail", 100, 400, [evt]);
         var snapReq = new SnapshotRequest(0, 100);
         var snap = new Snapshot([new Change(1, "sub-1", 1, true, 1, "sid-1")], 2);
         var signal = new Signal("sig-1", "sub-1", "LinkEstablished", "case-1", "open");
         var receipt = new Receipt("sig-1", true);
-        var logout = new Logout
-        {
-            Iss = "https://accounts.sankrav.test",
-            Aud = "retail",
-            Iat = 100,
-            Exp = 400,
-            Jti = "jti-1",
-            Events = new Dictionary<string, JsonElement> { [Profile.LogoutEvent] = smallDoc.RootElement.Clone() },
-            Sub = "sub-1",
-            Sid = "sid-1",
-        };
+        var logout = new Logout(
+            Iss: "https://accounts.sankrav.test",
+            Aud: "retail",
+            Iat: 100,
+            Exp: 400,
+            Jti: "jti-1",
+            Events: new Dictionary<string, JsonElement> { [Profile.LogoutEvent] = smallDoc.RootElement.Clone() },
+            Sub: "sub-1",
+            Sid: "sid-1");
         var problem = new Problem("interaction_required", "trace-123");
-        var proof = new Proof
-        {
-            Sub = "sub-1",
-            Sid = "sid-1",
-            Operation = "password_change",
-            Method = "pwd",
-            AuthTime = 100,
-            Revision = 1,
-            ExpiresAt = 400,
-        };
+        var proof = new Proof(
+            Sub: "sub-1",
+            Sid: "sid-1",
+            Operation: "password_change",
+            Method: "pwd",
+            AuthTime: 100,
+            Revision: 1,
+            ExpiresAt: 400);
 
         Assert.Single(JsonSerializer.Deserialize(
             JsonSerializer.Serialize(statusReq, ContractJson.Default.StatusRequest), ContractJson.Default.StatusRequest)!.Items);

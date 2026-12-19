@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
-    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ServerGarbageCollection></ServerGarbageCollection>
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 

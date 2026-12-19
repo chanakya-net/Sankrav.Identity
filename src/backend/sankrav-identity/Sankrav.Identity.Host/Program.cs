@@ -1,3 +1,5 @@
+using Sankrav.Identity.Infrastructure.Middleware;
+using Sankrav.Identity.Infrastructure.Accounts;
 using System.Net;
 using JasperFx;
 using Microsoft.AspNetCore.DataProtection;
@@ -22,7 +24,7 @@ public sealed class Program
     public static async Task<int> Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var app = BuildApplication(args);
+        await using var app = BuildApplication(args);
         if (args.Length > 0 && string.Equals(args[0], "codegen", StringComparison.OrdinalIgnoreCase))
         {
             return await app.RunJasperFxCommands(args);
@@ -81,21 +83,24 @@ public sealed class Program
 
     private static void ConfigurePipeline(WebApplication app)
     {
-        ConfigureTransportSecurity(app);
-
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<SafeExceptionHandlingMiddleware>();
+        ConfigureTransportSecurity(app);
         app.UseCookiePolicy();
-        app.UseCors(IdentityHostExtensions.DefaultDenyCorsPolicy);
 
         // Health probes stay isolated from OpenIddict authentication middleware so /health/ready
         // cleanly reports 503 Platform.SigningKeyUnavailable when signing keys cannot be loaded.
         HealthEndpoints.UseHealthBranch(app);
 
+        LimitAccountForms(app);
+        app.UseStaticFiles();
         app.UseRouting();
+        app.UseCors(IdentityHostExtensions.DefaultDenyCorsPolicy);
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseAntiforgery();
 
         // Cached discovery document from pinned issuer (0 database round trips per Stage 2 PM10).
         app.MapGet("/.well-known/openid-configuration", (CachedDiscoveryDocumentService discovery) =>
@@ -105,6 +110,25 @@ public sealed class Program
         });
 
         app.MapControllers();
+        app.MapRazorPages().RequireRateLimiting("account-pages");
+        _ = app.Services.GetRequiredService<PasswordPolicy>();
+    }
+
+    private static void LimitAccountForms(WebApplication app)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/Account"))
+            {
+                var size = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+                if (size is { IsReadOnly: false })
+                {
+                    size.MaxRequestBodySize = 16384;
+                }
+            }
+
+            await next();
+        });
     }
 
     private static void ConfigureTransportSecurity(WebApplication app)
@@ -124,6 +148,13 @@ public sealed class Program
 
                 await next();
             });
+        }
+
+        if (platformOptions.ExposeInternalEndpoints && app.Environment.IsEnvironment("Local"))
+        {
+            app.MapGet("/internal/diagnostics/allocated-bytes", () =>
+                    GC.GetTotalAllocatedBytes(precise: true).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .RequireAuthorization(Authentication.InternalServiceAuthenticationHandler.TestSinkPolicy);
         }
 
         if (app.Environment.IsProduction())

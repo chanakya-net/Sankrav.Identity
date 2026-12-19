@@ -1,0 +1,530 @@
+-- Resolve
+Nested Loop Left Join
+  CTE target
+    ->  Limit
+          ->  Sort
+                Sort Key: c.state DESC
+                ->  Nested Loop
+                      ->  Bitmap Heap Scan on account_contact c
+                            Recheck Cond: (((kind = 'email'::text) AND ((normalized)::text = 'VOL-1@SANKRAV.TEST'::text) AND (state = 'verified'::text) AND (purpose = 'login'::text)) OR ((kind = 'email'::text) AND ((normalized)::text = 'VOL-1@SANKRAV.TEST'::text) AND (state = 'pending'::text) AND (purpose = 'login'::text)))
+                            ->  BitmapOr
+                                  ->  Bitmap Index Scan on contact_login
+                                        Index Cond: ((kind = 'email'::text) AND ((normalized)::text = 'VOL-1@SANKRAV.TEST'::text))
+                                  ->  Bitmap Index Scan on contact_pending
+                                        Index Cond: ((kind = 'email'::text) AND ((normalized)::text = 'VOL-1@SANKRAV.TEST'::text))
+                      ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers" u
+                            Index Cond: ("Id" = c.actor)
+  CTE limits
+    ->  Values Scan on "*VALUES*"
+          Filter: (column1 IS NOT NULL)
+          InitPlan 2
+            ->  CTE Scan on target target_1
+  CTE counted
+    ->  Insert on account_limit
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: account_limit_pkey
+          ->  Sort
+                Sort Key: limits_1.bucket
+                ->  CTE Scan on limits limits_1
+  InitPlan 5
+    ->  Index Only Scan using account_quarantine_pkey on account_quarantine
+          Index Cond: ((kind = 'email'::text) AND (normalized = 'VOL-1@SANKRAV.TEST'::text))
+  ->  Aggregate
+        ->  Hash Join
+              Hash Cond: (counted.bucket = limits.bucket)
+              ->  CTE Scan on counted
+              ->  Hash
+                    ->  CTE Scan on limits
+  ->  CTE Scan on target
+-- Password
+Result
+  CTE outcome
+    ->  Update on "AspNetUsers" u
+          ->  Nested Loop Semi Join
+                ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers" u
+                      Index Cond: ("Id" = '30000000-0000-0000-0000-000000000001'::uuid)
+                      Filter: ((NOT "TwoFactorEnabled") AND (security_revision = 1) AND (("Status")::text = 'active'::text) AND (("LockoutEnd" IS NULL) OR ("LockoutEnd" <= now())))
+                ->  Nested Loop Anti Join
+                      ->  Index Scan using contact_owner on account_contact c
+                            Index Cond: ((actor = '30000000-0000-0000-0000-000000000001'::uuid) AND (state = 'verified'::text))
+                            Filter: ((id = '30000000-0000-0000-0000-000000000001'::uuid) AND (purpose = 'login'::text))
+                      ->  Index Scan using account_quarantine_pkey on account_quarantine q
+                            Index Cond: ((kind = c.kind) AND ((normalized)::text = (c.normalized)::text))
+  CTE audit
+    ->  Insert on account_audit
+          InitPlan 2
+            ->  CTE Scan on outcome
+                  Filter: ("LockoutEnd" IS NOT NULL)
+          InitPlan 3
+            ->  CTE Scan on outcome outcome_1
+          ->  Result
+  InitPlan 5
+    ->  CTE Scan on outcome outcome_2
+-- Enrollment
+Result
+  CTE subject
+    ->  Insert on "AspNetUsers"
+          ->  Result
+  CTE destination
+    ->  Insert on account_contact
+          ->  CTE Scan on subject
+  CTE superseded
+    ->  Update on account_challenge
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: destination.actor
+                      ->  CTE Scan on destination
+                ->  Index Scan using challenge_current on account_challenge
+                      Index Cond: ((actor = destination.actor) AND (purpose = 'Change'::text))
+                      Filter: (consumed IS NULL)
+  CTE abandoned
+    ->  Update on account_contact account_contact_1
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: superseded.contact
+                      ->  CTE Scan on superseded
+                ->  Index Scan using account_contact_pkey on account_contact account_contact_1
+                      Index Cond: (id = superseded.contact)
+                      Filter: ((NOT (ANY (id = (hashed SubPlan 4).col1))) AND (state = 'pending'::text))
+                      SubPlan 4
+                        ->  CTE Scan on destination destination_1
+  CTE discarded
+    ->  Delete on account_delivery
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: superseded_1.id
+                      ->  CTE Scan on superseded superseded_1
+                ->  Index Scan using delivery_challenge on account_delivery
+                      Index Cond: (challenge = superseded_1.id)
+  CTE issued
+    ->  Insert on account_challenge account_challenge_1
+          ->  Nested Loop
+                ->  Nested Loop
+                      Join Filter: (d.actor = subject_1.actor)
+                      ->  CTE Scan on destination d
+                      ->  CTE Scan on subject subject_1
+                ->  Aggregate
+                      ->  CTE Scan on superseded superseded_2
+  CTE queued
+    ->  Insert on account_delivery account_delivery_1
+          ->  CTE Scan on issued
+  CTE audit
+    ->  Insert on account_audit
+          ->  CTE Scan on issued issued_1
+  InitPlan 10
+    ->  CTE Scan on issued issued_2
+-- Issue
+Result
+  CTE subject
+    ->  LockRows
+          ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers"
+                Index Cond: ("Id" = '30000000-0000-0000-0000-000000000001'::uuid)
+                Filter: ((NOT "TwoFactorEnabled") AND ((("Status")::text = 'active'::text) OR (NOT "ProtectedRecovery")) AND (security_revision = 1) AND (("Status")::text = 'active'::text))
+  CTE destination
+    ->  Nested Loop
+          Join Filter: (subject.actor = c.actor)
+          ->  Index Scan using account_contact_pkey on account_contact c
+                Index Cond: (id = '30000000-0000-0000-0000-000000000001'::uuid)
+                Filter: ((state = 'verified'::text) AND (purpose = 'login'::text))
+          ->  CTE Scan on subject
+  CTE superseded
+    ->  Update on account_challenge
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: destination.actor
+                      ->  CTE Scan on destination
+                ->  Index Scan using challenge_current on account_challenge
+                      Index Cond: ((actor = destination.actor) AND (purpose = 'Change'::text))
+                      Filter: (consumed IS NULL)
+  CTE abandoned
+    ->  Update on account_contact
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: superseded.contact
+                      ->  CTE Scan on superseded
+                ->  Index Scan using account_contact_pkey on account_contact
+                      Index Cond: (id = superseded.contact)
+                      Filter: ((NOT (ANY (id = (hashed SubPlan 4).col1))) AND (state = 'pending'::text))
+                      SubPlan 4
+                        ->  CTE Scan on destination destination_1
+  CTE discarded
+    ->  Delete on account_delivery
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: superseded_1.id
+                      ->  CTE Scan on superseded superseded_1
+                ->  Index Scan using delivery_challenge on account_delivery
+                      Index Cond: (challenge = superseded_1.id)
+  CTE issued
+    ->  Insert on account_challenge account_challenge_1
+          ->  Nested Loop
+                ->  Nested Loop
+                      Join Filter: (d.actor = subject_1.actor)
+                      ->  CTE Scan on destination d
+                      ->  CTE Scan on subject subject_1
+                ->  Aggregate
+                      ->  CTE Scan on superseded superseded_2
+  CTE queued
+    ->  Insert on account_delivery account_delivery_1
+          ->  CTE Scan on issued
+  CTE audit
+    ->  Insert on account_audit
+          ->  CTE Scan on issued issued_1
+  InitPlan 10
+    ->  CTE Scan on issued issued_2
+-- Change
+Result
+  CTE limits
+    ->  Values Scan on "*VALUES*"
+          Filter: (column1 IS NOT NULL)
+          InitPlan 1
+            ->  Result
+  CTE counted
+    ->  Insert on account_limit
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: account_limit_pkey
+          ->  Sort
+                Sort Key: limits.bucket
+                ->  CTE Scan on limits
+  CTE subject
+    ->  LockRows
+          InitPlan 4
+            ->  Index Only Scan using contact_login on account_contact
+                  Index Cond: ((kind = 'email'::text) AND (normalized = 'VOL-1@SANKRAV.TEST'::text))
+          InitPlan 5
+            ->  Index Only Scan using account_quarantine_pkey on account_quarantine
+                  Index Cond: ((kind = 'email'::text) AND (normalized = 'VOL-1@SANKRAV.TEST'::text))
+          ->  Result
+                One-Time Filter: ((NOT (InitPlan 4).col1) AND (NOT (InitPlan 5).col1))
+                ->  Nested Loop
+                      ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers" u
+                            Index Cond: ("Id" = '30000000-0000-0000-0000-000000000001'::uuid)
+                            Filter: ((NOT "TwoFactorEnabled") AND (security_revision = 1) AND (("Status")::text = 'active'::text))
+                      ->  Subquery Scan on gate
+                            ->  Aggregate
+                                  Filter: bool_and((counted.hits <= limits_1.maximum))
+                                  ->  Hash Join
+                                        Hash Cond: (counted.bucket = limits_1.bucket)
+                                        ->  CTE Scan on counted
+                                        ->  Hash
+                                              ->  CTE Scan on limits limits_1
+  CTE destination
+    ->  Insert on account_contact account_contact_1
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: contact_pending
+          Conflict Filter: (account_contact_1.actor = excluded_1.actor)
+          ->  CTE Scan on subject
+  CTE superseded
+    ->  Update on account_challenge
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: destination.actor
+                      ->  CTE Scan on destination
+                ->  Index Scan using challenge_current on account_challenge
+                      Index Cond: ((actor = destination.actor) AND (purpose = 'Change'::text))
+                      Filter: (consumed IS NULL)
+  CTE abandoned
+    ->  Update on account_contact account_contact_2
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: superseded.contact
+                      ->  CTE Scan on superseded
+                ->  Index Scan using account_contact_pkey on account_contact account_contact_2
+                      Index Cond: (id = superseded.contact)
+                      Filter: ((NOT (ANY (id = (hashed SubPlan 9).col1))) AND (state = 'pending'::text))
+                      SubPlan 9
+                        ->  CTE Scan on destination destination_1
+  CTE discarded
+    ->  Delete on account_delivery
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: superseded_1.id
+                      ->  CTE Scan on superseded superseded_1
+                ->  Index Scan using delivery_challenge on account_delivery
+                      Index Cond: (challenge = superseded_1.id)
+  CTE issued
+    ->  Insert on account_challenge account_challenge_1
+          ->  Nested Loop
+                ->  Nested Loop
+                      Join Filter: (d.actor = subject_1.actor)
+                      ->  CTE Scan on destination d
+                      ->  CTE Scan on subject subject_1
+                ->  Aggregate
+                      ->  CTE Scan on superseded superseded_2
+  CTE queued
+    ->  Insert on account_delivery account_delivery_1
+          ->  CTE Scan on issued
+  CTE audit
+    ->  Insert on account_audit
+          ->  CTE Scan on issued issued_1
+  InitPlan 15
+    ->  CTE Scan on issued issued_2
+-- Confirm
+Nested Loop Left Join
+  CTE target
+    ->  Index Scan using account_challenge_pkey on account_challenge
+          Index Cond: (id = '40000000-0000-0000-0000-000000000001'::uuid)
+          Filter: (purpose = 'Change'::text)
+  CTE limits
+    ->  Values Scan on "*VALUES*"
+          Filter: (column1 IS NOT NULL)
+          InitPlan 2
+            ->  CTE Scan on target
+  CTE counted
+    ->  Insert on account_limit
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: account_limit_pkey
+          ->  Sort
+                Sort Key: limits.bucket
+                ->  CTE Scan on limits
+  CTE gate
+    ->  Aggregate
+          ->  Hash Join
+                Hash Cond: (counted.bucket = limits_1.bucket)
+                ->  CTE Scan on counted
+                ->  Hash
+                      ->  CTE Scan on limits limits_1
+  CTE subject
+    ->  LockRows
+          ->  Nested Loop
+                ->  Nested Loop
+                      ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers" u
+                            Index Cond: ("Id" = '30000000-0000-0000-0000-000000000001'::uuid)
+                            Filter: ((NOT "TwoFactorEnabled") AND (("Status")::text = ANY ('{pending,active}'::text[])) AND (security_revision = 1))
+                      ->  CTE Scan on target t
+                            Filter: (actor = '30000000-0000-0000-0000-000000000001'::uuid)
+                ->  CTE Scan on gate gate_1
+                      Filter: allowed
+  CTE attempted
+    ->  Update on account_challenge h
+          InitPlan 7
+            ->  CTE Scan on target target_1
+          InitPlan 8
+            ->  Index Scan using "PK_identity_feature_switches" on identity_feature_switches
+                  Index Cond: ((name)::text = 'sms_delivery'::text)
+                  Filter: enabled
+          ->  Nested Loop Anti Join
+                ->  Nested Loop
+                      Join Filter: ((h.actor = c.actor) AND (c.id = h.contact))
+                      ->  Index Scan using contact_pending on account_contact c
+                            Filter: (((kind <> 'phone'::text) OR (InitPlan 8).col1) AND (purpose = 'login'::text) AND (state = 'pending'::text))
+                      ->  Nested Loop
+                            ->  CTE Scan on subject s
+                                  Filter: (("Status")::text = 'active'::text)
+                            ->  Index Scan using challenge_current on account_challenge h
+                                  Index Cond: (actor = s.actor)
+                                  Filter: ((consumed IS NULL) AND (attempts < 5) AND (id = '40000000-0000-0000-0000-000000000001'::uuid) AND (s.security_revision = revision) AND (expires > now()))
+                ->  Index Scan using account_quarantine_pkey on account_quarantine q
+                      Index Cond: ((kind = c.kind) AND ((normalized)::text = (c.normalized)::text))
+  CTE accepted
+    ->  CTE Scan on attempted
+          Filter: (valid AND ((NOT "ProtectedRecovery") OR (("Status")::text <> 'pending'::text)))
+  CTE purge
+    ->  Delete on account_delivery
+          InitPlan 11
+            ->  CTE Scan on attempted attempted_1
+                  Filter: (consumed IS NOT NULL)
+          ->  Result
+                One-Time Filter: (InitPlan 11).col1
+                ->  Index Scan using delivery_challenge on account_delivery
+                      Index Cond: (challenge = '40000000-0000-0000-0000-000000000001'::uuid)
+  CTE retired
+    ->  Update on account_contact c_1
+          ->  Nested Loop
+                ->  CTE Scan on accepted a_1
+                ->  Index Scan using contact_owner on account_contact c_1
+                      Index Cond: ((actor = a_1.actor) AND (kind = a_1.kind) AND (state = 'verified'::text))
+                      Filter: (purpose = 'login'::text)
+  CTE verified
+    ->  Update on account_contact c_2
+          ->  Nested Loop
+                ->  Nested Loop
+                      ->  CTE Scan on accepted a_2
+                      ->  Index Scan using account_contact_pkey on account_contact c_2
+                            Index Cond: (id = a_2.contact)
+                ->  Subquery Scan on prior
+                      ->  Aggregate
+                            ->  CTE Scan on retired
+  CTE changed
+    ->  Update on "AspNetUsers" u_1
+          ->  Nested Loop
+                Join Filter: (a_3.contact = v.id)
+                ->  Nested Loop
+                      ->  CTE Scan on accepted a_3
+                      ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers" u_1
+                            Index Cond: ("Id" = a_3.actor)
+                ->  CTE Scan on verified v
+  CTE invalidated
+    ->  Update on account_challenge h_1
+          ->  Nested Loop
+                ->  CTE Scan on changed ch_1
+                ->  Index Scan using challenge_current on account_challenge h_1
+                      Index Cond: (actor = ch_1.actor)
+                      Filter: ((consumed IS NULL) AND (id <> '40000000-0000-0000-0000-000000000001'::uuid))
+  CTE removed
+    ->  Delete on account_delivery d
+          ->  Nested Loop
+                ->  CTE Scan on changed ch_2
+                ->  Index Scan using delivery_owner on account_delivery d
+                      Index Cond: (actor = ch_2.actor)
+                      Filter: ((challenge IS NOT NULL) AND (challenge <> '40000000-0000-0000-0000-000000000001'::uuid))
+  CTE notices
+    ->  Insert on account_delivery account_delivery_1
+          ->  Subquery Scan on "*SELECT*"
+                ->  Nested Loop
+                      ->  CTE Scan on changed
+                      ->  Index Scan using contact_owner on account_contact c_3
+                            Index Cond: ((actor = changed.actor) AND (state = 'verified'::text))
+                            Filter: (purpose = 'login'::text)
+  CTE events
+    ->  Insert on account_event
+          ->  Nested Loop
+                ->  CTE Scan on changed changed_1
+                ->  Function Scan on unnest kind
+  CTE enrolled
+    ->  Insert on account_event account_event_1
+          ->  Result
+                One-Time Filter: false
+  CTE audit
+    ->  Insert on account_audit
+          InitPlan 21
+            ->  CTE Scan on attempted attempted_2
+          InitPlan 22
+            ->  CTE Scan on accepted
+          ->  Result
+  InitPlan 24
+    ->  CTE Scan on attempted attempted_3
+          Filter: (valid AND "ProtectedRecovery" AND (("Status")::text = 'pending'::text))
+  ->  Nested Loop Left Join
+        ->  CTE Scan on gate
+        ->  CTE Scan on accepted a
+  ->  CTE Scan on changed ch
+-- PasswordChange
+Insert on account_audit
+  CTE changed
+    ->  Update on "AspNetUsers"
+          ->  Index Scan using "PK_AspNetUsers" on "AspNetUsers"
+                Index Cond: ("Id" = '30000000-0000-0000-0000-000000000001'::uuid)
+  ->  CTE Scan on changed
+-- Claim
+Update on account_delivery d
+  CTE ready
+    ->  Limit
+          ->  LockRows
+                ->  Index Scan using delivery_ready on account_delivery
+                      Index Cond: (due <= now())
+                      Filter: ((NOT sms) AND (expires > now()))
+  CTE budget
+    ->  LockRows
+          InitPlan 2
+            ->  CTE Scan on ready
+                  Filter: sms
+          ->  Result
+                One-Time Filter: (InitPlan 2).col1
+                ->  Index Scan using account_limit_pkey on account_limit
+                      Index Cond: (bucket = 'dispatch:sms'::text)
+  CTE selected
+    ->  Append
+          ->  CTE Scan on ready ready_1
+                Filter: (NOT sms)
+          ->  Subquery Scan on "*SELECT* 2"
+                ->  Limit
+                      InitPlan 4
+                        ->  CTE Scan on budget
+                      ->  Sort
+                            Sort Key: ready_2.due
+                            ->  CTE Scan on ready ready_2
+                                  Filter: sms
+  CTE reserved
+    ->  Update on account_limit account_limit_1
+          InitPlan 6
+            ->  Aggregate
+                  ->  Hash Join
+                        Hash Cond: (selected_1.id = ready_3.id)
+                        ->  CTE Scan on selected selected_1
+                        ->  Hash
+                              ->  CTE Scan on ready ready_3
+                                    Filter: sms
+          ->  Nested Loop
+                ->  Index Scan using account_limit_pkey on account_limit account_limit_1
+                      Index Cond: (bucket = 'dispatch:sms'::text)
+                ->  CTE Scan on budget budget_1
+  ->  Nested Loop
+        ->  CTE Scan on selected
+        ->  Index Scan using account_delivery_pkey on account_delivery d
+              Index Cond: (id = selected.id)
+-- Finish
+Delete on account_delivery d
+  CTE results
+    ->  Function Scan on result
+  CTE retries
+    ->  Update on account_delivery d_1
+          ->  Nested Loop
+                ->  CTE Scan on results r_1
+                      Filter: (NOT done)
+                ->  Index Scan using account_delivery_pkey on account_delivery d_1
+                      Index Cond: (id = r_1.id)
+                      Filter: (lease = '40000000-0000-0000-0000-000000000001'::uuid)
+  ->  Nested Loop
+        ->  CTE Scan on results r
+              Filter: done
+        ->  Index Scan using account_delivery_pkey on account_delivery d
+              Index Cond: (id = r.id)
+              Filter: (lease = '40000000-0000-0000-0000-000000000001'::uuid)
+-- Cleanup
+Delete on account_delivery
+  CTE stale
+    ->  Limit
+          ->  LockRows
+                ->  Index Scan using challenge_expiration on account_challenge
+                      Index Cond: (expires <= now())
+  CTE proofs
+    ->  Delete on account_challenge account_challenge_1
+          ->  Nested Loop
+                ->  Unique
+                      ->  Sort
+                            Sort Key: stale.id
+                            ->  CTE Scan on stale
+                ->  Index Scan using account_challenge_pkey on account_challenge account_challenge_1
+                      Index Cond: (id = stale.id)
+  CTE abandoned
+    ->  Update on account_contact c
+          ->  Nested Loop Anti Join
+                ->  Nested Loop
+                      ->  Unique
+                            ->  Sort
+                                  Sort Key: proofs.contact
+                                  ->  CTE Scan on proofs
+                                        Filter: (purpose = 'Change'::text)
+                      ->  Memoize
+                            Cache Key: proofs.contact
+                            Cache Mode: logical
+                            ->  Index Scan using account_contact_pkey on account_contact c
+                                  Index Cond: (id = proofs.contact)
+                                  Filter: (state = 'pending'::text)
+                ->  Index Scan using challenge_current on account_challenge h
+                      Index Cond: ((actor = c.actor) AND (purpose = 'Change'::text))
+                      Filter: ((consumed IS NULL) AND (contact = c.id) AND (expires > now()))
+  CTE counters
+    ->  Delete on account_limit
+          ->  Nested Loop
+                ->  HashAggregate
+                      Group Key: "ANY_subquery_1".bucket
+                      ->  Subquery Scan on "ANY_subquery_1"
+                            ->  Limit
+                                  ->  LockRows
+                                        ->  Index Scan using limit_expiration on account_limit account_limit_1
+                                              Index Cond: (until_at <= now())
+                                              Filter: (bucket <> 'dispatch:sms'::text)
+                ->  Index Scan using account_limit_pkey on account_limit
+                      Index Cond: (bucket = "ANY_subquery_1".bucket)
+  ->  Nested Loop
+        ->  HashAggregate
+              Group Key: "ANY_subquery".id
+              ->  Subquery Scan on "ANY_subquery"
+                    ->  Limit
+                          ->  LockRows
+                                ->  Index Scan using delivery_expiration on account_delivery account_delivery_1
+                                      Index Cond: (expires <= now())
+        ->  Index Scan using account_delivery_pkey on account_delivery
+              Index Cond: (id = "ANY_subquery".id)

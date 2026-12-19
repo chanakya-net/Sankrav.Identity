@@ -19,6 +19,12 @@ public sealed record ServiceCredentialDescriptor(
         }
 
         var normalizedScope = scope.Trim().ToLowerInvariant();
+        if (!Enum.IsDefined(purpose) || normalizedScope.Length > 90
+            || normalizedScope.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-'))
+        {
+            return Errors.KeyCustody.CredentialScopeRequired;
+        }
+
         var purposeSegment = purpose switch
         {
             ServiceCredentialPurpose.CodeRedemption => "code-redemption",
@@ -26,7 +32,7 @@ public sealed record ServiceCredentialDescriptor(
             ServiceCredentialPurpose.StatusQuery => "status-query",
             ServiceCredentialPurpose.PlatformAdmin => "platform-admin",
             ServiceCredentialPurpose.TestSink => "test-sink",
-            _ => "unknown",
+            _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
         };
 
         return new ServiceCredentialDescriptor(

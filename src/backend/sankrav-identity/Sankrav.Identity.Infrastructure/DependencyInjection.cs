@@ -1,3 +1,6 @@
+using Sankrav.Identity.Application;
+using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Application.Accounts;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Microsoft.AspNetCore.DataProtection;
@@ -36,6 +39,23 @@ public static class DependencyInjection
 
         var platformOptions = BindAndValidateOptions(services, configuration);
         RegisterPersistence(services, platformOptions, roleKind);
+        services.AddSingleton<AccountSecrets>();
+        services.AddOptions<AccountOptions>().Bind(configuration.GetSection("Accounts")).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AccountOptions>, AccountOptionsValidator>();
+        services.AddSingleton<PasswordPolicy>();
+        services.AddSingleton<IPasswordBlocklist>(sp => sp.GetRequiredService<PasswordPolicy>());
+        if (roleKind == DatabaseRoleKind.HostRuntime)
+        {
+            services.AddAccountOperations();
+            services.AddHostedService<AccountCleanup>();
+            services.AddSingleton<ContactNormalizer>();
+            services.AddSingleton<ContactReview>();
+            services.AddSingleton<IContactNormalizer>(sp => sp.GetRequiredService<ContactNormalizer>());
+            services.AddSingleton<AccountLimits>();
+            services.AddSingleton<CredentialWriter>();
+            services.AddScoped<ProofIssuer>();
+            services.AddScoped<IAccountStore, AccountStore>();
+        }
         RegisterSecretsAndDataProtection(services, environment, roleKind);
         RegisterDeliveryAndObservability(services, environment, platformOptions);
 
@@ -79,9 +99,10 @@ public static class DependencyInjection
                 && !string.IsNullOrWhiteSpace(liveOptions.DatabaseConnectionSecretName))
             {
                 var secretStore = sp.GetRequiredService<ISecretStore>();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var secretResult = secretStore.GetSecretAsync(
                     liveOptions.DatabaseConnectionSecretName,
-                    CancellationToken.None).GetAwaiter().GetResult();
+                    timeout.Token).GetAwaiter().GetResult();
                 rawConnection = secretResult.IsError ? null : secretResult.Value;
             }
 
@@ -118,7 +139,8 @@ public static class DependencyInjection
 
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IFeatureSwitchRepository, FeatureSwitchRepository>();
-        services.AddScoped<IDatabaseReadinessProbe, DatabaseReadinessProbe>();
+        services.AddScoped<IDatabaseReadinessProbe>(sp =>
+            new DatabaseReadinessProbe(sp.GetRequiredService<IdentityDbContext>));
     }
 
     private static void RegisterSecretsAndDataProtection(
@@ -147,9 +169,10 @@ public static class DependencyInjection
 
             if (string.Equals(provider, "LocalFile", StringComparison.OrdinalIgnoreCase))
             {
-                if (environment.IsProduction())
+                if (!(environment.IsDevelopment() || environment.IsEnvironment("Testing") || environment.IsEnvironment("Local")))
                 {
-                    throw new InvalidOperationException("SecretStore:Provider 'LocalFile' is forbidden in Production.");
+                    throw new InvalidOperationException(
+                        "SecretStore:Provider 'LocalFile' is forbidden outside Development, Local and Testing.");
                 }
 
                 return new LocalFileSecretStore(secretOptions);
@@ -161,6 +184,9 @@ public static class DependencyInjection
 
         services.AddSingleton<SecretStoreKeyMaterialProvider>();
         services.AddSingleton<IServiceCredentialProvider, ServiceCredentialProvider>();
+        services.AddSingleton<SecretHealthMonitor>();
+        services.AddSingleton<Application.Features.Health.ISecretStoreHealth>(sp => sp.GetRequiredService<SecretHealthMonitor>());
+        services.AddHostedService(sp => sp.GetRequiredService<SecretHealthMonitor>());
         services.AddSingleton<KeyRingHealthProbe>();
         services.AddSingleton<IKeyRingHealthProbe>(sp => sp.GetRequiredService<KeyRingHealthProbe>());
         services.AddSingleton<KeyMaterialHealthProbe>();
@@ -177,8 +203,7 @@ public static class DependencyInjection
                 {
                     opts.XmlEncryptor = new SecretStoreXmlEncryptor(
                         sp.GetRequiredService<ISecretStore>(),
-                        sp.GetRequiredService<IOptions<SecretStoreOptions>>(),
-                        sp.GetRequiredService<KeyRingHealthProbe>());
+                        sp.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>());
                 }));
         }
     }
@@ -194,7 +219,8 @@ public static class DependencyInjection
             sp.GetRequiredService<DatabaseSinkOutboundMessageDispatcher>());
         services.AddScoped<ICapturedMessageReader>(sp =>
             sp.GetRequiredService<DatabaseSinkOutboundMessageDispatcher>());
-        services.AddScoped<IDeliveryOutboxProcessor, DeliveryOutboxProcessor>();
+        services.AddScoped<DeliveryOutboxProcessor>();
+        services.AddScoped<IDeliveryOutboxProcessor>(sp => sp.GetRequiredService<DeliveryOutboxProcessor>());
         services.AddSingleton(_ => new LogEventRedactor(maskPersonalData: true));
         services.AddSingleton<ISafeErrorFactory, SafeErrorFactory>();
         services.AddIdentityOpenTelemetry(environment, platformOptions);

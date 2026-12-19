@@ -7,13 +7,17 @@ output "key_vault_uri" {
 }
 
 output "host_principal_id" {
-  value = azurerm_container_app.host.identity[0].principal_id
+  value = azurerm_user_assigned_identity.host.principal_id
 }
 
 output "worker_principal_id" {
-  value = azurerm_container_app.worker.identity[0].principal_id
+  value = azurerm_user_assigned_identity.worker.principal_id
 }
 
 output "postgres_fqdn" {
   value = azurerm_postgresql_flexible_server.identity.fqdn
+}
+
+output "issuer_uri" {
+  value = local.issuer
 }

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -27,6 +29,15 @@ public static class IdentityTelemetry
     public static readonly Counter<long> DeploymentMarkersCounter =
         Meter.CreateCounter<long>("identity.deployment.markers");
 
+    public static void ConfigureTraceQueue(OtlpExporterOptions exporter)
+    {
+        ArgumentNullException.ThrowIfNull(exporter);
+        exporter.ExportProcessorType = ExportProcessorType.Batch;
+        exporter.BatchExportProcessorOptions.MaxQueueSize = 512;
+        exporter.BatchExportProcessorOptions.MaxExportBatchSize = 64;
+        exporter.BatchExportProcessorOptions.ScheduledDelayMilliseconds = 1000;
+    }
+
     public static IServiceCollection AddIdentityOpenTelemetry(
         this IServiceCollection services,
         IHostEnvironment environment,
@@ -36,10 +47,10 @@ public static class IdentityTelemetry
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(options);
 
-        var otlpEndpoint = !string.IsNullOrWhiteSpace(options.OtlpEndpoint)
-            ? options.OtlpEndpoint
-            : Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
-        var hasOtlp = Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var otlpUri);
+        Uri.TryCreate(options.OtlpEndpoint, UriKind.Absolute, out var configured);
+        var shared = configured is not null || EnvironmentEndpoint("OTEL_EXPORTER_OTLP_ENDPOINT") is not null;
+        var traces = EnvironmentEndpoint("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+        var metricsEndpoint = EnvironmentEndpoint("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT");
 
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
@@ -56,10 +67,16 @@ public static class IdentityTelemetry
             {
                 tracing
                     .AddSource(ServiceName)
-                    .AddHttpClientInstrumentation();
-                if (hasOtlp && otlpUri is not null)
+                    .AddHttpClientInstrumentation(settings => settings.RecordException = false)
+                    .AddProcessor(new TraceRedactor());
+                if (shared || traces is not null)
                 {
-                    tracing.AddOtlpExporter(exporter => exporter.Endpoint = otlpUri);
+                    tracing.AddOtlpExporter(exporter =>
+                    {
+                        ConfigureEndpoint(exporter, configured, traces, "traces");
+
+                        ConfigureTraceQueue(exporter);
+                    });
                 }
             })
             .WithMetrics(metrics =>
@@ -67,12 +84,65 @@ public static class IdentityTelemetry
                 metrics
                     .AddMeter(ServiceName)
                     .AddHttpClientInstrumentation();
-                if (hasOtlp && otlpUri is not null)
+                if (shared || metricsEndpoint is not null)
                 {
-                    metrics.AddOtlpExporter(exporter => exporter.Endpoint = otlpUri);
+                    metrics.AddOtlpExporter(exporter =>
+                    {
+                        ConfigureEndpoint(exporter, configured, metricsEndpoint, "metrics");
+                    });
                 }
             });
 
         return services;
+    }
+
+    private static Uri? EnvironmentEndpoint(string key) =>
+        Uri.TryCreate(Environment.GetEnvironmentVariable(key), UriKind.Absolute, out var endpoint) ? endpoint : null;
+
+    private static void ConfigureEndpoint(OtlpExporterOptions exporter, Uri? configured, Uri? specific, string signal)
+    {
+        // AddOtlpExporter handles the shared environment endpoint, but ignores signal-specific overrides.
+        if (configured is not null)
+        {
+            exporter.Endpoint = exporter.Protocol == OtlpExportProtocol.HttpProtobuf
+                ? new UriBuilder(configured) { Path = configured.AbsolutePath.TrimEnd('/') + "/v1/" + signal }.Uri
+                : configured;
+        }
+        else if (specific is not null)
+        {
+            exporter.Endpoint = specific;
+        }
+    }
+}
+
+public sealed class TraceRedactor : BaseProcessor<Activity>
+{
+    public override void OnEnd(Activity data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        // Events and links are immutable. Exclude those spans from the batch exporter entirely.
+        if (data.Events.Any() || data.Links.Any())
+        {
+            data.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
+            return;
+        }
+
+        data.DisplayName = data.Kind switch
+        {
+            ActivityKind.Server => "request",
+            ActivityKind.Client => "dependency",
+            _ => "operation",
+        };
+        data.TraceStateString = null;
+        data.SetStatus(data.Status);
+        foreach (var pair in data.TagObjects.ToArray())
+        {
+            data.SetTag(pair.Key, null);
+        }
+
+        foreach (var pair in data.Baggage.ToArray())
+        {
+            data.SetBaggage(pair.Key, null);
+        }
     }
 }

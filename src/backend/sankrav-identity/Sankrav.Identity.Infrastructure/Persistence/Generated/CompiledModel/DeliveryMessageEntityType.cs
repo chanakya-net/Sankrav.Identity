@@ -21,7 +21,7 @@ public partial class DeliveryMessageEntityType
             "Sankrav.Identity.Domain.Entities.DeliveryMessage",
             typeof(DeliveryMessage),
             baseEntityType,
-            propertyCount: 11,
+            propertyCount: 12,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -130,17 +130,29 @@ public partial class DeliveryMessageEntityType
         subject.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         subject.AddAnnotation("Relational:ColumnName", "subject");
 
+        var xmin = runtimeEntityType.AddProperty(
+            "xmin",
+            typeof(uint),
+            concurrencyToken: true,
+            valueGenerated: ValueGenerated.OnAddOrUpdate,
+            beforeSaveBehavior: PropertySaveBehavior.Ignore,
+            afterSaveBehavior: PropertySaveBehavior.Ignore,
+            sentinel: 0u);
+        xmin.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        xmin.AddAnnotation("Relational:ColumnName", "xmin");
+
         var key = runtimeEntityType.AddKey(
             new[] { id });
         runtimeEntityType.SetPrimaryKey(key);
 
         var index = runtimeEntityType.AddIndex(
-            new[] { channel, createdAtUtc });
-        index.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_channel_created");
+            new[] { nextAttemptAtUtc });
+        index.AddAnnotation("Relational:Filter", "status IN ('Pending', 'InProgress')");
+        index.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_due");
 
         var index0 = runtimeEntityType.AddIndex(
-            new[] { status, nextAttemptAtUtc });
-        index0.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_status_next_attempt");
+            new[] { channel, createdAtUtc });
+        index0.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_channel_created");
 
         return runtimeEntityType;
     }

@@ -1,11 +1,8 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Infrastructure.Persistence;
-using Sankrav.Identity.Infrastructure.Secrets;
 
 namespace Sankrav.Identity.Host.Extensions;
 
@@ -43,6 +40,7 @@ public static class OpenIddictServerExtensions
             .AddEntityFrameworkStores<IdentityDbContext>()
             .AddDefaultTokenProviders();
 
+        services.AddScoped<AccountCookie>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, options =>
             {
@@ -52,7 +50,8 @@ public static class OpenIddictServerExtensions
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.Cookie.Path = "/";
                 options.Cookie.Domain = null;
-                options.SlidingExpiration = true;
+                options.EventsType = typeof(AccountCookie);
+                options.SlidingExpiration = false;
                 options.ExpireTimeSpan = TimeSpan.FromHours(12);
             })
             .AddScheme<InternalServiceAuthenticationOptions, InternalServiceAuthenticationHandler>(
@@ -106,7 +105,7 @@ public static class OpenIddictServerExtensions
                     .EnableTokenEndpointPassthrough();
 
                 // Enforce TLS in Production (restored by ForwardedHeaders from trusted ingress).
-                if (!environment.IsProduction())
+                if (environment.IsDevelopment() || environment.IsEnvironment("Local") || environment.IsEnvironment("Testing"))
                 {
                     aspNetCore.DisableTransportSecurityRequirement();
                 }
@@ -115,54 +114,8 @@ public static class OpenIddictServerExtensions
 
     private static void AddSecretStoreSigningAndEncryption(IServiceCollection services)
     {
+        services.AddSingleton<Services.ServerCredentials>();
         services.AddOptions<OpenIddictServerOptions>()
-            .Configure<SecretStoreKeyMaterialProvider, IOptions<SecretStoreOptions>, KeyMaterialHealthProbe>(
-                ConfigureServerCredentials);
-    }
-
-    private static void ConfigureServerCredentials(
-        OpenIddictServerOptions serverOptions,
-        SecretStoreKeyMaterialProvider keyProvider,
-        IOptions<SecretStoreOptions> secretOpts,
-        KeyMaterialHealthProbe keyMaterialProbe)
-    {
-        // Discovery is served exclusively by CachedDiscoveryDocumentService (0 DB queries, pinned issuer).
-        serverOptions.ConfigurationEndpointUris.Clear();
-
-        var settings = secretOpts.Value;
-        var signingKey = keyProvider.LoadSigningKeyAsync(
-            settings.ActiveSigningKeyId,
-            CancellationToken.None).GetAwaiter().GetResult();
-        var encryptionKey = keyProvider.LoadEncryptionKeyAsync(
-            settings.ActiveEncryptionKeyId,
-            CancellationToken.None).GetAwaiter().GetResult();
-
-        if (signingKey.IsError || encryptionKey.IsError)
-        {
-            keyMaterialProbe.MarkUnhealthy();
-            return;
-        }
-
-        serverOptions.SigningCredentials.Add(
-            new SigningCredentials(signingKey.Value, SecurityAlgorithms.RsaSha256));
-
-        foreach (var extraKeyId in settings.ValidationSigningKeyIds)
-        {
-            var extraKey = keyProvider.LoadSigningKeyAsync(
-                extraKeyId,
-                CancellationToken.None).GetAwaiter().GetResult();
-            if (!extraKey.IsError)
-            {
-                serverOptions.SigningCredentials.Add(
-                    new SigningCredentials(extraKey.Value, SecurityAlgorithms.RsaSha256));
-            }
-        }
-
-        serverOptions.EncryptionCredentials.Add(
-            new EncryptingCredentials(
-                encryptionKey.Value,
-                SecurityAlgorithms.Aes256KW,
-                SecurityAlgorithms.Aes256CbcHmacSha512));
-        keyMaterialProbe.MarkHealthy();
+            .Configure<Services.ServerCredentials>((options, credentials) => credentials.Configure(options));
     }
 }
