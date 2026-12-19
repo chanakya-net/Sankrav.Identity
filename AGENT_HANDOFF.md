@@ -1,9 +1,13 @@
 # Sankrav Identity agent handoff
 
-**19 December 2026 · Phase 1 · Stage 2 (P04) platform implemented and locally verified; next work is Stage 3 (Account core, P05) after Stage 1/2 owner reviews & Azure test approval.**
+**19 December 2026 · Phase 1 Stage 3 account core is implemented locally on `feat/phase-1-stage-3-account-core`. Stage exit is open.**
+
+Stage 2 merged through [PR #1](https://github.com/chanakya-net/Sankrav.Identity/pull/1) at `899ce40`. Both main workflows passed, [build](https://github.com/chanakya-net/Sankrav.Identity/actions/runs/50459309466) and [agent rules](https://github.com/chanakya-net/Sankrav.Identity/actions/runs/50459309528). The owner authorized local Stage 3 work while earlier reviews and Azure approval remain open. No product or Azure deployment changes were requested.
+
+Read the [Stage 3 plan](docs/account-core-plan.md) and [local evidence and remaining checks](docs/evidence/account-core/README.md) before continuing. The Stage 2 measurements below are historical.
 
 The private Identity repository, IntelliBill-aligned Clean Architecture solution (`WolverineFx` + `ErrorOr` + `FluentValidation`), Host, Worker, deployment-only Migrations + split Baseline/PlatformTables schema, least-privilege PostgreSQL roles, secret store & rotatable encrypted Data Protection key ring, security headers/HSTS/antiforgery/redaction, OpenTelemetry OTLP wiring, Worker `SKIP LOCKED` outbox delivery (Mailpit + SMS simulator), non-DDL audited CLI switch management, Docker Compose + constrained local HTTPS stack, hardened OpenTofu definitions, and unit/integration/benchmark suites (92 tests, 94.7% coverage) are in place and locally verified.
-CI execution on GitHub, Azure test environment provisioning, and physical device HTTPS trust remain pending external approval/execution.
+Azure test provisioning, device trust and owner reviews remain open.
 Start with the current checkout and plans. This document records the session as of the date above.
 
 ## Where to work
@@ -50,7 +54,7 @@ Paths below are relative to the workspace unless marked otherwise.
 1. Read `sankrav-identity-specification.md`, especially §§3.1, 9–14 and the §13.4 evidence requirements.
 2. Read `phases/README.md` and `phases/phase-1-identity-service/spec-plan.md`.
 3. Under `phases/phase-1-identity-service/stages/`, review `stage-1-library-validation-and-contracts/`,
-   then `stage-2-platform-and-environments/`. Each has `hld.md`, `sequence-diagram.md` and `implementation-plan.md`.
+   then `stage-2-platform-and-environments/` and `stage-3-account-core/`. Each has `hld.md`, `sequence-diagram.md` and `implementation-plan.md`.
    The phase specification provides the requirements. Recheck the latest version before making changes.
 4. Read `phase-1-stage-1/README.md`, `evidence/gap-register.md`, `evidence/threat-review.md` and
    `PERFORMANCE.md` within the lab. The performance guide contains the detailed experiment sequence and reproduction steps.
@@ -130,11 +134,12 @@ Use `phase-1-stage-1/evidence/performance/` for raw runs and `phase-1-stage-1/PE
   - **Container memory (Linux ARM64, untrimmed, pre-generated Wolverine handlers + compiled EF Core model, `DOTNET_GCHeapHardLimit` 64 MiB Host / 32 MiB Worker):** Pre-hardening A/B: Host **91.95 / 106.50 MiB** (budget 256 MiB), Worker **70.50 / 72.45 MiB** (budget 128 MiB), Host cold startup **690.5 ms (-27.7%)**. Post-hardening + OTel + 5-minute (300s) soak against 1,000,003-row PostgreSQL: Host **110.2 MiB at rest / 110.5–121.4 MiB bounded sawtooth** (`47.4%` of 256 MiB); Worker **95.8 MiB at rest / 95.71–104.8 MiB bounded sawtooth** (`81.9%` of 128 MiB; `109.7 MiB` after live Mailpit + SMS burst, ~18.3 MiB headroom — reported for decision alongside Azure Container Apps' `0.5Gi` platform floor in `docs/azure-proposal.md`).
   - **Volume & latency (1,000,000-user local seed + 500-req benchmark):** `seed-volume --accounts 1000000` completed in **10.74s** (`395 MB` total); `EXPLAIN ANALYZE` on 1,000,003 rows: `NormalizedUserName` **0.039 ms** `Index Scan`, `NormalizedEmail` **0.055 ms** `Index Scan`, readiness **0.027 ms** `Index Only Scan`, seeded unindexed violation **32.503 ms** `Seq Scan`. Discovery p95 **1.030 ms** (1,368 req/s, 0 DB queries); Host readiness p95 **0.717 ms** (1,648 req/s); Worker readiness p95 **0.691 ms** (1,627 req/s); `LogEventRedactor` clean path **0 B/op** (`0.96 µs/op`); `SecurityHeadersMiddleware` **0 B/op**.
   - **Security hardening & freshly recorded rehearsals (local):** Constant-time cached per-operator service auth on `/internal/*` (disabled `404` in Production/Azure; audited `set-switch`/`list-switches` CLI for deployed environments; Caddy `404` locally), real `AllowedHosts` enforcement, explicit `RestrictRecipientsToAllowList` for email + SMS, presence-based readiness for N+1 deploy & rollback, startup + runtime Data Protection key-ring decryption verification, fail-closed `SecretStore:Provider` + `VerifyFull` DB TLS + `ValidateOnStart`, fail-closed Migrations CLI allow-list, rotatable `keyId`-tagged AES-GCM envelopes, constrained 90-day local CA (`nameConstraints`), split Host/Worker `0600` secret volumes, `FOR UPDATE SKIP LOCKED` + poison-message dead-lettering Worker delivery to Mailpit + SMS simulator, PBKDF2-200k HMAC backup + independent-passphrase restore rehearsal with pre-backup/post-restore canary proof (6s), zero-residue N+1 rollback rehearsal, and guarded drop-recreate all passed.
-- **Outstanding external gates:** GitHub Actions CI run & remaining CI gate additions (pending commit & owner scheduling), operations review & sign-off on `docs/azure-proposal.md` (including Azure `0.5Gi` floor vs 256/128 MiB budgets and Worker ~18 MiB headroom) + first `tofu plan`/`apply`, full 8-hour soak in deployed test environment (5-minute/300s local soak + 1,000,000-user local volume verified), physical Android/Apple HTTPS trust confirmation (`docs/local-https.md`), and runbook walk-through by a second operator.
+- **Outstanding external gates after the main CI run:** operations review & sign-off on `docs/azure-proposal.md` (including Azure `0.5Gi` floor vs 256/128 MiB budgets and Worker ~18 MiB headroom) + first `tofu plan`/`apply`, full 8-hour soak in deployed test environment (5-minute/300s local soak + 1,000,000-user local volume verified), physical Android/Apple HTTPS trust confirmation (`docs/local-https.md`), and runbook walk-through by a second operator.
 
-## Next implementation steps
+## Stage 3 local handoff
 
-1. Push `Sankrav.Identity` to verify `.github/workflows/build.yml` and `.github/workflows/agent-rules.yml` green in CI.
-2. Obtain operations approval on `docs/azure-proposal.md` and provision/verify the deployed test environment from `infra/tofu/`.
-3. Start Stage 3 (Account core, P05): account, contact, credential, challenge model, enrollment, verification, password sign-in (2-command budget), phone-only OTP, normalization, distributed rate limits, and generic responses.
-4. Keep Retail and Garage untouched during Phase 1. Never include credentials, private keys or real user data in commits or docs.
+- The third migration is `20261219072742_AccountCore`. Keep the precompiled EF user model and the migration-owned PostgreSQL account tables. Run the deployment grants script after migration. The worker needs the delivery secret and restricted SMS budget view.
+- Pages at `/Account/SignIn`, `/Account/Create` and `/Account/Verify` use Application `IAccountOperations`. All six command types go through the FluentValidation boundary. Put new input rules in validators, keep state and concurrency checks in transactional writes, and never inject the store into the host UI.
+- The chosen breach source is a bounded local SHA-256 list. Local limits are 100 simulated SMS per day, 60 requests per network per minute and 300 per client per minute. No live SMS or real breach dataset was provisioned.
+- 129 tests passed locally at 94.7% coverage. See the linked evidence for query plans, allocation gates, the overload test, Chromium, Mailpit and simulated SMS. The worker reached its cgroup limit in both 200-second local runs. Do not claim sufficient sustained headroom yet.
+- Before exit, complete the open checks in the evidence document and verify the published revision in CI when authorized. Earlier owner reviews, Azure, device trust and the deployed long soak remain pending. Keep Retail and Garage untouched.

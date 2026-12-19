@@ -1,3 +1,6 @@
+using Sankrav.Identity.Application;
+using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Application.Accounts;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Microsoft.AspNetCore.DataProtection;
@@ -36,6 +39,23 @@ public static class DependencyInjection
 
         var platformOptions = BindAndValidateOptions(services, configuration);
         RegisterPersistence(services, platformOptions, roleKind);
+        services.AddSingleton<AccountSecrets>();
+        services.AddOptions<AccountOptions>().Bind(configuration.GetSection("Accounts")).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AccountOptions>, AccountOptionsValidator>();
+        services.AddSingleton<PasswordPolicy>();
+        services.AddSingleton<IPasswordBlocklist>(sp => sp.GetRequiredService<PasswordPolicy>());
+        if (roleKind == DatabaseRoleKind.HostRuntime)
+        {
+            services.AddAccountOperations();
+            services.AddHostedService<AccountCleanup>();
+            services.AddSingleton<ContactNormalizer>();
+            services.AddSingleton<ContactReview>();
+            services.AddSingleton<IContactNormalizer>(sp => sp.GetRequiredService<ContactNormalizer>());
+            services.AddSingleton<AccountLimits>();
+            services.AddSingleton<CredentialWriter>();
+            services.AddScoped<ProofIssuer>();
+            services.AddScoped<IAccountStore, AccountStore>();
+        }
         RegisterSecretsAndDataProtection(services, environment, roleKind);
         RegisterDeliveryAndObservability(services, environment, platformOptions);
 
@@ -194,7 +214,8 @@ public static class DependencyInjection
             sp.GetRequiredService<DatabaseSinkOutboundMessageDispatcher>());
         services.AddScoped<ICapturedMessageReader>(sp =>
             sp.GetRequiredService<DatabaseSinkOutboundMessageDispatcher>());
-        services.AddScoped<IDeliveryOutboxProcessor, DeliveryOutboxProcessor>();
+        services.AddScoped<DeliveryOutboxProcessor>();
+        services.AddScoped<IDeliveryOutboxProcessor>(sp => sp.GetRequiredService<DeliveryOutboxProcessor>());
         services.AddSingleton(_ => new LogEventRedactor(maskPersonalData: true));
         services.AddSingleton<ISafeErrorFactory, SafeErrorFactory>();
         services.AddIdentityOpenTelemetry(environment, platformOptions);

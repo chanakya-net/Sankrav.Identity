@@ -1,0 +1,20 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #f2f6f6; color: #152d35; font: 1rem/1.55 system-ui, sans-serif }
+main { width: min(100%, 29rem); margin: 7vh auto; padding: clamp(1.25rem, 5vw, 2.5rem); background: white;
+       border-radius: 1.25rem; box-shadow: 0 8px 35px #143f4610 }
+.brand { display: inline-flex; align-items: center; gap: .65rem; font-weight: 650; color: #152d35; text-decoration: none }
+.brand span { padding: .2rem .65rem; border-radius: .6rem; background: #086257; color: white; font-size: 1.2rem }
+h1 { font-size: 1.75rem; line-height: 1.25; letter-spacing: -.035em; margin: 1.8rem 0 1.2rem }
+form { display: grid; gap: 1rem; margin: 1rem 0 }
+label { font-weight: 550 }
+input:not([type=checkbox]), button, select { display: block; font: inherit; width: 100%; border: 1px solid #85999b;
+  background: white; border-radius: .55rem; padding: .75rem; margin-top: .3rem }
+button { background: #086257; border-color: #086257; color: white; font-weight: 650; cursor: pointer }
+button:hover { background: #064b44 }
+a, summary { color: #075e55; font-weight: 550; cursor: pointer }
+nav { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; margin-top: 1.5rem }
+.validation-summary-errors { color: #8e2e14 }
+:focus-visible { outline: 3px solid #b86a0c; outline-offset: 3px }
+small { color: #445960 }
+@media (max-width: 30rem) { main { margin: 0; border-radius: 0; min-height: 100vh } }
+[hidden] { display: none !important }

@@ -1,0 +1,35 @@
+@page
+@model SignInModel
+@{
+    ViewData["Title"] = Model.SignedIn ? "You're signed in" : "Sign in";
+}
+@if (Model.SignedIn)
+{
+    <p>You signed in to your Sankrav account.</p>
+}
+else
+{
+    <form method="post">
+        <label>Email or phone<input name="identifier" autocomplete="username" required /></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
+        <button>Sign in</button>
+    </form>
+    @if (Model.Options.SmsEnabled)
+    {
+        <details>
+            <summary>Use a text message instead</summary>
+            <form method="post" asp-page-handler="Code">
+                <label>Phone with country code<input type="tel" name="phone" autocomplete="tel" required /></label>
+                <button>Send sign-in code</button>
+            </form>
+        </details>
+    }
+    <details>
+        <summary>Forgot your password?</summary>
+        <form method="post" asp-page-handler="Reset">
+            <label>Verified email or phone<input name="destination" autocomplete="username" required /></label>
+            <button>Send reset link</button>
+        </form>
+    </details>
+    <nav><a asp-page="Create">Create account</a></nav>
+}

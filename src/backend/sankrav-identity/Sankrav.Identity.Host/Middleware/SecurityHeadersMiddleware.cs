@@ -26,7 +26,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         var headers = context.Response.Headers;
-        headers[HeaderNames.ContentSecurityPolicy] = ContentSecurityPolicyValue;
+        headers[HeaderNames.ContentSecurityPolicy] = context.Request.Path.StartsWithSegments("/Account")
+            ? ContentSecurityPolicyValue + "; script-src 'self'; style-src 'self'"
+            : ContentSecurityPolicyValue;
         headers[HeaderNames.XFrameOptions] = FrameOptionsValue;
         headers[HeaderNames.XContentTypeOptions] = ContentTypeOptionsValue;
         headers["Referrer-Policy"] = ReferrerPolicyValue;

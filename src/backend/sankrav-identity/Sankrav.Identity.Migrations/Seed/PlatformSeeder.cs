@@ -174,6 +174,11 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
             cancellationToken);
 
+        foreach (var name in new[] { "account-proof-v1", "account-delivery-v1" })
+        {
+            await EnsureSecretAsync(hostSecretStore, name, SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64, cancellationToken);
+        }
+
         var hostScopes = new[]
         {
             (ServiceCredentialPurpose.CodeRedemption, "stub-web"),
@@ -199,7 +204,19 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         }
     }
 
-    // Worker secrets store never receives signing keys, encryption keys, or data protection master keys.
+    public static async Task ShareDeliveryKeyAsync(ISecretStore host, ISecretStore worker, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(worker);
+        const string name = "account-delivery-v1";
+        var key = await host.GetSecretAsync(name, token);
+        if (key.IsError || (await worker.SetSecretAsync(name, key.Value, token)).IsError)
+        {
+            throw new InvalidOperationException("Cannot provision account delivery key.");
+        }
+    }
+
+    // No issuer, proof or data protection keys go to the worker.
     public static async Task BootstrapWorkerLocalSecretsAsync(
         ISecretStore workerSecretStore,
         string healthProbeSecretName,

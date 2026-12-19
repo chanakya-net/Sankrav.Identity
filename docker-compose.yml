@@ -68,6 +68,7 @@ services:
       retries: 10
 
   identity-host:
+    networks: [default, account_edge]
     build:
       context: .
       dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Host/Dockerfile
@@ -85,7 +86,7 @@ services:
       DOTNET_GCHeapHardLimit: "0x4000000"
       ConnectionStrings__IdentityDb: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_host_runtime;Password=${IDENTITY_HOST_PASSWORD:-local-dev-host-password}"
       IdentityPlatform__IssuerUri: "https://accounts.sankrav.test"
-      IdentityPlatform__ExpectedMigrationId: "20261218193547_PlatformTables"
+      IdentityPlatform__ExpectedMigrationId: "20261219072742_AccountCore"
       IdentityPlatform__ExposeInternalEndpoints: "true"
       IdentityPlatform__DatabaseSslMode: "Prefer"
       SecretStore__Provider: "LocalFile"
@@ -123,7 +124,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Local
       DOTNET_GCHeapHardLimit: "0x2000000"
       ConnectionStrings__IdentityDb: "Host=identity-postgres;Port=5432;Database=sankrav_identity;Username=identity_worker_runtime;Password=${IDENTITY_WORKER_PASSWORD:-local-dev-worker-password}"
-      IdentityPlatform__ExpectedMigrationId: "20261218193547_PlatformTables"
+      IdentityPlatform__ExpectedMigrationId: "20261219072742_AccountCore"
       IdentityPlatform__DatabaseSslMode: "Prefer"
       SecretStore__Provider: "LocalFile"
       SecretStore__LocalStorePath: "/worker-secrets/worker-secrets.json"
@@ -142,6 +143,9 @@ services:
 
   identity-https-proxy:
     image: caddy:2-alpine
+    networks:
+      account_edge:
+        ipv4_address: 172.30.73.3
     profiles: ["https"]
     depends_on:
       identity-host:
@@ -152,6 +156,12 @@ services:
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./.local-certs:/etc/caddy/certs:ro
+
+networks:
+  account_edge:
+    ipam:
+      config:
+        - subnet: 172.30.73.0/29
 
 volumes:
   identity_pgdata:

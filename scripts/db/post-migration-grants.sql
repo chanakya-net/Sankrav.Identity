@@ -40,3 +40,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_delivery_sink_messages T
 -- Read-only ops: PII-free aggregate view and migration history only.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_readonly_ops;
 GRANT SELECT ON public.identity_ops_health_summary TO identity_readonly_ops;
+
+-- Security evidence and subject identifiers survive normal runtime operations.
+REVOKE UPDATE, DELETE, TRUNCATE ON account_audit, account_event, account_quarantine FROM identity_host_runtime;
+REVOKE DELETE, TRUNCATE ON "AspNetUsers", account_contact FROM identity_host_runtime;
+GRANT SELECT, UPDATE, DELETE ON account_delivery TO identity_worker_runtime;
+
+-- The worker can reserve SMS attempts (including retries and notices) but cannot inspect login limits.
+INSERT INTO account_limit(bucket,until_at,hits) VALUES ('dispatch:sms','-infinity',0) ON CONFLICT DO NOTHING;
+CREATE OR REPLACE VIEW account_sms_budget AS
+    SELECT until_at,hits FROM account_limit WHERE bucket='dispatch:sms' WITH LOCAL CHECK OPTION;
+REVOKE ALL ON account_sms_budget FROM PUBLIC, identity_host_runtime, identity_readonly_ops;
+GRANT SELECT, UPDATE ON account_sms_budget TO identity_worker_runtime;

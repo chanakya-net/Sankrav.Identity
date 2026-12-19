@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
@@ -41,6 +42,17 @@ public static class IdentityHostExtensions
         services.AddOpenTelemetry()
             .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation())
             .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation());
+
+        services.AddRazorPages();
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddConcurrencyLimiter("account-pages", limiter =>
+            {
+                limiter.PermitLimit = 64;
+                limiter.QueueLimit = 0;
+            });
+        });
 
         services.AddControllers(options =>
             {

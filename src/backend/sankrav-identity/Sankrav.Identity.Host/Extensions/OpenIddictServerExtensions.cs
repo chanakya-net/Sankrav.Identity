@@ -43,6 +43,7 @@ public static class OpenIddictServerExtensions
             .AddEntityFrameworkStores<IdentityDbContext>()
             .AddDefaultTokenProviders();
 
+        services.AddScoped<AccountCookie>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, options =>
             {
@@ -52,7 +53,8 @@ public static class OpenIddictServerExtensions
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.Cookie.Path = "/";
                 options.Cookie.Domain = null;
-                options.SlidingExpiration = true;
+                options.EventsType = typeof(AccountCookie);
+                options.SlidingExpiration = false;
                 options.ExpireTimeSpan = TimeSpan.FromHours(12);
             })
             .AddScheme<InternalServiceAuthenticationOptions, InternalServiceAuthenticationHandler>(

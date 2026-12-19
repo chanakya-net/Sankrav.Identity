@@ -1,3 +1,4 @@
+using Sankrav.Identity.Infrastructure.Accounts;
 using System.Net;
 using JasperFx;
 using Microsoft.AspNetCore.DataProtection;
@@ -93,7 +94,10 @@ public sealed class Program
         // cleanly reports 503 Platform.SigningKeyUnavailable when signing keys cannot be loaded.
         HealthEndpoints.UseHealthBranch(app);
 
+        LimitAccountForms(app);
+        app.UseStaticFiles();
         app.UseRouting();
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
 
@@ -105,6 +109,25 @@ public sealed class Program
         });
 
         app.MapControllers();
+        app.MapRazorPages().RequireRateLimiting("account-pages");
+        _ = app.Services.GetRequiredService<PasswordPolicy>();
+    }
+
+    private static void LimitAccountForms(WebApplication app)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/Account"))
+            {
+                var size = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+                if (size is { IsReadOnly: false })
+                {
+                    size.MaxRequestBodySize = 16384;
+                }
+            }
+
+            await next();
+        });
     }
 
     private static void ConfigureTransportSecurity(WebApplication app)

@@ -35,8 +35,12 @@ public sealed class DeliveryLoopWorker(
     {
         LastHeartbeatUtc = clock.GetUtcNow();
         await using var scope = scopeFactory.CreateAsyncScope();
-        var processor = scope.ServiceProvider.GetRequiredService<IDeliveryOutboxProcessor>();
-        var count = await processor.ProcessPendingBatchAsync(batchSize: 50, cancellationToken);
+        var count = 0;
+        foreach (var processor in scope.ServiceProvider.GetServices<IDeliveryOutboxProcessor>())
+        {
+            count += await processor.ProcessPendingBatchAsync(batchSize: 50, cancellationToken);
+        }
+
         if (count > 0)
         {
             Interlocked.Add(ref _processedCount, count);

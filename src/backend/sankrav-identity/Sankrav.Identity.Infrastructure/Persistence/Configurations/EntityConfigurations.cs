@@ -8,6 +8,12 @@ internal sealed class IdentityApplicationUserConfiguration : IEntityTypeConfigur
 {
     public void Configure(EntityTypeBuilder<IdentityApplicationUser> builder)
     {
+        builder.Property(x => x.ProfileVersion).HasDefaultValue(1L);
+        builder.Property(x => x.Status).HasMaxLength(16).HasDefaultValue("pending");
+        builder.Property(x => x.Language).HasMaxLength(32).HasDefaultValue("en");
+        builder.Property(x => x.LockoutLevel).HasDefaultValue(0);
+        builder.Property(x => x.ProtectedRecovery).HasDefaultValue(false);
+        builder.Property(x => x.UpdatedAtUtc).HasDefaultValueSql("CURRENT_TIMESTAMP");
         builder.Property(x => x.SecurityRevision)
             .HasColumnName("security_revision")
             .HasDefaultValue(1L)

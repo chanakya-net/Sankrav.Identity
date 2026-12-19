@@ -217,7 +217,7 @@ public sealed class DeliveryOutboxProcessor(
         return dispatchable;
     }
 
-    private async Task<bool> DispatchAsync(DeliveryMessage message, CancellationToken cancellationToken)
+    internal async Task<bool> DispatchAsync(DeliveryMessage message, CancellationToken cancellationToken)
     {
         if (!options.Value.ForwardToExternalSinks)
         {

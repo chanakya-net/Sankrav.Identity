@@ -126,6 +126,7 @@ public static class Program
             await PlatformSeeder.BootstrapHostLocalSecretsAsync(hostStore, hostSecretOptions, CancellationToken.None);
 
             var workerStore = new LocalFileSecretStore(Options.Create(workerSecretOptions));
+            await PlatformSeeder.ShareDeliveryKeyAsync(hostStore, workerStore, CancellationToken.None);
             await PlatformSeeder.BootstrapWorkerLocalSecretsAsync(
                 workerStore,
                 workerSecretOptions.HealthProbeSecretName,

@@ -1,3 +1,5 @@
+using Sankrav.Identity.Infrastructure.Delivery;
+using Sankrav.Identity.Application.Common.Interfaces;
 using ErrorOr;
 using JasperFx;
 using Sankrav.Identity.Application;
@@ -37,6 +39,7 @@ public sealed class Program
         builder.AddWorkerLogging();
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment, DatabaseRoleKind.WorkerRuntime);
+        builder.Services.AddScoped<IDeliveryOutboxProcessor, AccountDelivery>();
         builder.Services.AddSingleton<DeliveryLoopWorker>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DeliveryLoopWorker>());
         builder.Services.AddSankravIdentityWolverine(
