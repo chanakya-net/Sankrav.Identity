@@ -6,6 +6,10 @@
 }
 <form method="post">
     <input type="hidden" name="phone" value="@(phone ? "true" : "false")" />
+    @if (Model.ReturnUrl is not null)
+    {
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+    }
     <label>Name<input name="name" maxlength="200" autocomplete="name" required /></label>
     <label>Language<select name="language"><option value="en">English</option></select></label>
     @if (phone)

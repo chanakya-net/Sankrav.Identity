@@ -1,4 +1,6 @@
 using Azure;
+using Azure.Core;
+using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using ErrorOr;
 using Sankrav.Identity.Application.Common.Interfaces;
@@ -8,6 +10,25 @@ namespace Sankrav.Identity.Infrastructure.Secrets;
 
 public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthProbeSecretName) : ISecretStore
 {
+    public static AzureKeyVaultSecretStore Create(string vaultUri, string healthProbeSecretName) =>
+        new(
+            new SecretClient(
+                new Uri(vaultUri, UriKind.Absolute),
+                new DefaultAzureCredential(),
+                CreateClientOptions()),
+            healthProbeSecretName);
+
+    public static SecretClientOptions CreateClientOptions()
+    {
+        var options = new SecretClientOptions();
+        options.Retry.NetworkTimeout = TimeSpan.FromSeconds(4);
+        options.Retry.MaxRetries = 1;
+        options.Retry.Delay = TimeSpan.FromMilliseconds(200);
+        options.Retry.MaxDelay = TimeSpan.FromSeconds(1);
+        options.Retry.Mode = RetryMode.Exponential;
+        return options;
+    }
+
     private readonly SecretClient _client = client ?? throw new ArgumentNullException(nameof(client));
     private readonly string _healthProbeSecretName = string.IsNullOrWhiteSpace(healthProbeSecretName)
         ? "identity--data-protection-master-key"

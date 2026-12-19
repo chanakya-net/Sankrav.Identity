@@ -16,6 +16,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<FeatureSwitchAudit> FeatureSwitchAudits => Set<FeatureSwitchAudit>();
     public DbSet<KeyReferenceRecord> KeyReferences => Set<KeyReferenceRecord>();
     public DbSet<DeliveryMessage> DeliveryMessages => Set<DeliveryMessage>();
+    public DbSet<ClientRegistration> ClientRegistrations => Set<ClientRegistration>();
+    public DbSet<SessionClientBinding> SessionClientBindings => Set<SessionClientBinding>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -27,5 +29,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         builder.ApplyConfiguration(new FeatureSwitchAuditConfiguration());
         builder.ApplyConfiguration(new KeyReferenceRecordConfiguration());
         builder.ApplyConfiguration(new DeliveryMessageConfiguration());
+        builder.ApplyConfiguration(new ClientRegistrationConfiguration());
+        builder.ApplyConfiguration(new SessionClientBindingConfiguration());
     }
 }

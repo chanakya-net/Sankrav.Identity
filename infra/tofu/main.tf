@@ -818,6 +818,10 @@ resource "azurerm_container_app_job" "migrations" {
         value = azurerm_key_vault.identity.vault_uri
       }
       env {
+        name  = "SecretStore__ActiveSigningKeyId"
+        value = var.active_signing_key_id
+      }
+      env {
         name  = "IdentityPlatform__DatabaseConnectionSecretName"
         value = "identity--db-connection--deployer"
       }

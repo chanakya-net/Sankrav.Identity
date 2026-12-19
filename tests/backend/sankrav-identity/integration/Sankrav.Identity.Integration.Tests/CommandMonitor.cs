@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace Sankrav.Identity.Integration.Tests;
@@ -6,6 +7,7 @@ namespace Sankrav.Identity.Integration.Tests;
 internal sealed class CommandMonitor : IDisposable
 {
     private readonly ActivityListener _listener;
+    private readonly ConcurrentQueue<string> _queries = new();
     private int _count;
 
     public CommandMonitor()
@@ -16,8 +18,9 @@ internal sealed class CommandMonitor : IDisposable
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
-                if (activity.Kind == ActivityKind.Client && activity.GetTagItem("db.query.text") is string)
+                if (activity.Kind == ActivityKind.Client && activity.GetTagItem("db.query.text") is string sql)
                 {
+                    _queries.Enqueue(sql);
                     Interlocked.Increment(ref _count);
                 }
             },
@@ -25,7 +28,28 @@ internal sealed class CommandMonitor : IDisposable
         ActivitySource.AddActivityListener(_listener);
     }
 
-    internal void Expect(int commands) => Assert.Equal(commands, Interlocked.Exchange(ref _count, 0));
+    internal int Take()
+    {
+        while (_queries.TryDequeue(out _))
+        {
+        }
+
+        return Interlocked.Exchange(ref _count, 0);
+    }
+
+    internal string[] TakeWithSql()
+    {
+        var list = new List<string>();
+        while (_queries.TryDequeue(out var sql))
+        {
+            list.Add(sql);
+        }
+
+        _ = Interlocked.Exchange(ref _count, 0);
+        return [.. list];
+    }
+
+    internal void Expect(int commands) => Assert.Equal(commands, Take());
 
     public void Dispose() => _listener.Dispose();
 }

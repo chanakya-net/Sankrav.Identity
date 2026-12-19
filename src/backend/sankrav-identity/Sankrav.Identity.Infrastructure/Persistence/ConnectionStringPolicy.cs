@@ -8,6 +8,7 @@ public static class ConnectionStringPolicy
 {
     public const int DefaultMaxAutoPrepare = 32;
     public const int DefaultAutoPrepareMinUsages = 2;
+    public const int DefaultKeepaliveSeconds = 30;
 
     public static string ApplyRuntimeBounds(
         string rawConnectionString,
@@ -26,6 +27,7 @@ public static class ConnectionStringPolicy
         builder.MaxPoolSize = maxPoolSize;
         builder.MaxAutoPrepare = DefaultMaxAutoPrepare;
         builder.AutoPrepareMinUsages = DefaultAutoPrepareMinUsages;
+        builder.KeepAlive = DefaultKeepaliveSeconds;
         builder.IncludeErrorDetail = false;
         builder.SslMode = ParseSslMode(options.DatabaseSslMode);
         return builder.ConnectionString;

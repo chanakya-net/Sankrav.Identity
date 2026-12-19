@@ -9,8 +9,20 @@
 }
 else
 {
+    @if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
+    {
+        <p data-product-name="@Model.ProductDisplayName">Sign in to continue to <strong>@Model.ProductDisplayName</strong>.</p>
+    }
+    @if (Model.ContactRequired)
+    {
+        <p data-contact-required="true">This application requires a verified email address on your account.</p>
+    }
     <form method="post">
-        <label>Email or phone<input name="identifier" autocomplete="username" required /></label>
+        @if (Model.ReturnUrl is not null)
+        {
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        }
+        <label>Email or phone<input name="identifier" value="@Model.LoginHint" autocomplete="username" required /></label>
         <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
         <button>Sign in</button>
     </form>
@@ -19,6 +31,10 @@ else
         <details>
             <summary>Use a text message instead</summary>
             <form method="post" asp-page-handler="Code">
+                @if (Model.ReturnUrl is not null)
+                {
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                }
                 <label>Phone with country code<input type="tel" name="phone" autocomplete="tel" required /></label>
                 <button>Send sign-in code</button>
             </form>
@@ -27,9 +43,13 @@ else
     <details>
         <summary>Forgot your password?</summary>
         <form method="post" asp-page-handler="Reset">
+            @if (Model.ReturnUrl is not null)
+            {
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+            }
             <label>Verified email or phone<input name="destination" autocomplete="username" required /></label>
             <button>Send reset link</button>
         </form>
     </details>
-    <nav><a asp-page="Create">Create account</a></nav>
+    <nav><a asp-page="Create" asp-route-returnUrl="@Model.ReturnUrl">Create account</a></nav>
 }

@@ -56,7 +56,8 @@ public static class ErrorOrExtensions
             or Errors.Platform.KeyRingUnavailableCode
             or Errors.Platform.SigningKeyUnavailableCode
             or Errors.Delivery.SinkUnavailableCode
-            or Errors.Delivery.ChannelDisabledCode)
+            or Errors.Delivery.ChannelDisabledCode
+            or Errors.Oidc.ClientDisabledCode)
         {
             return StatusCodes.Status503ServiceUnavailable;
         }

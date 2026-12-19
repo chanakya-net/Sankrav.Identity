@@ -1,20 +1,25 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Sankrav.Identity.Application.Accounts;
+using Sankrav.Identity.Application.Oidc;
 
 namespace Sankrav.Identity.Host.Pages.Account;
 
-public sealed class VerifyModel(IAccountOperations accounts, IOptions<AccountOptions> config)
+public sealed class VerifyModel(
+    IAccountOperations accounts,
+    IOptions<AccountOptions> config,
+    IClientRegistryReader registry)
     : AccountPage(accounts, config.Value)
 {
     public Guid Id { get; private set; }
     public ProofPurpose Purpose { get; private set; }
     public bool Complete { get; private set; }
 
-    public void OnGet(Guid id, ProofPurpose purpose)
+    public async Task OnGetAsync(Guid id, ProofPurpose purpose)
     {
         Id = id;
         Purpose = purpose;
+        await ResolveTrustedClientContextAsync(registry);
     }
 
     public async Task<IActionResult> OnPostAsync(
@@ -25,6 +30,7 @@ public sealed class VerifyModel(IAccountOperations accounts, IOptions<AccountOpt
     {
         Id = id;
         Purpose = purpose;
+        await ResolveTrustedClientContextAsync(registry);
         var proof = new Proof(id, purpose, value);
         if (purpose == ProofPurpose.Reset)
         {

@@ -14,3 +14,19 @@ Single authoritative Stage 2 query budget table enforced by `QueryBudgets` in `S
 | Feature switches list (`/internal/platform/switches`) | 1 | 1 | `AsNoTracking()` ordered query |
 | Feature switch update (`PUT /internal/platform/switches/{name}`) | 2 | 2 | 1 read + 1 batched write (switch + audit row) |
 | Seed fixtures (`PlatformSeeder.SeedFixturesAsync`) | 4 (1 per entity type) | 4 | Set-based `INSERT ... ON CONFLICT DO UPDATE` per entity type |
+
+## Stage 4 OIDC Server & Client Registry Query Budgets (Spec §13.4 / PM1)
+
+Authoritative Stage 4 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `Sankrav.Identity.Integration.Tests`. Exceeding any budget fails tests and CI.
+
+| Operation | Stage 1 Baseline | Stage 4 Budget | Measured | Mechanism |
+|---|---:|---:|---:|---|
+| Discovery document (`/.well-known/openid-configuration`) | 0 | 0 | 0 | Pre-serialized UTF-8 bytes in `CachedDiscoveryDocumentService` |
+| JWKS document (`/.well-known/jwks`) | 0 | 0 | 0 | Pre-serialized RSA public JWKS bytes in `ServerCredentials` |
+| Disabled client rejection (`/connect/authorize` or `/connect/token`) | n/a | 0 | 0 | Bounded in-memory `ClientRegistryCache` (`<= 256`, `pg_notify` + 30s TTL) |
+| Authorize without account cookie (`/connect/authorize` -> `/Account/SignIn`) | n/a | 0 | 0 | Cached client validation + local SignIn redirect without DB reads |
+| Authorize with active cookie (issue authorization code) | 2 | 2 | 2 | 1 cookie revision/status/email check + 1 batched authorization+code CTE write |
+| Authorization code redemption (`/connect/token`, confidential or public) | 3 | 2 | 2 | Trip 1 joined token+auth+account+contact read; Trip 2 conditional consume + session binding CTE; non-code token storage disabled (PM6) |
+| Authorization code replay rejection & revocation (`/connect/token`) | n/a | 2 | 2 | Trip 1 joined read (sees redeemed status); Trip 2 set-based auth/token/binding revoke + audit CTE |
+| Client registry seed (`ClientRegistrySeeder.SeedEnvironmentAsync`, 7 clients) | n/a | 1 batch | 1 | Single set-based `UNNEST` CTE upsert to `OpenIddictApplications` + `identity_client_registrations` + `pg_notify` |
+| Protocol expiry pruning (`OidcTokenPruner.PruneExpiredChunkAsync`) | n/a | 1 per chunk | 1 | Single `ctid` + `MATERIALIZED` + `LATERAL` chunked delete (`<= 500` rows) |

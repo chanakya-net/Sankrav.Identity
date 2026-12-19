@@ -117,6 +117,7 @@ After approval, review an environment-specific OpenTofu plan with the encrypted 
 issuer hostname, breach data and initial sizes. Provision identities, private networking and the database before
 secret population and role bootstrap. Run the migration job before directing traffic to the new revisions.
 Record revision IDs, readiness, discovery, JWKS, delivery checks, resource samples and rollback digests.
+**Go-live checklist:** confirm `enable_signing_key_log_alert = true` is committed in the environment's steady-state tfvars and that Azure Monitor alert `identity-<env>-host-signing-key-degraded` is active before directing traffic.
 
 For a deployment fault, restore the previous compatible Host and Worker revisions. For database loss, restore
 to a separate server at the selected recovery point and leave the original intact. Verify private networking,
@@ -210,3 +211,98 @@ complete minute or later and supplies fewer than two steady points, review it se
 and runs without a known end time still require two points. Missing expected minutes
 still fail coverage. Growth warnings prompt review.
 Retain failed runs and explain material changes in the [growth log](evidence/platform-review/README.md).
+
+## 6. OIDC Signing Key Rotation, Emergency Denial, and Client Registry
+
+All signing key mutations emit PostgreSQL `pg_notify` alerts to every Host replica and record append-only audit rows in `public.account_audit` (`method = 'signing_key'`, recording `<action>:<key_id>:<actor>`, including `_force` overrides such as `promote_force`, `retire_force`, and `promote_replacement_force`). Timing defaults follow `OidcServer__KeyOverlapHours` (default `24`) and `OidcServer__KeyRotationIntervalDays` (default `90`).
+
+Degraded and total-loss signing-key states (active key unreadable/denied/withdrawn, Key Vault outage on active or non-active keys, retaining a non-denied fallback key, serving a partial JWKS set on a fresh replica, or skipping an unreadable non-active key) increment `sankrav.identity.oidc.key_miss`, log `Signing key unavailable:` (`Critical`) or degraded-state events, and fire the Azure Monitor scheduled query alert `identity-<env>-host-signing-key-degraded` (defined in `infra/tofu/monitoring.tf`).
+
+> **Fresh Azure environment bootstrap (two-step `tofu apply`):** `enable_signing_key_log_alert` is a required variable with no default so environments cannot silently leave signing-key alerts disabled. On a brand-new Log Analytics workspace, `ContainerAppConsoleLogs_CL` does not exist until Host emits its first console logs, and Azure Monitor rejects scheduled query alerts referencing a missing custom table. Run the first `tofu apply` with `-var="enable_signing_key_log_alert=false"`, run `deploy` and `seed-clients`, confirm Host logs arrive in Log Analytics, and then set `enable_signing_key_log_alert = true` in steady-state tfvars and run the second `tofu apply` before go-live.
+
+### Which Azure Container Apps Job runs each command
+
+| Command(s) | Azure Container Apps Job | PostgreSQL Role |
+|---|---|---|
+| `deploy`, `seed-clients --env <test\|production>` | `caj-id-migrate-<env>` | `identity_deployer` (DDL & full client registry seeding) |
+| `list-switches`, `set-switch`, `list-clients`, `set-client-disabled` | `caj-id-switches-<env>` | `identity_host_runtime` (no DDL; column-level `UPDATE` on `disabled` only) |
+| `list-keys`, `register-next-key`, `promote-key`, `retire-key`, `deny-key` | `caj-id-switches-<env>` | `identity_host_runtime` (append/roll-forward on `identity_key_references`) |
+
+### Routine RS256 signing key rotation
+
+1. **Provision secret & Host read access first:** Store the new RSA private key PEM in Key Vault under `identity--signing-key--<new-kid>` and add that secret name to `host_extra_secret_names` in OpenTofu so every Host replica has Key Vault read access before registering it.
+2. **Register as `Next` (publishes in JWKS without signing yet):**
+   ```sh
+   dotnet Sankrav.Identity.Migrations.dll list-keys
+   dotnet Sankrav.Identity.Migrations.dll register-next-key <new-kid>
+   ```
+3. **Confirm `<new-kid>` is live in `/.well-known/jwks` and `verified=True` in `list-keys` BEFORE promoting:**
+   ```sh
+   curl -fsS https://<issuer>/.well-known/jwks | grep -F "<new-kid>"
+   dotnet Sankrav.Identity.Migrations.dll list-keys
+   ```
+   Host replicas stamp `verified_at_utc` in `identity_key_references` as soon as they successfully load a key from Key Vault. Both `promote-key` and `deny-key --replacement` refuse any `Next` key that no Host replica has verified yet (unless `--force` is explicitly passed).
+   (If an unreadable `Next` key is accidentally registered, Host logs an error, increments `sankrav.identity.oidc.key_miss`, and skips it while keeping the working `Current` key active. If an unreadable key is forced into `Current`, running replicas retain their non-denied key set, stay ready to avoid draining all replicas from the load balancer, immediately scrub any denied keys, log a `Critical` alert, and retry every 5 seconds.)
+4. **Wait for the overlap window (`OidcServer__KeyOverlapHours`, default 24 hours)** so product verifiers cache the new public key from `/.well-known/jwks`.
+5. **Promote `Next` to `Current`** (demotes the prior `Current` key to `Previous`, keeping both published during overlap):
+   ```sh
+   dotnet Sankrav.Identity.Migrations.dll promote-key <new-kid>
+   # Pass --force only during an authorized emergency override
+   ```
+6. **When updating `var.active_signing_key_id` in OpenTofu:** Keep `identity--signing-key--<old-kid>` in `host_extra_secret_names` until `<old-kid>` is retired in Step 7! OpenTofu grants Key Vault secret read access only to `active_signing_key_id` plus `host_extra_secret_names`; removing `<old-kid>` before retirement revokes Host read access to the `Previous` key.
+7. **Wait another overlap window, then retire the `Previous` key** (removes it from JWKS) and remove `<old-kid>` from `host_extra_secret_names`:
+   ```sh
+   dotnet Sankrav.Identity.Migrations.dll retire-key <old-kid>
+   ```
+
+### Recovering from an accidental bad key promotion
+
+> **Warning — do NOT restart, scale out, or redeploy `ca-id-host-<env>` during recovery:** Existing replicas keep signing with their retained verified key set and stay ready (preventing a load-balancer drain), whereas any newly started replica has no prior key set and will return `/.well-known/jwks` HTTP `500`/`503` and `/health/ready` HTTP `503` until recovery completes.
+
+Because signing keys roll forward only, a `Previous` key cannot be promoted back to `Current`. If a mistyped or unreadable key was forced into `Current`:
+
+1. Provision a new readable RSA key in Key Vault (`identity--signing-key--<good-next-kid>`) and add it to `host_extra_secret_names` (do not restart running replicas yet).
+2. Register it as `Next`:
+   ```sh
+   dotnet Sankrav.Identity.Migrations.dll register-next-key <good-next-kid>
+   ```
+   Running replicas verify `<good-next-kid>` even while `Current` is unreadable, stamp `verified_at_utc`, and publish `<good-next-kid>` in `/.well-known/jwks` alongside the retained active key so clients can cache it before the switch.
+3. Confirm `<good-next-kid>` appears in `/.well-known/jwks` and `verified=True` in `list-keys`.
+4. Deny the bad `Current` key and atomically promote the verified replacement (no `--force` required):
+   ```sh
+   dotnet Sankrav.Identity.Migrations.dll deny-key <bad-kid> --replacement <good-next-kid>
+   ```
+
+If `Current` was denied **without** a replacement (no `Current` key exists):
+
+1. Provision a readable RSA key in Key Vault and register it as `Next` (`register-next-key <good-next-kid>`).
+2. Confirm `verified=True` in `list-keys` (Host replicas still verify `Next` keys even when no `Current` key exists).
+3. Promote it without `--force` (`promote-key <good-next-kid>` — the overlap wait is bypassed automatically when no `Current` key exists, while Host readability verification remains enforced).
+
+### Emergency signing key denial (one-way, irreversible)
+
+> **Warning:** Denying a key is irreversible (enforced by the `immutable_denied_signing_key` PostgreSQL trigger). Denying the only `Current` key **without** a `--replacement` key in `Next` state stops token signing immediately and causes `/.well-known/jwks` to return HTTP `503` (or `500` if credentials cannot load) across all replicas until a replacement key is registered and promoted. Before running `deny-key --replacement <next-kid>`, confirm `<next-kid>` is already visible in `/.well-known/jwks`.
+
+```sh
+# Preferred: deny compromised key and atomically promote a pre-staged Next replacement
+dotnet Sankrav.Identity.Migrations.dll deny-key <compromised-kid> --replacement <next-kid>
+
+# Without replacement (halts signing until a new key is registered and promoted)
+dotnet Sankrav.Identity.Migrations.dll deny-key <compromised-kid>
+```
+
+After running `deny-key`, **confirm `<compromised-kid>` has disappeared from `/.well-known/jwks` across every running Host replica** (do not rely solely on a `0` exit code from the CLI; verify replicas received the notification or reconnected and reloaded).
+
+### Client registry seeding, emergency disable, and product cutover
+
+- **Seed reviewed environment clients on every fresh environment and registry change (run via `caj-id-migrate-<env>` as `identity_deployer`):**
+  ```sh
+  dotnet Sankrav.Identity.Migrations.dll seed-clients --env <local|test|production>
+  dotnet Sankrav.Identity.Migrations.dll list-clients
+  ```
+- **Emergency disable vs. enabling at cutover (run via `caj-id-switches-<env>` as `identity_host_runtime`):** `seed-clients` preserves `disabled = true` on existing rows so a redeploy cannot accidentally re-enable an emergency-disabled client, and automatically disables any client removed from that environment's seed file. To intentionally disable a client in an emergency or enable a client for Phase 2/3 product cutover, run the audited command:
+  ```sh
+  dotnet Sankrav.Identity.Migrations.dll set-client-disabled <clientId> true --reason "INC-1234 compromise"
+  dotnet Sankrav.Identity.Migrations.dll set-client-disabled <clientId> false --reason "CHG-5678 product cutover"
+  ```
+- **Deployment prerequisite:** `deploy` requires `SecretStore__ActiveSigningKeyId` outside `Development`/`Local`/`Testing` and fails closed if missing. OpenTofu wires `var.active_signing_key_id` into both the Host and `caj-id-migrate-<env>`. Run `seed-clients --env <env>` on `caj-id-migrate-<env>` after `deploy` on fresh environments so the reviewed clients are registered.

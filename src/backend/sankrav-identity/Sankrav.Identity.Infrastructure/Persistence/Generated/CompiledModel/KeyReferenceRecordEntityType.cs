@@ -21,7 +21,7 @@ public partial class KeyReferenceRecordEntityType
             "Sankrav.Identity.Domain.Entities.KeyReferenceRecord",
             typeof(KeyReferenceRecord),
             baseEntityType,
-            propertyCount: 5,
+            propertyCount: 9,
             keyCount: 1);
 
         var keyId = runtimeEntityType.AddProperty(
@@ -33,6 +33,15 @@ public partial class KeyReferenceRecordEntityType
             maxLength: 128);
         keyId.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         keyId.AddAnnotation("Relational:ColumnName", "key_id");
+
+        var activatedAtUtc = runtimeEntityType.AddProperty(
+            "ActivatedAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(KeyReferenceRecord).GetProperty("ActivatedAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(KeyReferenceRecord).GetField("<ActivatedAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        activatedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        activatedAtUtc.AddAnnotation("Relational:ColumnName", "activated_at_utc");
 
         var algorithm = runtimeEntityType.AddProperty(
             "Algorithm",
@@ -51,6 +60,24 @@ public partial class KeyReferenceRecordEntityType
             sentinel: new DateTimeOffset(new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)));
         createdAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         createdAtUtc.AddAnnotation("Relational:ColumnName", "created_at_utc");
+
+        var deniedAtUtc = runtimeEntityType.AddProperty(
+            "DeniedAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(KeyReferenceRecord).GetProperty("DeniedAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(KeyReferenceRecord).GetField("<DeniedAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        deniedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        deniedAtUtc.AddAnnotation("Relational:ColumnName", "denied_at_utc");
+
+        var retiredAtUtc = runtimeEntityType.AddProperty(
+            "RetiredAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(KeyReferenceRecord).GetProperty("RetiredAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(KeyReferenceRecord).GetField("<RetiredAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        retiredAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        retiredAtUtc.AddAnnotation("Relational:ColumnName", "retired_at_utc");
 
         var state = runtimeEntityType.AddProperty(
             "State",
@@ -71,6 +98,15 @@ public partial class KeyReferenceRecordEntityType
             nullable: true);
         stateChangedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         stateChangedAtUtc.AddAnnotation("Relational:ColumnName", "state_changed_at_utc");
+
+        var verifiedAtUtc = runtimeEntityType.AddProperty(
+            "VerifiedAtUtc",
+            typeof(DateTimeOffset?),
+            propertyInfo: typeof(KeyReferenceRecord).GetProperty("VerifiedAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(KeyReferenceRecord).GetField("<VerifiedAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        verifiedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        verifiedAtUtc.AddAnnotation("Relational:ColumnName", "verified_at_utc");
 
         var key = runtimeEntityType.AddKey(
             new[] { keyId });
