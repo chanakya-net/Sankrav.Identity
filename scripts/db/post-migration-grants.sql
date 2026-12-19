@@ -29,7 +29,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     "AspNetUserRoles", "AspNetUserTokens", "DataProtectionKeys", "OpenIddictApplications",
     "OpenIddictScopes", "OpenIddictAuthorizations", "OpenIddictTokens",
     identity_delivery_sink_messages, identity_feature_switches, identity_feature_switch_audits,
-    identity_key_references, account_contact, account_quarantine, account_challenge, account_delivery,
+    identity_key_references, identity_session_client_bindings,
+    account_contact, account_quarantine, account_challenge, account_delivery,
     account_limit, account_audit, account_event TO identity_host_runtime;
 GRANT USAGE, SELECT ON SEQUENCE "DataProtectionKeys_Id_seq", "AspNetRoleClaims_Id_seq",
     "AspNetUserClaims_Id_seq" TO identity_host_runtime;
@@ -39,6 +40,9 @@ GRANT SELECT ON public."__EFMigrationsHistory" TO identity_host_runtime;
 REVOKE UPDATE, DELETE, TRUNCATE ON public.identity_feature_switch_audits FROM identity_host_runtime;
 -- Key references roll forward only: Host cannot delete or truncate key records.
 REVOKE DELETE, TRUNCATE ON public.identity_key_references FROM identity_host_runtime;
+-- Client registry is deployment-seeded only: Host can read and toggle emergency disable only (no URI/scope edits).
+GRANT SELECT ON public.identity_client_registrations TO identity_host_runtime;
+GRANT UPDATE (disabled, updated_by, updated_at_utc) ON public.identity_client_registrations TO identity_host_runtime;
 
 -- Worker runtime: delivery/outbox tables + read-only switches & migration history. Zero access to credentials/users.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_worker_runtime;

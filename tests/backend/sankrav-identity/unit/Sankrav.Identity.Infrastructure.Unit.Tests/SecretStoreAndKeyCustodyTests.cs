@@ -117,6 +117,14 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         Assert.False(await sut.SecretExistsAsync("missing", CancellationToken.None));
         Assert.False(await sut.SecretExistsAsync(" ", CancellationToken.None));
         Assert.True(await sut.IsHealthyAsync(CancellationToken.None));
+
+        var clientOptions = AzureKeyVaultSecretStore.CreateClientOptions();
+        Assert.Equal(TimeSpan.FromSeconds(4), clientOptions.Retry.NetworkTimeout);
+        Assert.Equal(1, clientOptions.Retry.MaxRetries);
+        Assert.Equal(TimeSpan.FromMilliseconds(200), clientOptions.Retry.Delay);
+        Assert.Equal(TimeSpan.FromSeconds(1), clientOptions.Retry.MaxDelay);
+        Assert.Equal(Azure.Core.RetryMode.Exponential, clientOptions.Retry.Mode);
+        Assert.NotNull(AzureKeyVaultSecretStore.Create("https://kv-test.vault.azure.net/", "k1"));
     }
 
     [Theory]
@@ -432,6 +440,7 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         Assert.Equal(Npgsql.SslMode.VerifyFull, hostBuilder.SslMode);
         Assert.Equal(ConnectionStringPolicy.DefaultMaxAutoPrepare, hostBuilder.MaxAutoPrepare);
         Assert.Equal(ConnectionStringPolicy.DefaultAutoPrepareMinUsages, hostBuilder.AutoPrepareMinUsages);
+        Assert.Equal(ConnectionStringPolicy.DefaultKeepaliveSeconds, hostBuilder.KeepAlive);
         Assert.False(hostBuilder.IncludeErrorDetail);
     }
 

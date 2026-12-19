@@ -1,7 +1,11 @@
 using Microsoft.AspNetCore.Identity;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
+using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Host.Authentication;
+using Sankrav.Identity.Host.Oidc;
+using Sankrav.Identity.Infrastructure.Oidc;
 using Sankrav.Identity.Infrastructure.Persistence;
 
 namespace Sankrav.Identity.Host.Extensions;
@@ -11,14 +15,16 @@ public static class OpenIddictServerExtensions
     public static IServiceCollection AddIdentityAccountsAndOidc(
         this IServiceCollection services,
         Uri pinnedIssuer,
-        IHostEnvironment environment)
+        IHostEnvironment environment,
+        OidcServerOptions oidcOptions)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(pinnedIssuer);
         ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(oidcOptions);
 
         AddAspNetIdentityAndAuth(services);
-        AddOpenIddictProtocol(services, pinnedIssuer, environment);
+        AddOpenIddictProtocol(services, pinnedIssuer, environment, oidcOptions);
         AddSecretStoreSigningAndEncryption(services);
         return services;
     }
@@ -76,23 +82,39 @@ public static class OpenIddictServerExtensions
     private static void AddOpenIddictProtocol(
         IServiceCollection services,
         Uri pinnedIssuer,
-        IHostEnvironment environment)
+        IHostEnvironment environment,
+        OidcServerOptions oidcOptions)
     {
         services.AddOpenIddict()
             .AddCore(options =>
             {
                 options.UseEntityFrameworkCore()
                     .UseDbContext<IdentityDbContext>();
+
+                options.ReplaceApplicationStore<OpenIddictEntityFrameworkCoreApplication, CachedOpenIddictApplicationStore>(
+                    ServiceLifetime.Scoped);
+                options.ReplaceApplicationManager<OpenIddictEntityFrameworkCoreApplication, SecretStoreApplicationManager>();
+                options.ReplaceAuthorizationStore<OpenIddictEntityFrameworkCoreAuthorization, OidcAuthorizationStore>(
+                    ServiceLifetime.Scoped);
+                options.ReplaceTokenStore<OpenIddictEntityFrameworkCoreToken, OidcTokenStore>(
+                    ServiceLifetime.Scoped);
             })
             .AddServer(options =>
             {
                 options.SetIssuer(pinnedIssuer);
                 options.SetAuthorizationEndpointUris("/connect/authorize")
                     .SetTokenEndpointUris("/connect/token")
-                    .SetJsonWebKeySetEndpointUris("/.well-known/jwks");
+                    .SetEndSessionEndpointUris("/connect/logout");
 
                 options.AllowAuthorizationCodeFlow()
                     .RequireProofKeyForCodeExchange();
+
+                options.SetAuthorizationCodeLifetime(
+                    TimeSpan.FromSeconds(Math.Max(30, oidcOptions.AuthorizationCodeLifetimeSeconds)));
+                options.SetIdentityTokenLifetime(
+                    TimeSpan.FromSeconds(Math.Max(30, oidcOptions.IdTokenLifetimeSeconds)));
+                options.SetAccessTokenLifetime(
+                    TimeSpan.FromSeconds(Math.Max(30, oidcOptions.IdTokenLifetimeSeconds)));
 
                 options.RegisterScopes(
                     OpenIddictConstants.Scopes.OpenId,
@@ -100,9 +122,19 @@ public static class OpenIddictServerExtensions
                     OpenIddictConstants.Scopes.Email,
                     OpenIddictConstants.Scopes.Phone);
 
+                options.AddEventHandler(ValidateAuthorizeRequestHandler.Descriptor);
+                options.AddEventHandler(ApplyAuthorizeErrorPageHandler.Descriptor);
+                options.AddEventHandler(ValidateTokenGrantHandler.Descriptor);
+                options.AddEventHandler(ApplyTokenErrorEnvelopeHandler.Descriptor);
+                options.AddEventHandler(SuppressNonCodeTokenStorageHandler.Descriptor);
+                options.AddEventHandler(NormalizeIdentityTokenHandler.Descriptor);
+                options.AddEventHandler(ValidateEndSessionHandler.Descriptor);
+                options.AddEventHandler(ApplyEndSessionErrorPageHandler.Descriptor);
+
                 var aspNetCore = options.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
-                    .EnableTokenEndpointPassthrough();
+                    .EnableTokenEndpointPassthrough()
+                    .EnableEndSessionEndpointPassthrough();
 
                 // Enforce TLS in Production (restored by ForwardedHeaders from trusted ingress).
                 if (environment.IsDevelopment() || environment.IsEnvironment("Local") || environment.IsEnvironment("Testing"))

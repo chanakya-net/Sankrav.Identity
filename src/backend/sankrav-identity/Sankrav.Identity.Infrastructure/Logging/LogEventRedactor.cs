@@ -18,9 +18,10 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
     [
         with(StringComparer.Ordinal),
         "xinternalservicekey", "authorization", "proxyauthorization", "cookie", "setcookie", "querystring", "form", "formbody",
-        "code", "verificationcode", "confirmationcode", "otp", "otpcode", "pin",
+        "code", "authorizationcode", "codeverifier", "verifier", "codechallenge",
+        "verificationcode", "confirmationcode", "otp", "otpcode", "pin",
         "totpcode", "recoverycode", "recoverycodes",
-        "token", "accesstoken", "refreshtoken", "idtoken", "rawtoken", "bearer",
+        "token", "accesstoken", "refreshtoken", "idtoken", "idtokenhint", "rawtoken", "bearer",
         "password", "secret", "clientsecret", "apikey", "xapikey", "privatekey",
         "signature", "connectionstring", "credential", "credentials", "link", "resetlink",
     ];
@@ -325,7 +326,8 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
 
     [GeneratedRegex(
         """(?<![A-Za-z0-9_])(?<name>[A-Za-z0-9_-]*?(?:token|password|passwd|secret|api[_-]?key)"""
-        + """|x[_-]?internal[_-]?service[_-]?key|pwd|otp|signature|sig|(?:verification|confirmation|otp|reset|sms)[_-]?code)"""
+        + """|x[_-]?internal[_-]?service[_-]?key|pwd|otp|signature|sig|code[_-]?verifier|verifier"""
+        + """|(?:verification|confirmation|otp|reset|sms|authorization)[_-]?code)"""
         + """(?<sep>["']?\s*[=:]\s*)(?:(?<quote>["'])(?!\*\*\*)[^"']*|(?!\*\*\*)[^&\s#;,'"{}\]]+)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NamedSecret();

@@ -19,6 +19,14 @@ public static class QueryBudgets
     public const int SeedBatchTotal = 4; // 1 batch per entity type (switches, keys, clients, accounts)
     public const int FeatureSwitchList = 1;
     public const int FeatureSwitchUpdate = 2; // 1 read + 1 batched write (switch + audit)
+    public const int OidcJwks = 0;
+    public const int OidcAuthorizeNoCookie = 0;
+    public const int OidcAuthorizeWithCookie = 2; // 1 cookie+account read + 1 batched auth/code write
+    public const int OidcCodeRedemption = 2; // 1 joined read + 1 conditional consume+bind write
+    public const int OidcCodeReplay = 2; // 1 joined read + 1 set-based revoke+audit write
+    public const int OidcDisabledClient = 0; // served from bounded registry cache
+    public const int OidcRegistrySeedBatch = 1; // 1 set-based batch upsert
+    public const int OidcPruningChunk = 1; // 1 bounded chunk delete
 
     public static void AssertWithinBudget(string operationName, int actualCount, int maxBudget)
     {

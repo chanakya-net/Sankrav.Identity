@@ -22,29 +22,11 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         """;
 
     public const string SeedKeyReferencesSql = """
-        INSERT INTO public.identity_key_references (key_id, algorithm, state, created_at_utc, state_changed_at_utc)
+        INSERT INTO public.identity_key_references
+            (key_id, algorithm, state, created_at_utc, state_changed_at_utc, activated_at_utc)
         VALUES
-            (@signingKeyId, 'RS256', 'Current', @now, @now)
+            (@signingKeyId, 'RS256', 'Current', @now, @now, @now)
         ON CONFLICT (key_id) DO NOTHING;
-        """;
-
-    public const string SeedClientsSql = """
-        INSERT INTO public."OpenIddictApplications"
-            ("Id", "ApplicationType", "ClientId", "ClientType", "ConsentType", "DisplayName",
-             "Permissions", "PostLogoutRedirectUris", "RedirectUris", "Requirements")
-        VALUES
-            ('10000000-0000-0000-0000-000000000001', 'web', 'stub-web', 'confidential', 'implicit', 'Sankrav Stub Web', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email"]', '["https://stub.sankrav.test/signout-callback"]', '["https://stub.sankrav.test/signin-callback"]', '["ft:pkce"]'),
-            ('10000000-0000-0000-0000-000000000002', 'native', 'stub-native', 'public', 'implicit', 'Sankrav Stub Native', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:phone"]', '["https://stub.sankrav.test/native/logout"]', '["https://stub.sankrav.test/native/callback"]', '["ft:pkce"]'),
-            ('10000000-0000-0000-0000-000000000003', 'web', 'retail-web-local', 'confidential', 'implicit', 'Sankrav Retail Web', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email","scp:phone"]', '["https://retail.sankrav.test/auth/logout-callback"]', '["https://retail.sankrav.test/api/identity/callback"]', '["ft:pkce"]'),
-            ('10000000-0000-0000-0000-000000000004', 'native', 'retail-native-local', 'public', 'implicit', 'Sankrav Retail Mobile', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email","scp:phone"]', '["https://retail.sankrav.test/mobile/logout"]', '["https://retail.sankrav.test/mobile/callback"]', '["ft:pkce"]'),
-            ('10000000-0000-0000-0000-000000000005', 'web', 'garage-web-local', 'confidential', 'implicit', 'Sankrav Garage Web', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email"]', '["https://garage.sankrav.test/auth/logout-callback"]', '["https://garage.sankrav.test/api/identity/callback"]', '["ft:pkce"]'),
-            ('10000000-0000-0000-0000-000000000006', 'native', 'garage-native-local', 'public', 'implicit', 'Sankrav Garage Android', '["ept:authorization","ept:token","gt:authorization_code","rst:code","scp:openid","scp:profile","scp:email"]', '["https://garage.sankrav.test/android/logout"]', '["https://garage.sankrav.test/android/callback"]', '["ft:pkce"]')
-        ON CONFLICT ("ClientId") DO UPDATE
-        SET "DisplayName" = EXCLUDED."DisplayName",
-            "RedirectUris" = EXCLUDED."RedirectUris",
-            "PostLogoutRedirectUris" = EXCLUDED."PostLogoutRedirectUris",
-            "Permissions" = EXCLUDED."Permissions",
-            "Requirements" = EXCLUDED."Requirements";
         """;
 
     // Uses ITU/NANP fictional reserved range (+15550100..0199) so synthetic data never collides with real phones.
@@ -53,22 +35,26 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail", "EmailConfirmed",
              "PhoneNumber", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled",
              "AccessFailedCount", "SecurityStamp", "ConcurrencyStamp", "security_revision",
-             "display_name", "created_at_utc")
+             "display_name", "created_at_utc", "Status")
         VALUES
             ('20000000-0000-0000-0000-000000000001', 'alice@sankrav.test', 'ALICE@SANKRAV.TEST',
              'alice@sankrav.test', 'ALICE@SANKRAV.TEST', true, NULL, false, false, true, 0,
-             'STAMP-ALICE-0001', 'CONC-ALICE-0001', 1, 'Alice Synthetic', @now),
+             'STAMP-ALICE-0001', 'CONC-ALICE-0001', 1, 'Alice Synthetic', @now, 'active'),
             ('20000000-0000-0000-0000-000000000002', 'bob@sankrav.test', 'BOB@SANKRAV.TEST',
              'bob@sankrav.test', 'BOB@SANKRAV.TEST', true, '+15550100002', true, false, true, 0,
-             'STAMP-BOB-0001', 'CONC-BOB-0001', 1, 'Bob Synthetic', @now),
+             'STAMP-BOB-0001', 'CONC-BOB-0001', 1, 'Bob Synthetic', @now, 'active'),
             ('20000000-0000-0000-0000-000000000003', '+15550100003', '+15550100003',
              NULL, NULL, false, '+15550100003', true, false, true, 0,
-             'STAMP-PHONE-0001', 'CONC-PHONE-0001', 1, 'Phone Only Synthetic', @now)
+             'STAMP-PHONE-0001', 'CONC-PHONE-0001', 1, 'Phone Only Synthetic', @now, 'active')
         ON CONFLICT ("Id") DO UPDATE
-        SET "display_name" = EXCLUDED."display_name";
+        SET "display_name" = EXCLUDED."display_name",
+            "Status" = EXCLUDED."Status";
         """;
 
-    public async Task SeedFixturesAsync(string signingKeyId, CancellationToken cancellationToken)
+    public async Task SeedFixturesAsync(
+        string signingKeyId,
+        CancellationToken cancellationToken,
+        string environmentName = "local")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(signingKeyId);
         var now = clock.GetUtcNow();
@@ -83,7 +69,15 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             [new NpgsqlParameter("signingKeyId", signingKeyId), new NpgsqlParameter("now", now)],
             cancellationToken);
 
-        await dbContext.Database.ExecuteSqlRawAsync(SeedClientsSql, cancellationToken);
+        var clientSeeder = new ClientRegistrySeeder(dbContext, clock);
+        var seededClients = await clientSeeder.SeedEnvironmentAsync(
+            environmentName,
+            "system:seed",
+            cancellationToken);
+        if (seededClients.IsError)
+        {
+            throw new InvalidOperationException(seededClients.FirstError.Description);
+        }
 
         await dbContext.Database.ExecuteSqlRawAsync(
             SeedSyntheticAccountsSql,

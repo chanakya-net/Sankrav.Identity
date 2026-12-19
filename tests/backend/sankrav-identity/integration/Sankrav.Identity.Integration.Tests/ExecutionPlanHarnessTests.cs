@@ -121,8 +121,9 @@ public sealed class ExecutionPlanHarnessTests(SharedPostgresFixture fixture)
         AssertExecuted(claimPlan, "Relation Name", "identity_feature_switches");
         var seeds = new[]
         {
-            PlatformSeeder.SeedFeatureSwitchesSql, PlatformSeeder.SeedKeyReferencesSql,
-            PlatformSeeder.SeedClientsSql, PlatformSeeder.SeedSyntheticAccountsSql,
+            PlatformSeeder.SeedFeatureSwitchesSql,
+            PlatformSeeder.SeedKeyReferencesSql,
+            PlatformSeeder.SeedSyntheticAccountsSql,
         };
         for (var j = 0; j < seeds.Length; j++)
         {

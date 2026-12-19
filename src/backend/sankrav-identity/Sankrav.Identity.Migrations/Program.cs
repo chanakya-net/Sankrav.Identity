@@ -14,12 +14,13 @@ public static class Program
         var command = args.Length > 0 ? args[0].ToLowerInvariant() : "migrate";
         var bootstrapSecrets = args.Contains("--bootstrap-local-secrets", StringComparer.OrdinalIgnoreCase);
 
+        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+            ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+            ?? string.Empty;
+
         // Fail-closed allow-list: seeding and destructive resets are allowed ONLY in local/test environments.
         if (command is "seed" or "drop-recreate" or "seed-volume")
         {
-            var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
-                ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-                ?? string.Empty;
             if (!DatabaseOperations.IsAllowedNonProductionEnvironment(env))
             {
                 Console.Error.WriteLine(
@@ -40,13 +41,14 @@ public static class Program
 
         await using var dbContext = IdentityDbContextFactory.CreateDbContext(allowDesignTimeFallback: false);
 
+        var configuredSigningKeyId = Environment.GetEnvironmentVariable("SecretStore__ActiveSigningKeyId")
+            ?? Environment.GetEnvironmentVariable("IDENTITY_SIGNING_KEY_ID");
         var hostSecretOptions = new SecretStoreOptions
         {
             Provider = "LocalFile",
             LocalStorePath = Environment.GetEnvironmentVariable("IDENTITY_HOST_SECRETS_PATH")
                 ?? ".local-secrets/host-secrets.json",
-            ActiveSigningKeyId = Environment.GetEnvironmentVariable("IDENTITY_SIGNING_KEY_ID")
-                ?? "kid-local-2026-01",
+            ActiveSigningKeyId = configuredSigningKeyId ?? "kid-local-2026-01",
             ActiveEncryptionKeyId = Environment.GetEnvironmentVariable("IDENTITY_ENCRYPTION_KEY_ID")
                 ?? "enc-local-2026-01",
             ActiveDataProtectionKeyId = Environment.GetEnvironmentVariable("IDENTITY_DP_KEY_ID")
@@ -63,16 +65,50 @@ public static class Program
         {
             "migrate" => await MigrateAsync(dbContext),
             "apply-grants" => await DatabaseOperations.ApplyGrantsAsync(dbContext),
-            "deploy" => await DeployAsync(dbContext),
+            "deploy" => await DeployAsync(dbContext, configuredSigningKeyId, env),
             "bootstrap-roles" => await DatabaseOperations.BootstrapRolesAsync(dbContext),
             "list-switches" => await DatabaseOperations.ListSwitchesAsync(dbContext),
             "set-switch" => await RunSetSwitchAsync(dbContext, args),
+            "seed-clients" => await RunSeedClientsAsync(dbContext, args),
+            "list-clients" => await DatabaseOperations.ListClientsAsync(dbContext),
+            "set-client-disabled" => await RunSetClientDisabledAsync(dbContext, args),
+            "list-keys" or "register-next-key" or "promote-key" or "retire-key" or "deny-key" =>
+                await RunKeyCommandAsync(dbContext, command, args),
             "seed" => await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
             "drop-recreate" => await DropRecreateAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
             "seed-volume" => await SeedVolumeAsync(dbContext, ParseCount(args, 10_000)),
             "verify-schema" => await VerifySchemaAsync(dbContext),
             _ => FailUnknownCommand(command),
         };
+    }
+
+    private static async Task<int> RunSeedClientsAsync(IdentityDbContext dbContext, string[] args)
+    {
+        var env = ParseOption(args, "--env") ?? "local";
+        var file = ParseOption(args, "--file");
+        var actor = await DatabaseOperations.ResolveAuthenticatedCliActorAsync(dbContext);
+        var seeder = new ClientRegistrySeeder(dbContext, TimeProvider.System);
+        var result = await seeder.SeedEnvironmentAsync(env, actor, CancellationToken.None, file);
+        if (result.IsError)
+        {
+            Console.Error.WriteLine($"Client registry seed failed: {result.FirstError.Code} - {result.FirstError.Description}");
+            return 1;
+        }
+
+        Console.WriteLine($"Seeded {result.Value} reviewed client registrations for environment '{env}'.");
+        return 0;
+    }
+
+    private static async Task<int> RunSetClientDisabledAsync(IdentityDbContext dbContext, string[] args)
+    {
+        if (args.Length < 3 || !bool.TryParse(args[2], out var disabled))
+        {
+            Console.Error.WriteLine("Usage: set-client-disabled <clientId> <true|false> --reason <reason>");
+            return 2;
+        }
+
+        var reason = ParseOption(args, "--reason") ?? string.Empty;
+        return await DatabaseOperations.SetClientDisabledAsync(dbContext, args[1], disabled, reason);
     }
 
     private static async Task<int> RunSetSwitchAsync(IdentityDbContext dbContext, string[] args)
@@ -107,10 +143,70 @@ public static class Program
         return 0;
     }
 
-    private static async Task<int> DeployAsync(IdentityDbContext dbContext)
+    private static Task<int> RunKeyCommandAsync(IdentityDbContext dbContext, string command, string[] args)
     {
+        var overlapHours = ParseEnvInt("OidcServer__KeyOverlapHours", 24);
+        var rotationDays = ParseEnvInt("OidcServer__KeyRotationIntervalDays", 90);
+        return command switch
+        {
+            "list-keys" => KeyRegistryCliOperations.ListKeysAsync(dbContext, rotationDays),
+            "register-next-key" => args.Length >= 2
+                ? KeyRegistryCliOperations.RegisterNextKeyAsync(dbContext, args[1])
+                : Task.FromResult(FailUsage("Usage: register-next-key <keyId>")),
+            "promote-key" => args.Length >= 2
+                ? KeyRegistryCliOperations.PromoteKeyAsync(
+                    dbContext, args[1], args.Contains("--force", StringComparer.OrdinalIgnoreCase), overlapHours)
+                : Task.FromResult(FailUsage("Usage: promote-key <keyId> [--force]")),
+            "retire-key" => args.Length >= 2
+                ? KeyRegistryCliOperations.RetireKeyAsync(
+                    dbContext, args[1], args.Contains("--force", StringComparer.OrdinalIgnoreCase), overlapHours)
+                : Task.FromResult(FailUsage("Usage: retire-key <keyId> [--force]")),
+            "deny-key" => args.Length >= 2
+                ? KeyRegistryCliOperations.DenyKeyAsync(
+                    dbContext,
+                    args[1],
+                    ParseOption(args, "--replacement"),
+                    args.Contains("--force", StringComparer.OrdinalIgnoreCase))
+                : Task.FromResult(FailUsage("Usage: deny-key <keyId> [--replacement <nextKeyId>] [--force]")),
+            _ => Task.FromResult(FailUnknownCommand(command)),
+        };
+    }
+
+    private static int ParseEnvInt(string name, int defaultValue) =>
+        int.TryParse(
+            Environment.GetEnvironmentVariable(name),
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var parsed)
+            ? Math.Max(0, parsed)
+            : defaultValue;
+
+    private static int FailUsage(string usage)
+    {
+        Console.Error.WriteLine(usage);
+        return 2;
+    }
+
+    private static async Task<int> DeployAsync(
+        IdentityDbContext dbContext,
+        string? configuredSigningKeyId,
+        string environmentName)
+    {
+        var signingKeyId = configuredSigningKeyId?.Trim();
+        if (string.IsNullOrWhiteSpace(signingKeyId))
+        {
+            if (!DatabaseOperations.IsAllowedNonProductionEnvironment(environmentName))
+            {
+                Console.Error.WriteLine(
+                    "SecretStore__ActiveSigningKeyId is required for deploy outside Development, Local, or Testing.");
+                return 2;
+            }
+
+            signingKeyId = "kid-local-2026-01";
+        }
+
         await MigrateAsync(dbContext);
         await DatabaseOperations.ApplyGrantsAsync(dbContext);
+        await KeyRegistryCliOperations.EnsureBootstrapKeyIfEmptyAsync(dbContext, signingKeyId);
         return await VerifySchemaAsync(dbContext);
     }
 
@@ -193,7 +289,8 @@ public static class Program
     {
         Console.Error.WriteLine(
             $"Unknown command '{command}'. Supported: " +
-            "migrate, apply-grants, deploy, bootstrap-roles, list-switches, set-switch, seed, drop-recreate, seed-volume, verify-schema.");
+            "migrate, apply-grants, deploy, bootstrap-roles, list-switches, set-switch, " +
+            "seed-clients, list-clients, set-client-disabled, seed, drop-recreate, seed-volume, verify-schema.");
         return 2;
     }
 }

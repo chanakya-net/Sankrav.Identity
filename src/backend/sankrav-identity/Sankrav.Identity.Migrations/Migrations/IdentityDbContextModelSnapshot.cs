@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219110448_UseSystemRowVersions";
+    public override string LastMigrationId => "20261219151656_AddSigningKeyVerifiedAtUtc";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -384,6 +384,119 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OpenIddictTokens");
             });
 
+        modelBuilder.Entity("Sankrav.Identity.Domain.Entities.ClientRegistration", b =>
+            {
+                b.Property<string>("ApplicationId")
+                    .HasColumnType("text")
+                    .HasColumnName("application_id");
+
+                b.Property<string>("BackchannelLogoutUri")
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)")
+                    .HasColumnName("backchannel_logout_uri");
+
+                b.Property<string>("ClientId")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("client_id");
+
+                b.Property<string>("ClientType")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("client_type");
+
+                b.Property<bool>("Disabled")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("disabled");
+
+                b.Property<string>("DisplayName")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("display_name");
+
+                b.Property<string>("Environment")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("environment");
+
+                b.Property<string>("EventEndpointUri")
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)")
+                    .HasColumnName("event_endpoint_uri");
+
+                b.PrimitiveCollection<string[]>("KeyReferences")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("key_references");
+
+                b.PrimitiveCollection<string[]>("LogoutUris")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("logout_uris");
+
+                b.Property<string>("Owner")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("owner");
+
+                b.Property<string>("Platform")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("platform");
+
+                b.Property<string>("Product")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("product");
+
+                b.PrimitiveCollection<string[]>("RedirectUris")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("redirect_uris");
+
+                b.PrimitiveCollection<string[]>("Scopes")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("scopes");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<string>("UpdatedBy")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("updated_by");
+
+                b.Property<uint>("xmin")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("ApplicationId");
+
+                b.HasIndex("ClientId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_identity_client_registrations_client_id");
+
+                b.HasIndex("Product", "Platform", "Environment")
+                    .IsUnique()
+                    .HasDatabaseName("ux_identity_client_registrations_product_platform_env");
+
+                b.ToTable("identity_client_registrations");
+            });
+
         modelBuilder.Entity("Sankrav.Identity.Domain.Entities.DeliveryMessage", b =>
             {
                 b.Property<Guid>("Id")
@@ -551,6 +664,10 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(128)")
                     .HasColumnName("key_id");
 
+                b.Property<DateTimeOffset?>("ActivatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("activated_at_utc");
+
                 b.Property<string>("Algorithm")
                     .IsRequired()
                     .HasMaxLength(32)
@@ -560,6 +677,14 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at_utc");
+
+                b.Property<DateTimeOffset?>("DeniedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("denied_at_utc");
+
+                b.Property<DateTimeOffset?>("RetiredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("retired_at_utc");
 
                 b.Property<string>("State")
                     .IsRequired()
@@ -571,9 +696,63 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("state_changed_at_utc");
 
+                b.Property<DateTimeOffset?>("VerifiedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("verified_at_utc");
+
                 b.HasKey("KeyId");
 
                 b.ToTable("identity_key_references");
+            });
+
+        modelBuilder.Entity("Sankrav.Identity.Domain.Entities.SessionClientBinding", b =>
+            {
+                b.Property<string>("SessionId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("session_id");
+
+                b.Property<string>("ClientId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("client_id");
+
+                b.Property<string>("Amr")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("amr");
+
+                b.Property<DateTimeOffset>("AuthTimeUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("auth_time_utc");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTimeOffset>("LastIssuedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_issued_at_utc");
+
+                b.Property<DateTimeOffset?>("RevokedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("revoked_at_utc");
+
+                b.Property<long>("SecurityRevision")
+                    .HasColumnType("bigint")
+                    .HasColumnName("security_revision");
+
+                b.Property<Guid>("Subject")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject");
+
+                b.HasKey("SessionId", "ClientId");
+
+                b.HasIndex("Subject", "SessionId")
+                    .HasDatabaseName("ix_identity_session_client_bindings_subject_session");
+
+                b.ToTable("identity_session_client_bindings");
             });
 
         modelBuilder.Entity("Sankrav.Identity.Infrastructure.Persistence.IdentityApplicationUser", b =>

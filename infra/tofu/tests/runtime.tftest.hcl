@@ -62,20 +62,21 @@ mock_provider "azurerm" {
 }
 
 variables {
-  environment              = "production"
-  tenant_id                = "11111111-1111-1111-1111-111111111111"
-  host_image               = "example.azurecr.io/host:fixture"
-  worker_image             = "example.azurecr.io/worker:fixture"
-  migrations_image         = "example.azurecr.io/migrations:fixture"
-  active_signing_key_id    = "sign"
-  active_encryption_key_id = "encrypt"
-  active_dp_key_id         = "dp"
-  expected_migration_id    = "baseline"
-  postgres_admin_password  = "Local-only-Fixture7"
-  acr_resource_id          = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/fixture/providers/Microsoft.ContainerRegistry/registries/example"
-  acr_login_server         = "example.azurecr.io"
-  monitor_action_group_id  = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/fixture/providers/Microsoft.Insights/actionGroups/fixture"
-  breach_file              = "/app/passwords.txt"
+  environment                  = "production"
+  tenant_id                    = "11111111-1111-1111-1111-111111111111"
+  host_image                   = "example.azurecr.io/host:fixture"
+  worker_image                 = "example.azurecr.io/worker:fixture"
+  migrations_image             = "example.azurecr.io/migrations:fixture"
+  active_signing_key_id        = "sign"
+  active_encryption_key_id     = "encrypt"
+  active_dp_key_id             = "dp"
+  expected_migration_id        = "baseline"
+  postgres_admin_password      = "Local-only-Fixture7"
+  acr_resource_id              = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/fixture/providers/Microsoft.ContainerRegistry/registries/example"
+  acr_login_server             = "example.azurecr.io"
+  monitor_action_group_id      = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/fixture/providers/Microsoft.Insights/actionGroups/fixture"
+  breach_file                  = "/app/passwords.txt"
+  enable_signing_key_log_alert = true
 }
 
 run "scale" {
@@ -89,9 +90,14 @@ run "scale" {
       azurerm_container_app.host.template[0].container[0].memory == "4Gi" &&
       azurerm_container_app.worker.template[0].container[0].memory == "2Gi" &&
       local.runtime_env.host.DOTNET_GCHeapHardLimitPercent == "0x41" &&
-      local.runtime_env.host.DOTNET_gcServer == "1" && local.runtime_env.worker.DOTNET_gcServer == "0"
+      local.runtime_env.host.DOTNET_gcServer == "1" && local.runtime_env.worker.DOTNET_gcServer == "0" &&
+      length(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded) == 1 &&
+      azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].severity == 1 &&
+      azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].skip_query_validation &&
+      azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].scopes[0] == azurerm_log_analytics_workspace.identity.id &&
+      strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].criteria[0].query, "Signing key unavailable:")
     )
-    error_message = "Consumption sizing or GC policy drifted."
+    error_message = "Consumption sizing, GC policy, or signing-key alert drifted."
   }
   assert {
     condition = length([for r in azurerm_network_security_group.apps_egress.security_rule :
@@ -140,6 +146,9 @@ run "dedicated" {
 
 run "defaults" {
   command = plan
+  variables {
+    enable_signing_key_log_alert = false
+  }
   assert {
     condition = (
       azurerm_container_app.host.template[0].container[0].cpu == 0.25 &&
@@ -151,9 +160,10 @@ run "defaults" {
       length(azapi_resource_action.unbind_issuer) == 0 &&
       length([for r in azurerm_network_security_group.apps_egress.security_rule :
         r.name if r.destination_address_prefix == "AzurePlatformDNS" && r.destination_port_range == "53" &&
-      r.protocol == "*" && r.access == "Allow" && r.direction == "Outbound"]) == 1
+      r.protocol == "*" && r.access == "Allow" && r.direction == "Outbound"]) == 1 &&
+      length(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded) == 0
     )
-    error_message = "Default sizing, private Worker, TLS or platform DNS drifted."
+    error_message = "Default sizing, private Worker, TLS, platform DNS or deferred signing-key alert drifted."
   }
 }
 

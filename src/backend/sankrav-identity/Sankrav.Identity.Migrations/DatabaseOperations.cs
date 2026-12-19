@@ -199,7 +199,74 @@ public static class DatabaseOperations
         return 0;
     }
 
-    private static async Task<string> ResolveAuthenticatedCliActorAsync(IdentityDbContext dbContext)
+    public static async Task<int> ListClientsAsync(IdentityDbContext dbContext)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        var clients = await dbContext.ClientRegistrations
+            .AsNoTracking()
+            .OrderBy(x => x.Environment)
+            .ThenBy(x => x.ClientId)
+            .ToListAsync();
+        foreach (var item in clients)
+        {
+            Console.WriteLine(
+                $"{item.ClientId} ({item.Product}/{item.Platform}/{item.Environment}, {item.ClientType}, " +
+                $"owner={item.Owner}, disabled={item.Disabled})");
+        }
+
+        return 0;
+    }
+
+    public static async Task<int> SetClientDisabledAsync(
+        IdentityDbContext dbContext,
+        string clientId,
+        bool disabled,
+        string reason)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(reason))
+        {
+            Console.Error.WriteLine("Both clientId and --reason are required.");
+            return 2;
+        }
+
+        var actor = await ResolveAuthenticatedCliActorAsync(dbContext);
+        var now = DateTimeOffset.UtcNow;
+        var normalizedId = clientId.Trim();
+        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            """
+            WITH changed AS (
+              UPDATE public.identity_client_registrations
+              SET disabled = @disabled, updated_by = @actor, updated_at_utc = @now
+              WHERE client_id = @client_id
+              RETURNING client_id
+            ), audit AS (
+              INSERT INTO public.account_audit (actor, method, outcome, recorded)
+              SELECT NULL, 'client_registry', @outcome, @now FROM changed
+            )
+            SELECT EXISTS(
+              SELECT 1 FROM changed CROSS JOIN LATERAL pg_notify('identity_client_registry_changed', client_id)
+            );
+            """,
+            conn);
+        cmd.Parameters.AddWithValue("disabled", disabled);
+        cmd.Parameters.AddWithValue("actor", actor);
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("client_id", normalizedId);
+        cmd.Parameters.AddWithValue("outcome", disabled ? $"disable:{normalizedId}" : $"enable:{normalizedId}");
+        if (await cmd.ExecuteScalarAsync() is not true)
+        {
+            Console.Error.WriteLine($"Client '{normalizedId}' was not found.");
+            return 1;
+        }
+
+        Console.WriteLine($"Client '{normalizedId}' disabled={disabled} updated by '{actor}'.");
+        return 0;
+    }
+
+    internal static async Task<string> ResolveAuthenticatedCliActorAsync(IdentityDbContext dbContext)
     {
         await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
         await conn.OpenAsync();

@@ -1,4 +1,5 @@
 using Sankrav.Identity.Application.Accounts;
+using Sankrav.Identity.Application.Oidc;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Sankrav.Identity.Application.Features.Health;
@@ -20,6 +21,9 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(services);
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, includeInternalTypes: true);
         services.AddSingleton<ReadinessCache>();
+        services.AddSingleton<ISubjectProvider, ImmutableSubjectProvider>();
+        services.AddSingleton<ISessionProvider, MinimalSessionProvider>();
+        services.AddSingleton<OidcClaimsBuilder>();
         return services;
     }
 }

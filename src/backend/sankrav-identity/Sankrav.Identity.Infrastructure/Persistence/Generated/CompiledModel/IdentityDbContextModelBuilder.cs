@@ -12,7 +12,7 @@ namespace Sankrav.Identity.Infrastructure.Persistence.Generated.CompiledModel;
 public partial class IdentityDbContextModel
 {
     private IdentityDbContextModel()
-        : base(skipDetectChanges: false, modelId: new Guid("0c22782f-f059-4a4b-8141-0f9826c39105"), entityTypeCount: 16)
+        : base(skipDetectChanges: false, modelId: new Guid("9dee93b3-0596-4844-98f2-d9afdc0b983c"), entityTypeCount: 18)
     {
     }
 
@@ -29,10 +29,12 @@ public partial class IdentityDbContextModel
         var openIddictEntityFrameworkCoreAuthorization = OpenIddictEntityFrameworkCoreAuthorizationEntityType.Create(this);
         var openIddictEntityFrameworkCoreScope = OpenIddictEntityFrameworkCoreScopeEntityType.Create(this);
         var openIddictEntityFrameworkCoreToken = OpenIddictEntityFrameworkCoreTokenEntityType.Create(this);
+        var clientRegistration = ClientRegistrationEntityType.Create(this);
         var deliveryMessage = DeliveryMessageEntityType.Create(this);
         var featureSwitch = FeatureSwitchEntityType.Create(this);
         var featureSwitchAudit = FeatureSwitchAuditEntityType.Create(this);
         var keyReferenceRecord = KeyReferenceRecordEntityType.Create(this);
+        var sessionClientBinding = SessionClientBindingEntityType.Create(this);
         var identityApplicationUser = IdentityApplicationUserEntityType.Create(this);
 
         IdentityRoleClaimEntityType.CreateForeignKey1(identityRoleClaim, identityRole);
@@ -56,10 +58,12 @@ public partial class IdentityDbContextModel
         OpenIddictEntityFrameworkCoreAuthorizationEntityType.CreateAnnotations(openIddictEntityFrameworkCoreAuthorization);
         OpenIddictEntityFrameworkCoreScopeEntityType.CreateAnnotations(openIddictEntityFrameworkCoreScope);
         OpenIddictEntityFrameworkCoreTokenEntityType.CreateAnnotations(openIddictEntityFrameworkCoreToken);
+        ClientRegistrationEntityType.CreateAnnotations(clientRegistration);
         DeliveryMessageEntityType.CreateAnnotations(deliveryMessage);
         FeatureSwitchEntityType.CreateAnnotations(featureSwitch);
         FeatureSwitchAuditEntityType.CreateAnnotations(featureSwitchAudit);
         KeyReferenceRecordEntityType.CreateAnnotations(keyReferenceRecord);
+        SessionClientBindingEntityType.CreateAnnotations(sessionClientBinding);
         IdentityApplicationUserEntityType.CreateAnnotations(identityApplicationUser);
 
         AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn);

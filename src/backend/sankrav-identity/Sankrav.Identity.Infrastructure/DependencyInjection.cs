@@ -1,8 +1,7 @@
 using Sankrav.Identity.Application;
 using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Infrastructure.Oidc;
 using Sankrav.Identity.Application.Accounts;
-using Azure.Identity;
-using Azure.Security.KeyVault.Secrets;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +54,7 @@ public static class DependencyInjection
             services.AddSingleton<CredentialWriter>();
             services.AddScoped<ProofIssuer>();
             services.AddScoped<IAccountStore, AccountStore>();
+            services.AddOidcInfrastructure(configuration);
         }
         RegisterSecretsAndDataProtection(services, environment, roleKind);
         RegisterDeliveryAndObservability(services, environment, platformOptions);
@@ -161,9 +161,8 @@ public static class DependencyInjection
                     throw new InvalidOperationException("SecretStore:KeyVaultUri is required for AzureKeyVault.");
                 }
 
-                var client = new SecretClient(new Uri(vaultUri, UriKind.Absolute), new DefaultAzureCredential());
-                return new AzureKeyVaultSecretStore(
-                    client,
+                return AzureKeyVaultSecretStore.Create(
+                    vaultUri,
                     secretOptions.Value.HealthProbeSecretName);
             }
 

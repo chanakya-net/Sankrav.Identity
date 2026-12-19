@@ -73,32 +73,46 @@ public sealed class CachedDiscoveryDocumentService : IDisposable
 
     private static string BuildDocumentJson(string issuer)
     {
-        using var stream = new MemoryStream(512);
+        using var stream = new MemoryStream(1024);
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
             writer.WriteString("issuer", issuer);
             writer.WriteString("authorization_endpoint", $"{issuer}/connect/authorize");
             writer.WriteString("token_endpoint", $"{issuer}/connect/token");
+            writer.WriteString("end_session_endpoint", $"{issuer}/connect/logout");
             writer.WriteString("jwks_uri", $"{issuer}/.well-known/jwks");
-            writer.WriteStartArray("response_types_supported");
-            writer.WriteStringValue("code");
-            writer.WriteEndArray();
-            writer.WriteStartArray("grant_types_supported");
-            writer.WriteStringValue("authorization_code");
-            writer.WriteEndArray();
-            writer.WriteStartArray("code_challenge_methods_supported");
-            writer.WriteStringValue("S256");
-            writer.WriteEndArray();
-            writer.WriteStartArray("id_token_signing_alg_values_supported");
-            writer.WriteStringValue("RS256");
-            writer.WriteEndArray();
-            writer.WriteStartArray("subject_types_supported");
-            writer.WriteStringValue("public");
-            writer.WriteEndArray();
+            WriteStringArray(writer, "response_types_supported", ["code"]);
+            WriteStringArray(writer, "grant_types_supported", ["authorization_code"]);
+            WriteStringArray(writer, "code_challenge_methods_supported", ["S256"]);
+            WriteStringArray(writer, "id_token_signing_alg_values_supported", ["RS256"]);
+            WriteStringArray(writer, "subject_types_supported", ["public"]);
+            WriteStringArray(writer, "scopes_supported", ["openid", "profile", "email", "phone"]);
+            WriteStringArray(
+                writer,
+                "token_endpoint_auth_methods_supported",
+                ["client_secret_basic", "client_secret_post", "none"]);
+            WriteStringArray(
+                writer,
+                "claims_supported",
+                [
+                    "sub", "sid", "auth_time", "amr", "security_revision",
+                    "name", "email", "email_verified", "phone_number", "phone_number_verified",
+                ]);
             writer.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static void WriteStringArray(Utf8JsonWriter writer, string name, string[] values)
+    {
+        writer.WriteStartArray(name);
+        foreach (var value in values)
+        {
+            writer.WriteStringValue(value);
+        }
+
+        writer.WriteEndArray();
     }
 }

@@ -97,13 +97,21 @@ public sealed class WorkerIntegrationTests(SharedPostgresFixture fixture) : IDis
         await using var verifyConn = new NpgsqlConnection(db.WorkerRuntimeConnectionString);
         await verifyConn.OpenAsync();
         await using var verifyCmd = new NpgsqlCommand(
-            "SELECT status, attempt_count FROM public.identity_delivery_sink_messages WHERE id = @id",
+            "SELECT status || ':' || attempt_count FROM public.identity_delivery_sink_messages WHERE id = @id",
             verifyConn);
         verifyCmd.Parameters.AddWithValue("id", messageId);
-        await using var reader = await verifyCmd.ExecuteReaderAsync();
-        Assert.True(await reader.ReadAsync());
-        Assert.Equal("Delivered", reader.GetString(0));
-        Assert.Equal(1, reader.GetInt32(1));
+        var outcome = string.Empty;
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (outcome != "Delivered:1" && DateTimeOffset.UtcNow < deadline)
+        {
+            outcome = (string?)await verifyCmd.ExecuteScalarAsync() ?? string.Empty;
+            if (outcome != "Delivered:1")
+            {
+                await Task.Delay(50);
+            }
+        }
+
+        Assert.Equal("Delivered:1", outcome);
     }
 
     [Fact]

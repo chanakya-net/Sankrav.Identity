@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Sankrav.Identity.Application.Features.Health;
 using Sankrav.Identity.Infrastructure.Observability;
+using Sankrav.Identity.Infrastructure.Oidc;
 using Sankrav.Identity.Infrastructure.Persistence;
 using Sankrav.Identity.Infrastructure.Secrets;
 
@@ -23,6 +24,11 @@ public sealed class KeyRingWarmupHostedService(
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
+        await using (var scope = scopeFactory.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetService<RegistryNotificationHub>()?.RegisterKeyChangeHandler(RefreshAsync);
+        }
+
         await RefreshAsync(cancellationToken);
         IdentityTelemetry.DeploymentMarkersCounter.Add(1);
         await base.StartAsync(cancellationToken);
@@ -35,7 +41,7 @@ public sealed class KeyRingWarmupHostedService(
             for (var tick = 0; tick < 60; tick++)
             {
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
-                if (!keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy)
+                if (!keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy || credentials.NeedsFastRetry)
                 {
                     break;
                 }

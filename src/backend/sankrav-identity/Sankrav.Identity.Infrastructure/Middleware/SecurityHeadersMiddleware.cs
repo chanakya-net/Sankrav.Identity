@@ -6,6 +6,9 @@ namespace Sankrav.Identity.Infrastructure.Middleware;
 
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
+    public const string OidcFormActionOriginItemKey = "Sankrav.Identity.OidcFormActionOrigin";
+    public const string MetadataCacheControlItemKey = "Sankrav.Identity.MetadataCacheControl";
+
     public const string ContentSecurityPolicyValue =
         "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -33,9 +36,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         var headers = context.Response.Headers;
-        headers[HeaderNames.ContentSecurityPolicy] = context.Request.Path.StartsWithSegments("/Account")
-            ? ContentSecurityPolicyValue + "; script-src 'self'; style-src 'self'"
-            : ContentSecurityPolicyValue;
+        headers[HeaderNames.ContentSecurityPolicy] = BuildCsp(context);
         headers[HeaderNames.XFrameOptions] = FrameOptionsValue;
         headers[HeaderNames.XContentTypeOptions] = ContentTypeOptionsValue;
         headers["Referrer-Policy"] = ReferrerPolicyValue;
@@ -48,13 +49,40 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
         if (context.Response.StatusCode == 200 && IsCacheableMetadataPath(context.Request.Path))
         {
-            headers[HeaderNames.CacheControl] = DiscoveryCacheControlValue;
+            var customCache = context.Items.Count > 0
+                && context.Items.TryGetValue(MetadataCacheControlItemKey, out var ccObj)
+                && ccObj is string cc && !string.IsNullOrEmpty(cc)
+                ? cc
+                : DiscoveryCacheControlValue;
+            headers[HeaderNames.CacheControl] = customCache;
         }
         else
         {
             headers[HeaderNames.CacheControl] = SensitiveCacheControlValue;
             headers[HeaderNames.Pragma] = "no-cache";
         }
+    }
+
+    private static string BuildCsp(HttpContext context)
+    {
+        if (!context.Request.Path.StartsWithSegments("/Account"))
+        {
+            return ContentSecurityPolicyValue;
+        }
+
+        if (context.Items.Count > 0
+            && context.Items.TryGetValue(OidcFormActionOriginItemKey, out var originObj)
+            && originObj is string origin
+            && !string.IsNullOrEmpty(origin))
+        {
+            return string.Concat(
+                ContentSecurityPolicyValue,
+                " ",
+                origin,
+                "; script-src 'self'; style-src 'self'");
+        }
+
+        return ContentSecurityPolicyValue + "; script-src 'self'; style-src 'self'";
     }
 
     private static bool IsCacheableMetadataPath(PathString path) =>

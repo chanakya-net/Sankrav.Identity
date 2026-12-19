@@ -22,7 +22,7 @@ resource "azurerm_monitor_diagnostic_setting" "platform" {
 
 variable "monitor_action_group_id" {
   type        = string
-  description = "Existing Azure Monitor action group receiving restart incidents."
+  description = "Existing Azure Monitor action group receiving restart and signing-key incidents."
 }
 
 resource "azurerm_monitor_metric_alert" "restarts" {
@@ -46,5 +46,37 @@ resource "azurerm_monitor_metric_alert" "restarts" {
   }
   action {
     action_group_id = var.monitor_action_group_id
+  }
+}
+
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "signing_key_degraded" {
+  count                 = var.enable_signing_key_log_alert ? 1 : 0
+  name                  = "identity-${var.environment}-host-signing-key-degraded"
+  resource_group_name   = azurerm_resource_group.identity.name
+  location              = azurerm_resource_group.identity.location
+  scopes                = [azurerm_log_analytics_workspace.identity.id]
+  description           = "Alerts when Host loses signing keys, retains a fallback key set, serves a partial JWKS set, or skips an unreadable key."
+  severity              = 1
+  evaluation_frequency  = "PT1M"
+  window_duration       = "PT5M"
+  skip_query_validation = true
+
+  criteria {
+    query                   = <<-KQL
+      ContainerAppConsoleLogs_CL
+      | where ContainerAppName_s == "${azurerm_container_app.host.name}"
+      | where Log_s has_any ("Signing key unavailable:", "retaining non-denied", "Skipping unreadable non-active signing key", "retaining verified JWKS set", "serving partial JWKS set")
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  action {
+    action_groups = [var.monitor_action_group_id]
   }
 }

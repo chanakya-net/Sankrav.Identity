@@ -71,6 +71,63 @@ internal sealed class KeyReferenceRecordConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.State).HasColumnName("state").HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
         builder.Property(x => x.StateChangedAtUtc).HasColumnName("state_changed_at_utc");
+        builder.Property(x => x.ActivatedAtUtc).HasColumnName("activated_at_utc");
+        builder.Property(x => x.RetiredAtUtc).HasColumnName("retired_at_utc");
+        builder.Property(x => x.DeniedAtUtc).HasColumnName("denied_at_utc");
+        builder.Property(x => x.VerifiedAtUtc).HasColumnName("verified_at_utc");
+    }
+}
+
+internal sealed class ClientRegistrationConfiguration : IEntityTypeConfiguration<ClientRegistration>
+{
+    public void Configure(EntityTypeBuilder<ClientRegistration> builder)
+    {
+        builder.ToTable("identity_client_registrations");
+        builder.HasKey(x => x.ApplicationId);
+        builder.Property(x => x.ApplicationId).HasColumnName("application_id").IsRequired();
+        builder.Property(x => x.ClientId).HasColumnName("client_id").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.Product).HasColumnName("product").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.Platform).HasColumnName("platform").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.Environment).HasColumnName("environment").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.ClientType).HasColumnName("client_type").HasMaxLength(32).IsRequired();
+        builder.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(128).IsRequired();
+        builder.PrimitiveCollection(x => x.RedirectUris).HasColumnName("redirect_uris").IsRequired();
+        builder.PrimitiveCollection(x => x.LogoutUris).HasColumnName("logout_uris").IsRequired();
+        builder.Property(x => x.BackchannelLogoutUri).HasColumnName("backchannel_logout_uri").HasMaxLength(1024);
+        builder.Property(x => x.EventEndpointUri).HasColumnName("event_endpoint_uri").HasMaxLength(1024);
+        builder.PrimitiveCollection(x => x.Scopes).HasColumnName("scopes").IsRequired();
+        builder.PrimitiveCollection(x => x.KeyReferences).HasColumnName("key_references").IsRequired();
+        builder.Property(x => x.Owner).HasColumnName("owner").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.Disabled).HasColumnName("disabled").HasDefaultValue(false).IsRequired();
+        builder.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(120).IsRequired();
+        builder.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+        builder.Property<uint>("xmin").IsRowVersion();
+        builder.HasIndex(x => x.ClientId)
+            .IsUnique()
+            .HasDatabaseName("ux_identity_client_registrations_client_id");
+        builder.HasIndex(x => new { x.Product, x.Platform, x.Environment })
+            .IsUnique()
+            .HasDatabaseName("ux_identity_client_registrations_product_platform_env");
+    }
+}
+
+internal sealed class SessionClientBindingConfiguration : IEntityTypeConfiguration<SessionClientBinding>
+{
+    public void Configure(EntityTypeBuilder<SessionClientBinding> builder)
+    {
+        builder.ToTable("identity_session_client_bindings");
+        builder.HasKey(x => new { x.SessionId, x.ClientId });
+        builder.Property(x => x.SessionId).HasColumnName("session_id").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.ClientId).HasColumnName("client_id").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.Subject).HasColumnName("subject").IsRequired();
+        builder.Property(x => x.AuthTimeUtc).HasColumnName("auth_time_utc").IsRequired();
+        builder.Property(x => x.Amr).HasColumnName("amr").HasMaxLength(256).IsRequired();
+        builder.Property(x => x.SecurityRevision).HasColumnName("security_revision").IsRequired();
+        builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+        builder.Property(x => x.LastIssuedAtUtc).HasColumnName("last_issued_at_utc").IsRequired();
+        builder.Property(x => x.RevokedAtUtc).HasColumnName("revoked_at_utc");
+        builder.HasIndex(x => new { x.Subject, x.SessionId })
+            .HasDatabaseName("ix_identity_session_client_bindings_subject_session");
     }
 }
 

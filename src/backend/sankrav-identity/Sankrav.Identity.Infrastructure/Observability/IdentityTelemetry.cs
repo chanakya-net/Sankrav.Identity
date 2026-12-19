@@ -29,6 +29,27 @@ public static class IdentityTelemetry
     public static readonly Counter<long> DeploymentMarkersCounter =
         Meter.CreateCounter<long>("identity.deployment.markers");
 
+    public static readonly Counter<long> OidcAuthorizeCounter =
+        Meter.CreateCounter<long>("identity.oidc.authorize");
+
+    public static readonly Counter<long> OidcTokenRedemptionCounter =
+        Meter.CreateCounter<long>("identity.oidc.token.redemptions");
+
+    public static readonly Counter<long> OidcCodeReplayCounter =
+        Meter.CreateCounter<long>("identity.oidc.code.replays");
+
+    public static readonly Counter<long> OidcDisabledClientCounter =
+        Meter.CreateCounter<long>("identity.oidc.client.disabled_hits");
+
+    public static readonly Counter<long> OidcJwksRequestCounter =
+        Meter.CreateCounter<long>("identity.oidc.jwks.requests");
+
+    public static readonly Counter<long> OidcKeyMissCounter =
+        Meter.CreateCounter<long>("identity.oidc.keys.misses");
+
+    public static readonly Histogram<double> OidcRedemptionLatencyMs =
+        Meter.CreateHistogram<double>("identity.oidc.token.redemption.duration_ms", unit: "ms");
+
     public static void ConfigureTraceQueue(OtlpExporterOptions exporter)
     {
         ArgumentNullException.ThrowIfNull(exporter);

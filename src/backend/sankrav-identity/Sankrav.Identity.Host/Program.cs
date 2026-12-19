@@ -94,6 +94,7 @@ public sealed class Program
         HealthEndpoints.UseHealthBranch(app);
 
         LimitAccountForms(app);
+        OidcMetadataEndpoints.UseCodeBatchGuard(app);
         app.UseStaticFiles();
         app.UseRouting();
         app.UseCors(IdentityHostExtensions.DefaultDenyCorsPolicy);
@@ -102,12 +103,7 @@ public sealed class Program
         app.UseAuthorization();
         app.UseAntiforgery();
 
-        // Cached discovery document from pinned issuer (0 database round trips per Stage 2 PM10).
-        app.MapGet("/.well-known/openid-configuration", (CachedDiscoveryDocumentService discovery) =>
-        {
-            var bytes = discovery.GetDocumentBytes();
-            return Results.Bytes(bytes, contentType: "application/json; charset=utf-8");
-        });
+        OidcMetadataEndpoints.MapOidcMetadata(app);
 
         app.MapControllers();
         app.MapRazorPages().RequireRateLimiting("account-pages");

@@ -6,4 +6,5 @@ public enum SigningKeyState
     Current = 1,
     Previous = 2,
     Denied = 3,
+    Retired = 4,
 }

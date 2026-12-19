@@ -206,3 +206,8 @@ variable "issuer_dns_zone" {
   type        = object({ name = string, resource_group = string })
   default     = null
 }
+
+variable "enable_signing_key_log_alert" {
+  type        = bool
+  description = "Required explicit choice: set false only on the initial fresh-workspace apply before ContainerAppConsoleLogs_CL exists, then set true in steady state."
+}
