@@ -1,3 +1,5 @@
+mock_provider "azapi" {}
+
 mock_provider "azurerm" {
   mock_resource "azurerm_subnet" {
     defaults = {
@@ -92,8 +94,9 @@ run "scale" {
     error_message = "Consumption sizing or GC policy drifted."
   }
   assert {
-    condition = alltrue([for r in azurerm_network_security_group.apps_egress.security_rule :
-    r.source_address_prefix == local.worker_subnet if startswith(r.name, "AllowApprovedProvider")])
+    condition = length([for r in azurerm_network_security_group.apps_egress.security_rule :
+      r.name if startswith(r.name, "AllowApprovedProvider") && r.source_address_prefix == local.worker_subnet &&
+    r.destination_address_prefix == "192.0.2.0/24"]) == 1
     error_message = "Provider destinations must be restricted to the worker."
   }
 }
@@ -113,8 +116,44 @@ run "dedicated" {
       azurerm_container_app.host.workload_profile_name == "memory" &&
       local.runtime_env.host.DOTNET_GCHeapHardLimitPercent == "0x3C" &&
       length(azurerm_container_app_custom_domain.issuer) == 1 &&
-      length(azurerm_container_app_environment_managed_certificate.issuer) == 1
+      length(azurerm_container_app_environment_managed_certificate.issuer) == 1 &&
+      azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].bindingType == "SniEnabled" &&
+      azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].name == "accounts.example.org" &&
+      azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].certificateId == azurerm_container_app_environment_managed_certificate.issuer[0].id
     )
     error_message = "Dedicated sizing or issuer binding drifted."
   }
+}
+
+run "defaults" {
+  command = plan
+  assert {
+    condition = (
+      azurerm_container_app.host.template[0].container[0].cpu == 0.25 &&
+      azurerm_container_app.host.template[0].container[0].memory == "0.5Gi" &&
+      azurerm_container_app.worker.template[0].container[0].cpu == 0.25 &&
+      azurerm_container_app.worker.template[0].container[0].memory == "0.5Gi" &&
+      azurerm_container_app_environment.worker.internal_load_balancer_enabled &&
+      length(azapi_update_resource.issuer_tls) == 0 &&
+      length([for r in azurerm_network_security_group.apps_egress.security_rule :
+        r.name if r.destination_address_prefix == "AzurePlatformDNS" && r.destination_port_range == "53" &&
+      r.protocol == "*" && r.access == "Allow" && r.direction == "Outbound"]) == 1
+    )
+    error_message = "Default sizing, private Worker, TLS or platform DNS drifted."
+  }
+}
+
+run "invalid_region" {
+  command = plan
+  variables { location = "Central India" }
+  expect_failures = [var.location]
+}
+
+run "unschedulable_dedicated" {
+  command = plan
+  variables {
+    runtime_cpu          = { host = 4, worker = 4 }
+    dedicated_memory_gib = { host = 4, worker = 4 }
+  }
+  expect_failures = [azurerm_container_app.host, azurerm_container_app.worker]
 }

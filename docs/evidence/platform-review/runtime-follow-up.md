@@ -61,8 +61,8 @@ They do not establish a leak or prove spare capacity.
   preserved the two committed audits. The generated idempotent script does not create physical xmin columns.
   It ran twice on an empty database. The [authorization lookup](plans/runtime-authorization.json) and
   [claim plan](plans/runtime-claim.json) include an indexed lookup and an executed SMS switch check.
-- Cancellation tests preserved completed deliveries, retained in-flight attempt accounting and released
-  unsent reservations. Crash or provider ambiguity can still duplicate a send. The separate SMS spend
+- The original cancellation test counted eleven unleased rows. It did not prove deletion of the accepted
+  row or check every retry value. The [third review](third-review.md) adds those assertions and negative controls. Crash or provider ambiguity can still duplicate a send. The separate SMS spend
   counter remains conservative after cancellation. SMTP and HTTP simulator tests ran inside the .NET suite.
 - Rollback checked Host and Worker readiness before and after the additive migration and 503 with healthy
   liveness for both negative revisions. The restore exercise used independent authenticated secret archives

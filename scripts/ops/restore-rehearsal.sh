@@ -29,6 +29,13 @@ if [ -z "${LIVE_PG}" ] || [ -z "${LIVE_HOST}" ]; then
   exit 1
 fi
 
+LIVE_WORKER="$(docker compose -f "$REPO_ROOT/docker-compose.yml" ps -q identity-worker)"
+WORKER_IMAGE="$(docker compose -f "$REPO_ROOT/docker-compose.yml" images -q identity-worker)"
+if [[ -z "$LIVE_WORKER" || -z "$WORKER_IMAGE" ]]; then
+  echo "A running local Worker is required for the restore rehearsal." >&2
+  exit 1
+fi
+
 CANARY_PLAIN="restore-canary-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 CANARY_CIPHER="$(docker exec "${LIVE_HOST}" dotnet /app/Sankrav.Identity.Host.dll verify-keyring protect "${CANARY_PLAIN}" | tail -n 1)"
 if [ -z "${CANARY_CIPHER}" ]; then
@@ -95,9 +102,6 @@ RESTORE_PG="sankrav-restore-pg-$$"
 RESTORE_HOST="sankrav-restore-host-$$"
 RESTORE_WORKER="sankrav-restore-worker-$$"
 WORKER_VOLUME="sankrav-restore-worker-secrets-$$"
-LIVE_WORKER="$(docker compose -f "$REPO_ROOT/docker-compose.yml" ps -q identity-worker)"
-WORKER_IMAGE="$(docker compose -f "$REPO_ROOT/docker-compose.yml" images -q identity-worker)"
-[[ -n "$LIVE_WORKER" && -n "$WORKER_IMAGE" ]] || exit 1
 RESTORE_SECRETS_VOL="sankrav-restore-secrets-$$"
 RECOVERY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sankrav-key-recovery-XXXXXX")"
 chmod 700 "${RECOVERY_DIR}"
@@ -242,7 +246,10 @@ for _ in $(seq 1 30); do
   if docker exec "$RESTORE_WORKER" curl -fs http://127.0.0.1:8081/health/ready >/dev/null; then break; fi
   sleep 0.5
 done
-docker exec "$RESTORE_WORKER" curl -fsS http://127.0.0.1:8081/health/ready >/dev/null
+if ! docker exec "$RESTORE_WORKER" curl -fsS http://127.0.0.1:8081/health/ready >/dev/null; then
+  docker logs "$RESTORE_WORKER" >&2 || true
+  exit 1
+fi
 echo "  Restored Worker ready using its own recovered secrets"
 END_TS="$(date +%s)"
 echo "RESTORE REHEARSAL PASSED in $((END_TS - START_TS))s"

@@ -10,11 +10,12 @@ namespace Sankrav.Identity.Infrastructure.Secrets;
 
 public sealed class KeyRingHealthProbe(
     ISecretStore secretStore,
-    IOptions<SecretStoreOptions> secretOptions,
+    IOptionsMonitor<SecretStoreOptions> secretOptions,
     TimeProvider clock) : IKeyRingHealthProbe
 {
     private static readonly TimeSpan PositiveCacheTtl = TimeSpan.FromSeconds(60);
     private readonly Lock _cacheGate = new();
+    private string? _cachedKeyId;
     private DateTimeOffset _cachedHealthyUntilUtc = DateTimeOffset.MinValue;
     private volatile bool _isHealthy;
     private volatile bool _hasDecryptionFailure;
@@ -41,19 +42,19 @@ public sealed class KeyRingHealthProbe(
             return false;
         }
 
+        var keyId = secretOptions.CurrentValue.ActiveDataProtectionKeyId?.Trim();
+        if (string.IsNullOrEmpty(keyId))
+        {
+            return false;
+        }
+
         var now = clock.GetUtcNow();
         lock (_cacheGate)
         {
-            if (_cachedHealthyUntilUtc > now)
+            if (_cachedKeyId == keyId && _cachedHealthyUntilUtc > now)
             {
                 return true;
             }
-        }
-
-        var keyId = secretOptions.Value.ActiveDataProtectionKeyId;
-        if (string.IsNullOrWhiteSpace(keyId))
-        {
-            return false;
         }
 
         // Metadata-only existence check; never latch _isHealthy=false on a transient Key Vault error
@@ -65,6 +66,7 @@ public sealed class KeyRingHealthProbe(
         {
             lock (_cacheGate)
             {
+                _cachedKeyId = keyId;
                 _cachedHealthyUntilUtc = now.Add(PositiveCacheTtl);
             }
         }
@@ -91,8 +93,7 @@ public sealed class KeyMaterialHealthProbe : IKeyMaterialHealthProbe
 /// </summary>
 public sealed class SecretStoreXmlEncryptor(
     ISecretStore secretStore,
-    IOptions<SecretStoreOptions> options,
-    KeyRingHealthProbe healthProbe) : IXmlEncryptor
+    IOptionsMonitor<SecretStoreOptions> options) : IXmlEncryptor
 {
     public const string MasterKeyPrefix = "identity--dp-master-key--";
     private const int NonceBytes = 12;
@@ -101,7 +102,7 @@ public sealed class SecretStoreXmlEncryptor(
     public EncryptedXmlInfo Encrypt(XElement plaintextElement)
     {
         ArgumentNullException.ThrowIfNull(plaintextElement);
-        var keyId = options.Value.ActiveDataProtectionKeyId;
+        var keyId = options.CurrentValue.ActiveDataProtectionKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
             throw new CryptographicException("ActiveDataProtectionKeyId is not configured.");
@@ -134,7 +135,6 @@ public sealed class SecretStoreXmlEncryptor(
             new XElement("tag", Convert.ToBase64String(tag)),
             new XElement("ciphertext", Convert.ToBase64String(ciphertext)));
 
-        healthProbe.MarkHealthy();
         return new EncryptedXmlInfo(envelope, typeof(SecretStoreXmlDecryptor));
     }
 

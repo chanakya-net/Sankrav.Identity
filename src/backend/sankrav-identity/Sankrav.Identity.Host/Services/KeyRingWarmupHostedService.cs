@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection;
@@ -54,8 +55,13 @@ public sealed class KeyRingWarmupHostedService(
             var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             await VerifyPersistedKeysAsync(db, scope.ServiceProvider, token);
             var store = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.ISecretStore>();
-            var id = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SecretStoreOptions>>()
-                .Value.ActiveDataProtectionKeyId;
+            var id = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>()
+                .CurrentValue.ActiveDataProtectionKeyId;
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                throw new CryptographicException("Active data protection key ID is required.");
+            }
+
             var active = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, id.Trim(), token);
             CryptographicOperations.ZeroMemory(active);
             keyRingProbe.ResetFailures();
@@ -69,7 +75,7 @@ public sealed class KeyRingWarmupHostedService(
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or System.Xml.XmlException
             or Npgsql.NpgsqlException or DbUpdateException or InvalidOperationException or IOException
-            or Azure.Identity.AuthenticationFailedException or TimeoutException or ArgumentException
+            or Azure.Identity.AuthenticationFailedException or TimeoutException or ArgumentException or OptionsValidationException
             || SecretTransport.IsUnavailable(ex, token))
         {
             keyRingProbe.MarkUnhealthy();

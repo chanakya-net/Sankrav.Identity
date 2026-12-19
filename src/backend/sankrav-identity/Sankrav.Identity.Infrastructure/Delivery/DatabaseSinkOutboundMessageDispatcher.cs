@@ -190,6 +190,11 @@ public sealed class DeliveryOutboxProcessor(
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 // An in-flight request can have reached the provider even when our wait was cancelled.
                 var ids = claimed.Skip(started ? index + 1 : index).Select(item => item.Id).ToArray();
+                if (ids.Length == 0)
+                {
+                    throw;
+                }
+
                 var lease = message.NextAttemptAtUtc;
                 await dbContext.DeliveryMessages
                     .Where(item => ids.Contains(item.Id)

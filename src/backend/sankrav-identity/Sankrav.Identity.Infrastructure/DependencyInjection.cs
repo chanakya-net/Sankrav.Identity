@@ -203,8 +203,7 @@ public static class DependencyInjection
                 {
                     opts.XmlEncryptor = new SecretStoreXmlEncryptor(
                         sp.GetRequiredService<ISecretStore>(),
-                        sp.GetRequiredService<IOptions<SecretStoreOptions>>(),
-                        sp.GetRequiredService<KeyRingHealthProbe>());
+                        sp.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>());
                 }));
         }
     }

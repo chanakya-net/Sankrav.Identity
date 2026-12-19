@@ -12,6 +12,10 @@ variable "location" {
   type        = string
   description = "Azure region."
   default     = "centralindia"
+  validation {
+    condition     = can(regex("^[a-z0-9]+$", var.location))
+    error_message = "Use an Azure location code such as centralindia for the regional Storage service tag."
+  }
 }
 
 variable "tenant_id" {

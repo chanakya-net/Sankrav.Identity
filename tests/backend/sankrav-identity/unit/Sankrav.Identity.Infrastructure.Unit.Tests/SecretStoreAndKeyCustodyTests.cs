@@ -222,7 +222,9 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
             SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64(),
             CancellationToken.None);
 
-        var probe = new KeyRingHealthProbe(store, Options.Create(options), TimeProvider.System);
+        var monitor = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+        monitor.CurrentValue.Returns(options);
+        var probe = new KeyRingHealthProbe(store, monitor, TimeProvider.System);
         Assert.False(probe.IsHealthy);
 
         var services = new ServiceCollection();
@@ -231,18 +233,18 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         services.AddSingleton(probe);
         using var sp = services.BuildServiceProvider();
 
-        var encryptor = new SecretStoreXmlEncryptor(store, Options.Create(options), probe);
+        var encryptor = new SecretStoreXmlEncryptor(store, monitor);
         var decryptor = new SecretStoreXmlDecryptor(sp);
         var plaintext = new XElement("key", new XElement("masterKey", "super-secret-ring-material"));
 
         // Encrypt under v1.
         var encryptedV1 = encryptor.Encrypt(plaintext);
-        Assert.True(probe.IsHealthy);
+        Assert.False(probe.IsHealthy);
         Assert.Equal("dp-unit-v1", encryptedV1.EncryptedElement.Attribute("keyId")?.Value);
         Assert.DoesNotContain("super-secret-ring-material", encryptedV1.EncryptedElement.ToString(), StringComparison.Ordinal);
 
         // Rotate active master key to v2: old v1 envelope still decrypts, new envelope uses v2.
-        options.ActiveDataProtectionKeyId = "dp-unit-v2";
+        monitor.CurrentValue.Returns(new SecretStoreOptions { ActiveDataProtectionKeyId = "dp-unit-v2" });
         var decryptedV1AfterRotation = decryptor.Decrypt(encryptedV1.EncryptedElement);
         Assert.Equal(plaintext.ToString(), decryptedV1AfterRotation.ToString());
 

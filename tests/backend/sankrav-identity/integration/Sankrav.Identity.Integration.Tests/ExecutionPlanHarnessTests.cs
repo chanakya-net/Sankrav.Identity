@@ -107,7 +107,7 @@ public sealed class ExecutionPlanHarnessTests(SharedPostgresFixture fixture)
         var grants = await ExplainAsync(
             conn, "authorization", "SELECT \"Status\" FROM \"OpenIddictAuthorizations\" WHERE \"Id\"='vol-1234'");
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(grants, GrowingTables));
-        Assert.Contains("Index", grants, StringComparison.Ordinal);
+        AssertExecuted(grants, "Index Name", "PK_OpenIddictAuthorizations");
         await using var tx = await conn.BeginTransactionAsync();
         await using var sms = new NpgsqlCommand(
             "UPDATE identity_delivery_sink_messages SET channel='Sms' WHERE status='Pending'", conn);
@@ -117,7 +117,8 @@ public sealed class ExecutionPlanHarnessTests(SharedPostgresFixture fixture)
             .Replace("{1}", "50", StringComparison.Ordinal);
         var claimPlan = await ExplainAsync(conn, "claim", claim);
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(claimPlan, GrowingTables));
-        Assert.Contains("ix_identity_delivery_sink_due", claimPlan, StringComparison.Ordinal);
+        AssertExecuted(claimPlan, "Index Name", "ix_identity_delivery_sink_due");
+        AssertExecuted(claimPlan, "Relation Name", "identity_feature_switches");
         var seeds = new[]
         {
             PlatformSeeder.SeedFeatureSwitchesSql, PlatformSeeder.SeedKeyReferencesSql,
@@ -138,6 +139,32 @@ public sealed class ExecutionPlanHarnessTests(SharedPostgresFixture fixture)
             conn, "negative",
             "SELECT \"Id\" FROM public.\"AspNetUsers\" WHERE display_name = 'Volume User 2500'");
         Assert.NotEmpty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(badPlan, GrowingTables));
+    }
+
+    private static void AssertExecuted(string json, string property, string name)
+    {
+        using var document = JsonDocument.Parse(json);
+        var stack = new Stack<JsonElement>();
+        stack.Push(document.RootElement[0].GetProperty("Plan"));
+        while (stack.TryPop(out var node))
+        {
+            if (node.TryGetProperty(property, out var match) && match.GetString() == name)
+            {
+                Assert.True(node.GetProperty("Actual Loops").GetInt64() > 0, name);
+                Assert.True(node.GetProperty("Actual Rows").GetInt64() > 0, name);
+                return;
+            }
+
+            if (node.TryGetProperty("Plans", out var children))
+            {
+                foreach (var child in children.EnumerateArray())
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        Assert.Fail($"Missing {name} in captured plan.");
     }
 
     private static async Task<string> ExplainAsync(NpgsqlConnection conn, string name, string sql)

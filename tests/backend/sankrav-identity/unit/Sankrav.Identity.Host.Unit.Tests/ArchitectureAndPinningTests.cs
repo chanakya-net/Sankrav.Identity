@@ -177,7 +177,7 @@ public sealed class ArchitectureAndPinningTests
         var identity = examples.GetProperty("identity");
         var result = identity.Deserialize(ContractJson.Default.IdentityResult);
         Assert.Equal("otp", Assert.Single(result!.Amr));
-        foreach (var claim in new[] { "exp", "iat", "auth_time", "security_revision" })
+        foreach (var claim in new[] { "exp", "iat", "auth_time", "security_revision", "iss", "aud", "sub", "sid", "nonce", "amr" })
         {
             var invalid = System.Text.Json.Nodes.JsonNode.Parse(identity.GetRawText())!.AsObject();
             Assert.True(invalid.Remove(claim));

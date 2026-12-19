@@ -39,28 +39,30 @@ if __name__ == "__main__":
     if unauthenticated != "401":
         raise RuntimeError("Local allocation diagnostics must require service authentication")
     tag = uuid.uuid4().hex
-    sql(f"""
-        INSERT INTO identity_delivery_sink_messages
-        (id,channel,recipient,subject,body,correlation_id,status,attempt_count,created_at_utc,next_attempt_at_utc)
-        SELECT gen_random_uuid(),channel,recipient,'{tag}','{tag}','{tag}','Pending',0,now(),now()
-        FROM (VALUES ('Email','blocked@example.invalid'),('Email','malformed'),('Email','allowed@sankrav.test'),
-                     ('Sms','+12025550123'),('Sms','+442079460123')) AS sample(channel,recipient)
-    """)
-    for attempt in range(30):
-        rows = sql(f"""
-            SELECT count(*) FILTER (WHERE status='Delivered' AND recipient IN ('allowed@sankrav.test','+12025550123')),
-                   count(*) FILTER (WHERE status='Pending' AND attempt_count>0)
-            FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'
+    try:
+        sql(f"""
+            INSERT INTO identity_delivery_sink_messages
+            (id,channel,recipient,subject,body,correlation_id,status,attempt_count,created_at_utc,next_attempt_at_utc)
+            SELECT gen_random_uuid(),channel,recipient,'{tag}','{tag}','{tag}','Pending',0,now(),now()
+            FROM (VALUES ('Email','blocked@example.invalid'),('Email','malformed'),('Email','allowed@sankrav.test'),
+                         ('Sms','+12025550123'),('Sms','+442079460123')) AS sample(channel,recipient)
         """)
-        if rows == "2|3":
-            break
-        time.sleep(1)
-    else:
-        raise RuntimeError("Expected two deliveries and three blocked rows")
-    emails = [x for x in read("8125/api/v1/messages")["messages"] if x["Subject"] == tag]
-    sms = [x for x in read("8190/messages") if x["body"] == tag]
-    if len(emails) != 1 or len(sms) != 1 or sms[0]["recipient"] != "+12025550123":
-        raise RuntimeError("Unexpected simulator captures")
-    # Delete only this run's synthetic rows so the retry loop cannot distort later measurements.
-    sql(f"DELETE FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'")
+        for attempt in range(30):
+            rows = sql(f"""
+                SELECT count(*) FILTER (WHERE status='Delivered' AND recipient IN ('allowed@sankrav.test','+12025550123')),
+                       count(*) FILTER (WHERE status='Pending' AND attempt_count>0)
+                FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'
+            """)
+            if rows == "2|3":
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Expected two deliveries and three blocked rows")
+        emails = [x for x in read("8125/api/v1/messages")["messages"] if x["Subject"] == tag]
+        sms = [x for x in read("8190/messages") if x["body"] == tag]
+        if len(emails) != 1 or len(sms) != 1 or sms[0]["recipient"] != "+12025550123":
+            raise RuntimeError("Unexpected simulator captures")
+    finally:
+        # Delete only this run's synthetic rows so the retry loop cannot distort later measurements.
+        sql(f"DELETE FROM identity_delivery_sink_messages WHERE correlation_id='{tag}'")
     print("TLS edge, SMTP, SMS simulator, restored-row allowlists and malformed recipients passed")

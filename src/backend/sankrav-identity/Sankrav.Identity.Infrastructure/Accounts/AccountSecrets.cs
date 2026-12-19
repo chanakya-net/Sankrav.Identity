@@ -6,21 +6,49 @@ namespace Sankrav.Identity.Infrastructure.Accounts;
 
 public sealed class AccountSecrets(ISecretStore store)
 {
-    private readonly Lazy<byte[]> _delivery = new(
-        () => Read(store, "account-delivery-v1"), LazyThreadSafetyMode.PublicationOnly);
-    private readonly Lazy<byte[]> _proof = new(
-        () => Read(store, "account-proof-v1"), LazyThreadSafetyMode.PublicationOnly);
+    private readonly Key _delivery = new(store, "account-delivery-v1");
+    private readonly Key _proof = new(store, "account-proof-v1");
 
-    private static byte[] Read(ISecretStore store, string name)
+    // One bounded read per key even when multiple synchronous account operations start together.
+    private sealed class Key(ISecretStore source, string name)
     {
-        var key = store.GetSecretAsync(name, CancellationToken.None).GetAwaiter().GetResult();
+        private Lazy<Task<byte[]>> _read = new(() => ReadAsync(source, name));
+
+        public byte[] Value
+        {
+            get
+            {
+                var current = Volatile.Read(ref _read);
+                try
+                {
+                    return current.Value.GetAwaiter().GetResult();
+                }
+                catch
+                {
+                    Interlocked.CompareExchange(ref _read, new Lazy<Task<byte[]>>(() => ReadAsync(source, name)), current);
+                    throw;
+                }
+            }
+        }
+    }
+
+    private static async Task<byte[]> ReadAsync(ISecretStore store, string name)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var key = await store.GetSecretAsync(name, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
         if (key.IsError)
         {
             throw new InvalidOperationException("Account key unavailable.");
         }
 
         var bytes = Convert.FromBase64String(key.Value);
-        return bytes.Length == 32 ? bytes : throw new InvalidOperationException("Invalid account key.");
+        if (bytes.Length != 32)
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            throw new InvalidOperationException("Invalid account key.");
+        }
+
+        return bytes;
     }
 
     public byte[] Digest(string scope, string value) =>

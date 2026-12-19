@@ -45,6 +45,11 @@ public sealed class SafeExceptionHandlingMiddleware(
         {
             if (context.RequestAborted.IsCancellationRequested)
             {
+                if (ex is not OperationCanceledException)
+                {
+                    LogHandledFailure(logger, ex.GetType().Name, context.TraceIdentifier, null);
+                }
+
                 return;
             }
 

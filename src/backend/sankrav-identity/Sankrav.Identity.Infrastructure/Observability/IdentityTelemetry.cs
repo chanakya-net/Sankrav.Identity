@@ -47,10 +47,10 @@ public static class IdentityTelemetry
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(options);
 
-        var otlpEndpoint = !string.IsNullOrWhiteSpace(options.OtlpEndpoint)
-            ? options.OtlpEndpoint
-            : Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
-        var hasOtlp = Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var otlpUri);
+        Uri.TryCreate(options.OtlpEndpoint, UriKind.Absolute, out var configured);
+        var shared = configured is not null || EnvironmentEndpoint("OTEL_EXPORTER_OTLP_ENDPOINT") is not null;
+        var traces = EnvironmentEndpoint("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+        var metricsEndpoint = EnvironmentEndpoint("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT");
 
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
@@ -69,11 +69,12 @@ public static class IdentityTelemetry
                     .AddSource(ServiceName)
                     .AddHttpClientInstrumentation(settings => settings.RecordException = false)
                     .AddProcessor(new TraceRedactor());
-                if (hasOtlp && otlpUri is not null)
+                if (shared || traces is not null)
                 {
                     tracing.AddOtlpExporter(exporter =>
                     {
-                        exporter.Endpoint = otlpUri;
+                        ConfigureEndpoint(exporter, configured, traces, "traces");
+
                         ConfigureTraceQueue(exporter);
                     });
                 }
@@ -83,13 +84,34 @@ public static class IdentityTelemetry
                 metrics
                     .AddMeter(ServiceName)
                     .AddHttpClientInstrumentation();
-                if (hasOtlp && otlpUri is not null)
+                if (shared || metricsEndpoint is not null)
                 {
-                    metrics.AddOtlpExporter(exporter => exporter.Endpoint = otlpUri);
+                    metrics.AddOtlpExporter(exporter =>
+                    {
+                        ConfigureEndpoint(exporter, configured, metricsEndpoint, "metrics");
+                    });
                 }
             });
 
         return services;
+    }
+
+    private static Uri? EnvironmentEndpoint(string key) =>
+        Uri.TryCreate(Environment.GetEnvironmentVariable(key), UriKind.Absolute, out var endpoint) ? endpoint : null;
+
+    private static void ConfigureEndpoint(OtlpExporterOptions exporter, Uri? configured, Uri? specific, string signal)
+    {
+        // AddOtlpExporter handles the shared environment endpoint, but ignores signal-specific overrides.
+        if (configured is not null)
+        {
+            exporter.Endpoint = exporter.Protocol == OtlpExportProtocol.HttpProtobuf
+                ? new UriBuilder(configured) { Path = configured.AbsolutePath.TrimEnd('/') + "/v1/" + signal }.Uri
+                : configured;
+        }
+        else if (specific is not null)
+        {
+            exporter.Endpoint = specific;
+        }
     }
 }
 

@@ -5,6 +5,10 @@ terraform {
   backend "azurerm" {}
 
   required_providers {
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.6"
+    }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "~> 4.20"
@@ -459,11 +463,12 @@ resource "azurerm_container_app_environment" "identity" {
 }
 
 resource "azurerm_container_app_environment" "worker" {
-  name                       = "cae-id-worker-${var.environment}"
-  location                   = azurerm_resource_group.identity.location
-  resource_group_name        = azurerm_resource_group.identity.name
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.identity.id
-  infrastructure_subnet_id   = azurerm_subnet.worker.id
+  name                           = "cae-id-worker-${var.environment}"
+  location                       = azurerm_resource_group.identity.location
+  resource_group_name            = azurerm_resource_group.identity.name
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.identity.id
+  infrastructure_subnet_id       = azurerm_subnet.worker.id
+  internal_load_balancer_enabled = true
 
   workload_profile {
     name                  = "Consumption"
@@ -490,6 +495,13 @@ resource "azurerm_container_app" "host" {
   tags                         = var.tags
 
   workload_profile_name = var.dedicated_memory_gib.host == null ? "Consumption" : "memory"
+
+  lifecycle {
+    precondition {
+      condition     = var.dedicated_memory_gib.host == null || var.runtime_cpu.host < 4
+      error_message = "Reserve CPU for the E4 node runtime. Use fewer than four vCPUs for the host."
+    }
+  }
 
   identity {
     type         = "UserAssigned"
@@ -638,6 +650,13 @@ resource "azurerm_container_app" "worker" {
   tags                         = var.tags
 
   workload_profile_name = var.dedicated_memory_gib.worker == null ? "Consumption" : "memory"
+
+  lifecycle {
+    precondition {
+      condition     = var.dedicated_memory_gib.worker == null || var.runtime_cpu.worker < 4
+      error_message = "Reserve CPU for the E4 node runtime. Use fewer than four vCPUs for the worker."
+    }
+  }
 
   identity {
     type         = "UserAssigned"

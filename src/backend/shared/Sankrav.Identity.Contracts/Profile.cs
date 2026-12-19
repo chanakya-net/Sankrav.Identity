@@ -18,38 +18,38 @@ public static class Profile
 }
 
 public record Issuer(
-    string Iss,
-    string Metadata,
-    string Jwks,
-    string Algorithm,
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Metadata,
+    [property: JsonRequired] string Jwks,
+    [property: JsonRequired] string Algorithm,
     [property: JsonRequired] int ClockToleranceSeconds,
     [property: JsonRequired] int CacheSeconds,
-    string KidPattern);
+    [property: JsonRequired] string KidPattern);
 
 public record Client(
-    string ClientId,
-    string Product,
-    string Platform,
-    string Environment,
-    string ClientType,
-    string[] RedirectUris,
-    string[] LogoutUris,
-    string DisplayName,
-    string[] Scopes,
-    string[] KeyReferences,
-    string Owner,
+    [property: JsonRequired] string ClientId,
+    [property: JsonRequired] string Product,
+    [property: JsonRequired] string Platform,
+    [property: JsonRequired] string Environment,
+    [property: JsonRequired] string ClientType,
+    [property: JsonRequired] string[] RedirectUris,
+    [property: JsonRequired] string[] LogoutUris,
+    [property: JsonRequired] string DisplayName,
+    [property: JsonRequired] string[] Scopes,
+    [property: JsonRequired] string[] KeyReferences,
+    [property: JsonRequired] string Owner,
     [property: JsonRequired] bool Disabled);
 
 public record IdentityResult(
-    string Iss,
-    string Aud,
-    string Sub,
-    string Sid,
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Aud,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Sid,
     [property: JsonRequired] long Iat,
     [property: JsonRequired] long Exp,
-    string Nonce,
+    [property: JsonRequired] string Nonce,
     [property: JsonPropertyName("auth_time"), JsonRequired] long AuthTime,
-    string[] Amr,
+    [property: JsonRequired] string[] Amr,
     [property: JsonPropertyName("security_revision"), JsonRequired] long SecurityRevision,
     string? Email = null,
     [property: JsonPropertyName("email_verified")] bool? EmailVerified = null,
@@ -58,11 +58,11 @@ public record IdentityResult(
     string? Name = null);
 
 public record Binding(
-    string Sub,
-    string Sid);
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Sid);
 
 public record StatusRequest(
-    Binding[] Items);
+    [property: JsonRequired] Binding[] Items);
 
 public record Status(
     [property: JsonRequired] bool Active,
@@ -71,23 +71,23 @@ public record Status(
     long? ContactVersion = null);
 
 public record StatusResponse(
-    Status[] Items);
+    [property: JsonRequired] Status[] Items);
 
 public record LifecycleEvent(
-    string Id,
+    [property: JsonRequired] string Id,
     [property: JsonRequired] long Position,
     [property: JsonRequired] long OccurredAt,
-    string Sub,
-    string Type,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Type,
     [property: JsonRequired] int PayloadVersion,
     [property: JsonRequired] JsonElement Payload);
 
 public record Delivery(
-    string Iss,
-    string Aud,
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Aud,
     [property: JsonRequired] long Iat,
     [property: JsonRequired] long Exp,
-    LifecycleEvent[] Events);
+    [property: JsonRequired] LifecycleEvent[] Events);
 
 public record SnapshotRequest(
     [property: JsonRequired] long After,
@@ -95,46 +95,46 @@ public record SnapshotRequest(
 
 public record Change(
     [property: JsonRequired] long Position,
-    string Sub,
+    [property: JsonRequired] string Sub,
     [property: JsonRequired] long Revision,
     [property: JsonRequired] bool Active,
     [property: JsonRequired] long ContactVersion,
     string? RevokedSid = null);
 
 public record Snapshot(
-    Change[] Items,
+    [property: JsonRequired] Change[] Items,
     long? NextKey = null);
 
 public record Signal(
-    string Id,
-    string Sub,
-    string Type,
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Type,
     string? CaseId = null,
     string? Status = null);
 
 public record Receipt(
-    string Id,
+    [property: JsonRequired] string Id,
     [property: JsonRequired] bool Committed);
 
 public record Logout(
-    string Iss,
-    string Aud,
+    [property: JsonRequired] string Iss,
+    [property: JsonRequired] string Aud,
     [property: JsonRequired] long Iat,
     [property: JsonRequired] long Exp,
-    string Jti,
-    Dictionary<string, JsonElement> Events,
+    [property: JsonRequired] string Jti,
+    [property: JsonRequired] Dictionary<string, JsonElement> Events,
     string? Sub = null,
     string? Sid = null);
 
 public record Problem(
-    string Code,
-    string TraceId);
+    [property: JsonRequired] string Code,
+    [property: JsonRequired] string TraceId);
 
 public record Proof(
-    string Sub,
-    string Sid,
-    string Operation,
-    string Method,
+    [property: JsonRequired] string Sub,
+    [property: JsonRequired] string Sid,
+    [property: JsonRequired] string Operation,
+    [property: JsonRequired] string Method,
     [property: JsonRequired] long AuthTime,
     [property: JsonRequired] long Revision,
     [property: JsonRequired] long ExpiresAt);

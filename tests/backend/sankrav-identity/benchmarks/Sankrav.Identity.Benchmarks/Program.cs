@@ -23,6 +23,20 @@ public class PlatformHotPathBenchmarks
         new MessageTemplateParser().Parse("Ready {Component} {Status}"),
         [new LogEventProperty("Component", new ScalarValue("host")), new LogEventProperty("Status", new ScalarValue(200))]);
 
+    private readonly LogEvent _sensitiveEvent = new(
+        DateTimeOffset.UtcNow,
+        LogEventLevel.Warning,
+        null,
+        new MessageTemplateParser().Parse("Request {Email} {Authorization} {Description}"),
+        [
+            new LogEventProperty("Email", new ScalarValue("alice@sankrav.test")),
+            new LogEventProperty("Authorization", new ScalarValue("Bearer fixture")),
+            new LogEventProperty("Description", new ScalarValue(SensitiveMessage)),
+        ]);
+
+    [Benchmark]
+    public LogEvent RedactSensitiveEvent() => _redactor.Redact(_sensitiveEvent);
+
     [Benchmark]
     public LogEvent RedactStructuredEvent() => _redactor.Redact(_event);
 

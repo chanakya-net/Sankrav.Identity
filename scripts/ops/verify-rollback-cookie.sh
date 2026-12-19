@@ -5,15 +5,21 @@ cd "$(dirname "$0")/../.."
 image="${1:?Pass a locally built previous Host image}"
 docker image inspect "$image" >/dev/null
 [[ "$(docker compose exec -T identity-host printenv ASPNETCORE_ENVIRONMENT)" == Local ]]
+proxy="$(docker compose --profile https ps -q identity-https-proxy)"
+if [[ -z "$proxy" ]]; then
+  echo "Start Compose with --profile https before testing cookie continuity." >&2
+  exit 1
+fi
 scratch="$(mktemp -d)"
 old=""
 edge=""
 cleanup() {
-  if [[ -n "$edge" ]]; then docker rm -f "$edge" >/dev/null; fi
-  if [[ -n "$old" ]]; then docker rm -f "$old" >/dev/null; fi
-  unlink "$scratch/override.yml"
-  unlink "$scratch/Caddyfile"
-  rmdir "$scratch"
+  if [[ -n "$edge" ]]; then docker rm -f "$edge" >/dev/null 2>&1 || true; fi
+  if [[ -n "$old" ]]; then docker rm -f "$old" >/dev/null 2>&1 || true; fi
+  for file in override.yml Caddyfile next; do
+    if [[ -e "$scratch/$file" ]]; then unlink "$scratch/$file" || true; fi
+  done
+  rmdir "$scratch" || true
 }
 trap cleanup EXIT
 cat > "$scratch/override.yml" <<'YAML'
@@ -34,7 +40,6 @@ old_ip="$(docker inspect --format "{{(index .NetworkSettings.Networks \"$edge_ne
 [[ "$old_ip" =~ ^[0-9.]+$ ]]
 sed "s/previous-issuer/$old_ip/" "$scratch/Caddyfile" > "$scratch/next"
 mv "$scratch/next" "$scratch/Caddyfile"
-proxy="$(docker compose --profile https ps -q identity-https-proxy)"
 ingress="$(docker inspect --format '{{range $k, $_ := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$proxy" | grep '_ingress$')"
 edge="$(docker run --rm -d --network "$ingress" --network "$edge_network" -p 127.0.0.1:8444:8444 \
   -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" \

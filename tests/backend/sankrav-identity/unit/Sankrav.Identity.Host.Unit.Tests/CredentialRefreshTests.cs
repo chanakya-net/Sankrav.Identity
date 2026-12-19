@@ -23,8 +23,12 @@ public sealed class CredentialRefreshTests
     [Fact]
     public async Task Credentials_ReplaceCompleteSetsAndWithdrawOnLoss()
     {
-        var pem = SecretStoreKeyMaterialProvider.GenerateRsaPem();
-        _store.GetSecretAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(pem);
+        _store.GetSecretAsync("identity--signing-key--old", Arg.Any<CancellationToken>())
+            .Returns(SecretStoreKeyMaterialProvider.GenerateRsaPem());
+        _store.GetSecretAsync("identity--signing-key--now", Arg.Any<CancellationToken>())
+            .Returns(SecretStoreKeyMaterialProvider.GenerateRsaPem());
+        _store.GetSecretAsync("identity--encryption-key--new", Arg.Any<CancellationToken>())
+            .Returns(SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
         _store.GetSecretAsync("identity--encryption-key--enc", Arg.Any<CancellationToken>())
             .Returns(SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
         var initial = new SecretStoreOptions { ActiveSigningKeyId = "old", ActiveEncryptionKeyId = "enc" };
@@ -34,12 +38,13 @@ public sealed class CredentialRefreshTests
         var options = new OpenIddictServerOptions();
         sut.Configure(options);
         Assert.Equal("old", Assert.Single(options.SigningCredentials).Key.KeyId);
+        Assert.Equal("enc", Assert.Single(options.EncryptionCredentials).Key.KeyId);
         _cache.TryAdd("", options);
 
         _settings.CurrentValue.Returns(new SecretStoreOptions
         {
             ActiveSigningKeyId = "now",
-            ActiveEncryptionKeyId = "enc",
+            ActiveEncryptionKeyId = "new",
             ValidationSigningKeyIds = [" old ", "old", "now "],
         });
         await sut.LoadAsync(default);
@@ -47,6 +52,7 @@ public sealed class CredentialRefreshTests
         Assert.NotSame(options, refreshed);
         sut.Configure(refreshed);
         Assert.Equal(["now", "old"], refreshed.SigningCredentials.Select(c => c.Key.KeyId));
+        Assert.Equal("new", Assert.Single(refreshed.EncryptionCredentials).Key.KeyId);
         Assert.True(_health.IsHealthy);
 
         _store.GetSecretAsync("identity--signing-key--old", Arg.Any<CancellationToken>()).Returns(Errors.KeyCustody.KeyNotFound);
@@ -68,6 +74,62 @@ public sealed class CredentialRefreshTests
     }
 
     [Fact]
+    public async Task TransientLoss_DrainsWithoutEvictingKeysUntilDefinitiveLoss()
+    {
+        _settings.CurrentValue.Returns(new SecretStoreOptions { ActiveSigningKeyId = "a", ActiveEncryptionKeyId = "b" });
+        _store.GetSecretAsync("identity--signing-key--a", Arg.Any<CancellationToken>())
+            .Returns(SecretStoreKeyMaterialProvider.GenerateRsaPem());
+        var response = _store.GetSecretAsync("identity--encryption-key--b", Arg.Any<CancellationToken>());
+        response.Returns(SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
+        using var sut = CreateSut();
+        await sut.LoadAsync(default);
+        var initial = new OpenIddictServerOptions();
+        sut.Configure(initial);
+        _cache.TryAdd("", initial);
+
+        _store.GetSecretAsync("identity--encryption-key--b", Arg.Any<CancellationToken>())
+            .Returns(Errors.Platform.SecretStoreUnavailable);
+        await sut.LoadAsync(default);
+        Assert.False(_health.IsHealthy);
+        Assert.Same(initial, _cache.GetOrAdd("", () => new OpenIddictServerOptions()));
+        _store.GetSecretAsync("identity--encryption-key--b", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ErrorOr.ErrorOr<string>>(new HttpRequestException()));
+        await sut.LoadAsync(default);
+        var retained = new OpenIddictServerOptions();
+        sut.Configure(retained);
+        Assert.Same(initial.EncryptionCredentials[0], retained.EncryptionCredentials[0]);
+        Assert.Same(initial.SigningCredentials[0], retained.SigningCredentials[0]);
+        _store.GetSecretAsync("identity--encryption-key--b", Arg.Any<CancellationToken>())
+            .Returns(Errors.KeyCustody.KeyMaterialInvalid);
+        await sut.LoadAsync(default);
+        Assert.Throws<InvalidOperationException>(() => sut.Configure(new OpenIddictServerOptions()));
+    }
+
+    [Fact]
+    public async Task ConcurrentRefresh_SerializesReadsAndLeavesLatestCompleteSet()
+    {
+        _settings.CurrentValue.Returns(new SecretStoreOptions { ActiveSigningKeyId = "old", ActiveEncryptionKeyId = "enc" });
+        var first = new TaskCompletionSource<ErrorOr.ErrorOr<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newPem = SecretStoreKeyMaterialProvider.GenerateRsaPem();
+        _store.GetSecretAsync("identity--signing-key--old", Arg.Any<CancellationToken>()).Returns(first.Task);
+        _store.GetSecretAsync("identity--signing-key--new", Arg.Any<CancellationToken>()).Returns(newPem);
+        _store.GetSecretAsync("identity--encryption-key--enc", Arg.Any<CancellationToken>())
+            .Returns(SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
+        using var sut = CreateSut();
+        var loading = sut.LoadAsync(default);
+        _settings.CurrentValue.Returns(new SecretStoreOptions { ActiveSigningKeyId = "new", ActiveEncryptionKeyId = "enc" });
+        var waiting = sut.LoadAsync(default);
+        Assert.False(waiting.IsCompleted);
+        await _store.DidNotReceive().GetSecretAsync("identity--signing-key--new", Arg.Any<CancellationToken>());
+        first.SetResult(SecretStoreKeyMaterialProvider.GenerateRsaPem());
+        await Task.WhenAll(loading, waiting);
+        var options = new OpenIddictServerOptions();
+        sut.Configure(options);
+        Assert.Equal("new", Assert.Single(options.SigningCredentials).Key.KeyId);
+        Assert.Equal("enc", Assert.Single(options.EncryptionCredentials).Key.KeyId);
+    }
+
+    [Fact]
     public void AccountSecrets_FirstReadFailureCanRecover()
     {
         _store.GetSecretAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -75,6 +137,20 @@ public sealed class CredentialRefreshTests
         var secrets = new AccountSecrets(_store);
         Assert.Throws<InvalidOperationException>(() => secrets.Seal("test", "body"));
         Assert.Equal(("test", "body"), secrets.Open(secrets.Seal("test", "body")));
+        _store.GetSecretAsync("account-proof-v1", Arg.Is<CancellationToken>(ct => ct.CanBeCanceled))
+            .Returns(Errors.Platform.SecretStoreUnavailable, SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
+        Assert.Throws<InvalidOperationException>(() => secrets.Digest("test", "value"));
+        Assert.Equal(secrets.Digest("test", "value"), secrets.Digest("test", "value"));
+    }
+
+    [Fact]
+    public async Task InternalCredentialCache_DoesNotKeepTransportFailures()
+    {
+        _store.GetSecretAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Errors.Platform.SecretStoreUnavailable, "fresh");
+        var cache = new InternalServiceCredentialCache(new ServiceCredentialProvider(_store), TimeProvider.System);
+        const ServiceCredentialPurpose purpose = ServiceCredentialPurpose.TestSink;
+        Assert.True((await cache.GetCredentialAsync(purpose, "host", default)).IsError);
+        Assert.Equal("fresh", (await cache.GetCredentialAsync(purpose, "host", default)).Value);
     }
 
     [Fact]

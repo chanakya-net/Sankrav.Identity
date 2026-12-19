@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using Sankrav.Identity.Domain.Enums;
 using DotNet.Testcontainers.Builders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -33,12 +35,12 @@ public sealed class DeliveryLeaseTests(SharedPostgresFixture fixture)
         await using var mail = new ContainerBuilder("axllent/mailpit:v1.24")
             .WithPortBinding(1025, true)
             .WithPortBinding(8025, true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(8025))
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(8025).ForPath("/api/v1/messages")))
             .Build();
         await using var sms = new ContainerBuilder("python:3.13-alpine")
             .WithCommand("python3", "-c", await File.ReadAllTextAsync(Path.Combine(fixture.RepoRoot, "infra/sms-simulator/server.py")))
             .WithPortBinding(8090, true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(8090))
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(8090).ForPath("/health")))
             .Build();
         await Task.WhenAll(mail.StartAsync(), sms.StartAsync());
         var uri = $"http://{sms.Hostname}:{sms.GetMappedPublicPort(8090)}";
@@ -86,32 +88,93 @@ public sealed class DeliveryLeaseTests(SharedPostgresFixture fixture)
         });
         var processor = CreateSut(worker, client);
         Assert.Equal(1, await processor.ProcessPendingBatchAsync(10, default));
-        Assert.NotNull((await host.DeliveryMessages.AsNoTracking().SingleAsync()).DeliveredAtUtc);
+        var saved = await host.DeliveryMessages.AsNoTracking().SingleAsync();
+        Assert.Equal(DeliveryStatus.Delivered, saved.Status);
+        Assert.NotNull(saved.DeliveredAtUtc);
+        Assert.Equal(1, saved.AttemptCount);
     }
 
     [Fact]
-    public async Task Shutdown_ReleasesOnlyUnstartedSinkReservations()
+    public async Task ExpiredLease_SecondProcessorClaimsAndFinishesBeforeFirstCompletes()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync();
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        await using var host = Context(db.HostRuntimeConnectionString);
+        host.Add(DeliveryMessage.CreateSms("+15550100001", "test", "corr", now).Value);
+        await host.SaveChangesAsync();
+        await using var first = Context(db.WorkerRuntimeConnectionString);
+        await using var second = Context(db.WorkerRuntimeConnectionString);
+        using var accepted = new Simulator(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)));
+        using var stalled = new Simulator(async token =>
+        {
+            var early = new DeliveryOutboxProcessor(second, accepted, Delivery, new FixedClock(now.AddSeconds(119)));
+            Assert.Equal(0, await early.ProcessPendingBatchAsync(1, token));
+            var owner = new DeliveryOutboxProcessor(second, accepted, Delivery, new FixedClock(now.AddSeconds(121)));
+            Assert.Equal(1, await owner.ProcessPendingBatchAsync(1, token));
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+        var processor = new DeliveryOutboxProcessor(first, stalled, Delivery, new FixedClock(now));
+        Assert.Equal(1, await processor.ProcessPendingBatchAsync(1, default));
+        var row = await host.DeliveryMessages.AsNoTracking().SingleAsync();
+        Assert.Equal(DeliveryStatus.Delivered, row.Status);
+        Assert.Equal(now.AddSeconds(121), row.DeliveredAtUtc);
+        Assert.Equal(2, row.AttemptCount);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now, Action? beforeSend = null) : TimeProvider
+    {
+        private int _reads;
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Interlocked.Increment(ref _reads) == 2)
+            {
+                beforeSend?.Invoke();
+            }
+
+            return now;
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Shutdown_ReleasesOnlyUnstartedSinkReservations(int stopAt)
     {
         var db = await fixture.CreateMigratedDatabaseAsync();
         await using var host = Context(db.HostRuntimeConnectionString);
-        var now = DateTimeOffset.UtcNow;
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         for (var index = 0; index < 3; index++)
         {
-            host.DeliveryMessages.Add(DeliveryMessage.CreateSms("+15550100001", "test", "corr", now).Value);
+            host.Add(DeliveryMessage.CreateSms("+15550100001", "test", "corr", now.AddSeconds(index - 3)).Value);
         }
 
         await host.SaveChangesAsync();
         await using var worker = Context(db.WorkerRuntimeConnectionString);
         using var stop = new CancellationTokenSource();
+        var sends = 0;
         using var client = new Simulator(token =>
         {
+            if (++sends < stopAt)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+            }
+
             stop.Cancel();
             return Task.FromCanceled<HttpResponseMessage>(token);
         });
-        var processor = CreateSut(worker, client);
+        var clock = new FixedClock(now, stopAt == 0 ? stop.Cancel : null);
+        var processor = new DeliveryOutboxProcessor(worker, client, Delivery, clock);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processor.ProcessPendingBatchAsync(10, stop.Token));
-        var attempts = await host.DeliveryMessages.AsNoTracking().Select(x => x.AttemptCount).OrderBy(x => x).ToListAsync();
-        Assert.Equal([0, 0, 1], attempts);
+        Assert.Equal(stopAt, sends);
+        var rows = await host.DeliveryMessages.AsNoTracking().ToListAsync();
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(Math.Max(0, stopAt - 1), rows.Count(row => row.Status == DeliveryStatus.Delivered && row.DeliveredAtUtc == now));
+        Assert.Equal(stopAt == 0 ? 0 : 1, rows.Count(row => row.Status == DeliveryStatus.InProgress
+            && row.NextAttemptAtUtc == now.AddMinutes(2) && row.AttemptCount == 1));
+        Assert.Equal(3 - stopAt, rows.Count(row => row.Status == DeliveryStatus.Pending
+            && row.NextAttemptAtUtc == now && row.AttemptCount == 0));
     }
 
     [Fact]
@@ -131,32 +194,71 @@ public sealed class DeliveryLeaseTests(SharedPostgresFixture fixture)
         await using var database = NpgsqlDataSource.Create(db.WorkerRuntimeConnectionString);
         await using var worker = Context(db.WorkerRuntimeConnectionString);
         using var stop = new CancellationTokenSource();
-        var sends = 0;
-        using var client = new Simulator(token =>
-        {
-            if (Interlocked.Increment(ref sends) == 1)
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted));
-            }
-
-            return CancelAsync(token);
-        });
+        using var client = new CancellationBarrier();
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var processor = new AccountDelivery(
             database,
             secrets,
             CreateSut(worker, client),
             Delivery,
             Options.Create(new AccountOptions { SmsEnabled = true }),
-            TimeProvider.System);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processor.ProcessPendingBatchAsync(12, stop.Token));
-        await using var count = database.CreateCommand("SELECT count(*) FROM account_delivery WHERE lease IS NULL");
-        Assert.Equal(11L, await count.ExecuteScalarAsync());
-
-        async Task<HttpResponseMessage> CancelAsync(CancellationToken token)
+            new FixedClock(now));
+        var processing = processor.ProcessPendingBatchAsync(12, stop.Token);
+        try
         {
-            await Task.Delay(100, token);
+            await client.AfterFirstCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
             await stop.CancelAsync();
-            return await Task.FromCanceled<HttpResponseMessage>(token);
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processing);
+        await using var counts = database.CreateCommand("""
+            SELECT count(*), count(*) FILTER (WHERE lease IS NOT NULL), count(*) FILTER (WHERE id=@sent),
+              count(*) FILTER (WHERE attempts=1 AND due=@retry), count(*) FILTER (WHERE attempts=0 AND due=@now)
+            FROM account_delivery
+            """);
+        counts.Parameters.AddWithValue("sent", client.AcceptedId);
+        counts.Parameters.AddWithValue("retry", now.AddSeconds(30));
+        counts.Parameters.AddWithValue("now", now);
+        await using var reader = await counts.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(11, reader.GetInt64(0));
+        Assert.Equal(0, reader.GetInt64(1));
+        Assert.Equal(0, reader.GetInt64(2));
+        Assert.Equal(4, reader.GetInt64(3));
+        Assert.Equal(7, reader.GetInt64(4));
+    }
+
+    private sealed class CancellationBarrier : HttpMessageHandler, IHttpClientFactory
+    {
+        private int _sends;
+        public TaskCompletionSource AfterFirstCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Guid AcceptedId { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var count = Interlocked.Increment(ref _sends);
+            if (count == 1)
+            {
+                var json = await request.Content!.ReadAsStringAsync(cancellationToken);
+                using var body = JsonDocument.Parse(json);
+                AcceptedId = body.RootElement.EnumerateObject().Single(p =>
+                    string.Equals(p.Name, "correlationId", StringComparison.OrdinalIgnoreCase)).Value.GetString() is { } id
+                    ? Guid.ParseExact(id, "N") : throw new InvalidOperationException();
+                return new HttpResponseMessage(HttpStatusCode.Accepted);
+            }
+
+            // Four workers can only enter the fifth send once the first result has been recorded.
+            if (count == 5)
+            {
+                AfterFirstCompletion.SetResult();
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("The test must cancel all other sends.");
         }
     }
 

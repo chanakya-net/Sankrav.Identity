@@ -12,9 +12,9 @@ Start with the current checkout and plans. This document records the session as 
 
 ## Current local verification
 
-The [second platform review](docs/evidence/platform-review/runtime-follow-up.md) supersedes earlier test counts and GC settings.
-The local Release build passed and 145 tests passed with 94.1% line coverage. Local browser cookies worked in
-both directions with a4a508e. Track and explain growth over consistent workloads. Keep failed measurements.
+The [third platform review](docs/evidence/platform-review/third-review.md) supersedes earlier test counts and GC settings.
+The local Release build passed and 156 tests passed with 94.0% line coverage. Local browser cookies worked in
+both directions with 889215c. Track and explain growth over consistent workloads. Keep failed measurements.
 The Worker still touched the 128 MiB cgroup limit in the latest short runs. Azure uses a configurable 65% managed
 heap by default and its sizes remain flexible. Live Azure deployment, secret rotation, physical device trust,
 hosted CI, owner reviews and the deployed eight-hour soak remain open.
@@ -162,5 +162,5 @@ Use `phase-1-stage-1/evidence/performance/` for raw runs and `phase-1-stage-1/PE
 - The fifth migration is `20261219110448_UseSystemRowVersions` after account core and the delivery lease index. Keep the precompiled EF user model and the migration-owned PostgreSQL account tables. Run the deployment grants script after migration. The worker needs the delivery secret and restricted SMS budget view.
 - Pages at `/Account/SignIn`, `/Account/Create` and `/Account/Verify` use Application `IAccountOperations`. All six command types go through the FluentValidation boundary. Put new input rules in validators, keep state and concurrency checks in transactional writes, and never inject the store into the host UI.
 - The chosen breach source is a bounded local SHA-256 list. Local limits are 100 simulated SMS per day, 60 requests per network per minute and 300 per client per minute. No live SMS or real breach dataset was provisioned.
-- 145 tests passed locally, including 45 integration tests. Coverage is 94.1% after excluding generated scaffolding. See the linked evidence for query plans, allocation gates, the overload test, Chromium, Mailpit and simulated SMS. The worker reached its cgroup limit in both 200-second local runs. Do not claim sufficient sustained headroom yet.
+- 156 tests passed locally, including 49 integration tests. Coverage is 94.0% after excluding generated scaffolding. See the linked evidence for query plans, allocation gates, the overload test, Chromium, Mailpit and simulated SMS. The worker reached its cgroup limit in both 200-second local runs. Do not claim sufficient sustained headroom yet.
 - Before exit, complete the open checks in the evidence document and verify the published revision in CI when authorized. Earlier owner reviews, Azure, device trust and the deployed long soak remain pending. Keep Retail and Garage untouched.

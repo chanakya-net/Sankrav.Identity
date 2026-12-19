@@ -2,7 +2,7 @@
 
 19 December 2026 · Local follow-up on the Stage 3 branch after review of Stage 2 merge `899ce40`.
 
-See the [second review, GC measurements and recovery checks](runtime-follow-up.md) for current results. The measurements below are retained for comparison.
+See the [third review and latest measurements](third-review.md). See the [second review, GC measurements and recovery checks](runtime-follow-up.md) for current results. The measurements below are retained for comparison.
 
 ## Decision
 
@@ -108,7 +108,7 @@ No Stage 2 main build was reclassified as passing these new gates.
 | Delivery and roles | Restored-row tests exercised Mailpit, the SMS simulator and disallowed destinations. PostgreSQL tests cover stale lease writes and role denials. External delivery remains at least once. A crash after acceptance and before acknowledgement can cause duplicates. SMS switch state is checked at claim time. |
 | Local edge | Bare and mixed-case internal paths returned 404. [Caddy path matching](https://caddyserver.com/docs/caddyfile/matchers#path) is already case-insensitive. The correction adds the bare path. Re-running local CA setup in a temporary directory preserved the CA fingerprint. Separate Garage and Retail discovery stubs passed over TLS. No existing product stacks were stopped or connected. |
 | Database and operations | Idempotent SQL applied twice to a fresh database. Runtime grants applied transactionally. The restore rehearsal compared public table counts and recovered the encrypted canary. The rollback rehearsal checked the failing Host revision and healthy Host and Worker after rollback. Real cross-revision browser cookie continuity remains open. |
-| Plans | [Eight retained plans](plans/) cover readiness, user lookup, four seed statements, queue claim and a negative control. The PostgreSQL test used 5,000 synthetic accounts, 15,000 OpenIddict authorization rows and 50,000 deliveries. Authorization rows are only a proxy until provider sessions exist. PostgreSQL chose a sequential scan for the four-row migration history. The indexed claim and user lookup use growing tables. The negative control correctly detected a full scan. |
+| Plans | [Ten retained plans](plans/) cover readiness, user lookup, four seed statements, the original and updated queue claims, authorization lookup and a negative control. The PostgreSQL test used 5,000 synthetic accounts, 15,000 OpenIddict authorization rows and 50,000 deliveries. Authorization rows are only a proxy until provider sessions exist. PostgreSQL chose a sequential scan for the four-row migration history. The indexed claim and user lookup use growing tables. The negative control correctly detected a full scan. |
 | CI and Azure | Actionlint and local OpenTofu formatting and validation passed. CI now archives the tested images and retains plan and measurement evidence even on failure. No hosted run, artifact download, Azure plan, deployment, teardown or Azure cost approval took place. |
 
 ### Remaining exit work

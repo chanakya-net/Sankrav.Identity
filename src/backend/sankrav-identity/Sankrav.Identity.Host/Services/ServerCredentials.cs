@@ -1,3 +1,5 @@
+using ErrorOr;
+using Sankrav.Identity.Domain.Common.Errors;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Server;
@@ -21,17 +23,30 @@ public sealed class ServerCredentials(
         try
         {
             var next = await ReadMaterialAsync(token);
-            if (next is null)
+            if (next.IsError)
             {
-                Withdraw();
+                if (next.FirstError.Code == Errors.Platform.SecretStoreUnavailableCode)
+                {
+                    // Drain this replica, retaining the last complete set for requests already in flight.
+                    health.MarkUnhealthy();
+                }
+                else
+                {
+                    Withdraw();
+                }
+
                 return;
             }
 
-            _current = next;
+            _current = next.Value;
             cache.Clear();
             health.MarkHealthy();
         }
-        catch (Exception ex) when (SecretTransport.IsUnavailable(ex, token) || ex is OptionsValidationException)
+        catch (Exception ex) when (SecretTransport.IsUnavailable(ex, token))
+        {
+            health.MarkUnhealthy();
+        }
+        catch (OptionsValidationException)
         {
             Withdraw();
         }
@@ -50,7 +65,7 @@ public sealed class ServerCredentials(
         cache.Clear();
     }
 
-    private async Task<Material?> ReadMaterialAsync(CancellationToken token)
+    private async Task<ErrorOr<Material>> ReadMaterialAsync(CancellationToken token)
     {
         var settings = secrets.CurrentValue;
         var ids = settings.ValidationSigningKeyIds.Prepend(settings.ActiveSigningKeyId)
@@ -60,13 +75,13 @@ public sealed class ServerCredentials(
         {
             if (string.IsNullOrEmpty(id))
             {
-                return null;
+                return Errors.KeyCustody.KeyIdRequired;
             }
 
             var key = await provider.LoadSigningKeyAsync(id, token);
             if (key.IsError)
             {
-                return null;
+                return key.Errors;
             }
 
             keys.Add(new SigningCredentials(key.Value, SecurityAlgorithms.RsaSha256));
@@ -75,7 +90,7 @@ public sealed class ServerCredentials(
         var encryption = await provider.LoadEncryptionKeyAsync(settings.ActiveEncryptionKeyId, token);
         if (encryption.IsError)
         {
-            return null;
+            return encryption.Errors;
         }
 
         return new Material(keys, new EncryptingCredentials(

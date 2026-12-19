@@ -27,7 +27,22 @@ curl -fsS http://127.0.0.1:5101/health/ready
 
 - **Before real customers (clean-start window):** Redeploy the previous digest-pinned image and, if schema changed incompatibly, run `scripts/dev/drop-recreate-db.sh` (which sets `IDENTITY_ALLOW_DESTRUCTIVE_COMMANDS=true`; destructive commands are blocked in `Production` and require explicit opt-in elsewhere).
 - **After real customers exist:** Redeploy the previous digest-pinned Host/Worker image against the forward-compatible schema left in place. Readiness checks presence of `ExpectedMigrationId` in `__EFMigrationsHistory` (not exact latest equality), so Release N stays Ready across N+1 schema migrations and rollbacks. Never roll back via database restore for a code bug.
-- Rehearse locally: `bash scripts/ops/rollback-rehearsal.sh`.
+- Run `bash scripts/ops/rollback-rehearsal.sh` on an isolated synthetic local project. Check that both processes stay live while the missing migration returns readiness 503 and that both recover after rollback.
+
+### Browser cookie continuity
+
+Start the HTTPS profile and supply a trusted, locally available previous Host image compatible with the current schema.
+Keep the same Compose project name for both commands. Use only a synthetic Local stack with Mailpit, the SMS simulator,
+the local CA and Chromium available to Playwright. Reserve loopback port 8444 for the second proxy.
+
+```sh
+docker compose --profile https up -d --build --wait
+scripts/ops/verify-rollback-cookie.sh "$PREVIOUS_HOST_IMAGE"
+```
+
+Verify the bidirectional continuity message and successful password and SMS journeys. The browser script bypasses
+certificate errors. Use the separate CA-verified curl checks for trust. Confirm temporary proxies and Host replicas
+are gone even if the check fails. Keep the normal Compose stack for later checks.
 
 ## 4. Authenticated Encrypted Backup and Point-in-Time Restore
 
@@ -38,18 +53,24 @@ IDENTITY_BACKUP_PASSPHRASE="<strong-db-secret>" bash scripts/ops/backup.sh
 
 # Isolated restore rehearsal (requires a SECOND independent IDENTITY_KEY_BACKUP_PASSPHRASE;
 # protects a canary payload pre-backup, verifies PBKDF2-200k HMAC, independently backs up and
-# recovers the secret store, boots an isolated Host, checks /health/ready == 200, and unprotects
+# recovers separate Host and Worker secret archives, checks both isolated readiness endpoints, and unprotects
 # the pre-backup canary on the restored Host to prove historical key-ring recovery)
 IDENTITY_BACKUP_PASSPHRASE="<strong-db-secret>" \
   IDENTITY_KEY_BACKUP_PASSPHRASE="<independent-key-secret>" \
   bash scripts/ops/restore-rehearsal.sh
 ```
 
-Never serve traffic from a restored copy until:
+The rehearsal requires a running local PostgreSQL, Host and Worker before taking a backup. It encrypts and
+authenticates each service secret archive independently with the recovery passphrase, restores them into
+separate volumes and starts both processes on an isolated network. Forwarding stays disabled. Check Worker
+logs on failure and confirm scratch volumes and containers were removed.
+
+Before serving traffic from a restored copy, verify the following conditions.
 1. PBKDF2-200k backup HMAC-SHA256 verifies before decryption.
 2. Schema version and `public.identity_ops_health_summary` counts match baseline.
 3. Isolated Host startup passes `/health/ready` AND unprotects a pre-backup canary payload using the independently recovered secret store (proving historical Data Protection key ring decryption, not just fresh key minting).
-4. (Stage 7) Revocation replay, closed-account suppression, and product reconciliation complete.
+4. Restored Worker returns 200 on its private readiness endpoint using only its recovered secret volume.
+5. (Stage 7) Revocation replay, closed-account suppression, and product reconciliation complete.
 
 ## 5. Operating Feature Switches & Credential Rotation
 
@@ -105,3 +126,27 @@ During signing-key rotation, load and verify the overlap key set on all replicas
 Retain old verification keys through the longest credential lifetime plus overlap. Roll connection-secret revisions
 one service at a time, verify a fresh connection and retire old credentials after the prior replicas drain.
 The Azure steps still require an approved test subscription and a second operator.
+
+### Custom issuer and remote soak verification
+
+After an approved deployment, compare the Host's ingress `customDomains` entry against the intended issuer,
+`SniEnabled` and the full managed certificate resource ID. The dedicated Host owns this list. Inspect the plan
+before adding aliases. Confirm the DNS CNAME, verification TXT and full certificate chain from outside the VNet.
+Check that discovery advertises the same HTTPS issuer and that its JWKS endpoint works. Keep traffic off an
+unbound hostname. Verify the next plan detects any binding drift. Teardown must account for certificate
+dependencies and remove the binding before removing an in-use certificate.
+
+Use `scripts/perf/load-soak.py` from the repository root. An HTTPS Host URL alone selects staging mode and
+never reads Compose secrets. Pass an optional HTTPS Worker URL only from a runner with private access.
+Azure mode requires both app resource IDs, an authenticated Azure CLI and read access to Azure Monitor.
+
+```sh
+python3 scripts/perf/load-soak.py --host-url "$ISSUER" --azure-host-id "$HOST_ID" --azure-worker-id "$WORKER_ID" \
+  --soak-seconds 28800 --out artifacts/perf/azure-soak.json
+```
+
+The runner warms each endpoint, measures the initial request count and uses 50 requests per endpoint per round.
+It checkpoints the report each minute. A failed batch is retried once on fresh connections and recorded even
+after recovery. Metrics are collected at the end, including failure paths. Check incomplete windows, first-minute
+restart deltas and lost pods against Azure scaling events. Expected scale-in can also cause a continuity failure.
+Retain failed runs and explain material changes in the [growth log](evidence/platform-review/README.md).

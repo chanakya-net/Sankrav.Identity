@@ -172,13 +172,21 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
         });
         using var response = await client.GetAsync("/policy-probe");
         response.EnsureSuccessStatusCode();
-        var setCookie = string.Join(" ", response.Headers.GetValues(HeaderNames.SetCookie));
-        Assert.Contains("probe=ok", setCookie, StringComparison.Ordinal);
-        Assert.Contains("__Host-sankrav-id=", setCookie, StringComparison.Ordinal);
-        Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("secure", setCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("samesite=lax", setCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("domain=", setCookie, StringComparison.OrdinalIgnoreCase);
+        AssertCookieHeaders(response);
+    }
+
+    private static void AssertCookieHeaders(HttpResponseMessage response)
+    {
+        var headers = response.Headers.GetValues(HeaderNames.SetCookie).ToList();
+        var probe = Assert.Single(headers, x => x.StartsWith("probe=ok", StringComparison.Ordinal));
+        var login = Assert.Single(headers, x => x.StartsWith("__Host-sankrav-id=", StringComparison.Ordinal));
+        foreach (var header in new[] { probe, login })
+        {
+            Assert.Contains("httponly", header, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("secure", header, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=lax", header, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("domain=", header, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]

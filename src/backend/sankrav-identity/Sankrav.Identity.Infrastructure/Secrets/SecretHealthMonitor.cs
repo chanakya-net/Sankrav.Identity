@@ -42,6 +42,11 @@ public sealed class SecretHealthMonitor(
                 ring.MarkUnhealthy();
             }
         }
+        catch (OptionsValidationException)
+        {
+            ring.MarkUnhealthy();
+            healthy = false;
+        }
         catch (Exception ex) when (SecretTransport.IsUnavailable(ex, token) || ex is UnauthorizedAccessException)
         {
             healthy = false;
