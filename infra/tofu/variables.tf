@@ -126,7 +126,7 @@ variable "tags" {
 
 variable "runtime_cpu" {
   type        = object({ host = number, worker = number })
-  description = "vCPU per replica. Consumption uses 2 GiB per vCPU. A dedicated_memory_gib override selects Dedicated E4 with at most 3.5 vCPUs."
+  description = "Consumption uses 2 GiB per vCPU. Set dedicated_memory_gib to select Dedicated E4 with up to 3.5 vCPUs."
   default     = { host = 0.25, worker = 0.25 }
 
   validation {

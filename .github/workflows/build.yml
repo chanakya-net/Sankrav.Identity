@@ -53,10 +53,14 @@ jobs:
           plan_log=$(mktemp)
           trap 'unlink "$plan_log"' EXIT
           tofu test -verbose -json-into="$plan_log" > "$RUNNER_TEMP/tofu-test.log" || {
-            tail -60 "$RUNNER_TEMP/tofu-test.log"
+            # Read all diagnostic events so later verbose plans cannot displace an early assertion.
+            jq -er 'select(.type == "diagnostic") |
+              [."@testrun", .diagnostic.summary, .diagnostic.detail] | map(select(. != null)) | join("\n")' \
+              "$plan_log" || tofu test -no-color
             exit 1
           }
           python3 check-issuer-plan.py --tests < "$plan_log"
+          python3 -W error::ResourceWarning -m unittest discover -s tests
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73

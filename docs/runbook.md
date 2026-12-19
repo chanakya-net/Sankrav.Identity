@@ -127,10 +127,14 @@ Retain old verification keys through the longest credential lifetime plus overla
 one service at a time, verify a fresh connection and retire old credentials after the prior replicas drain.
 On a suspected signing or encryption key compromise, drain the affected replicas immediately. Disable the
 secret and rotate the key. A healthy replica normally reloads every five minutes. At refresh, a 401 or 403
-withdraws the complete credential set and clears cached server options. The service reports
-`KeyCustody.VaultAccessDenied` and retries after five seconds. This fail-closed choice also stops issuance
+withdraws the complete credential set and clears cached server options. The vault adapter classifies this
+internally as `KeyCustody.VaultAccessDenied`. Refresh does not log or expose this code. With database and
+schema checks passing, `/health/ready` returns HTTP 503 with `Platform.SigningKeyUnavailable` when required
+credentials are unhealthy, or `Platform.SecretStoreUnavailable` if the separate vault health probe also fails.
+The credential refresh loop retries after five seconds. This fail-closed choice also stops issuance
 during temporary permission or network-policy mistakes. Check secret status, networking and RBAC because
-an access denial alone cannot establish compromise. A missing credential is cached for five seconds.
+an access denial alone cannot establish compromise. The internal service credential cache retains a missing
+credential result for five seconds.
 Access denials do not use that cache. Transport failures, throttling and server
 errors retain the last complete set while readiness fails. Verify the new keys, readiness and JWKS on every
 replica before resuming traffic. Withdrawal cannot invalidate previously issued credentials at downstream clients.
@@ -154,7 +158,11 @@ set -o pipefail
 tofu show -json "$PLAN" | python3 check-issuer-plan.py
 ```
 
-The checker rejects an isolated certificate replacement. OpenTofu alone does not enforce this guard.
+The checker rejects an isolated certificate replacement, duplicate or deposed issuer entries, and malformed plans.
+On removal or rotation it checks the saved destroy-time PATCH in `change.before.body`. If that body lacks
+the Host ingress settings, apply the update with the existing issuer unchanged and generate a new plan.
+A corrected `after` body in the rotation plan cannot fix the old destroy action. OpenTofu alone does not
+enforce this guard.
 For a manual reissue include both `-replace='azurerm_container_app_environment_managed_certificate.issuer[0]'`
 and `-replace='azurerm_container_app_custom_domain.issuer[0]'` when creating the plan.
 Drain traffic and review the replacement plan. The cleanup PATCH clears **all** custom domains on this Host.
@@ -180,10 +188,11 @@ python3 scripts/perf/load-soak.py --host-url "$ISSUER" --azure-host-id "$HOST_ID
 ```
 
 The runner warms each endpoint, measures the initial request count and uses 50 requests per endpoint per round.
-It checkpoints the report each minute. Only a reused socket that disconnects before a response is available
-can recover once. Eligible errors are `RemoteDisconnected`, `BrokenPipeError` and `ConnectionResetError`.
-The runner opens a fresh socket for the interrupted GET and remaining work. Completed requests keep their
-timings. Latency includes the interrupted attempt and reconnect. A failure on another concurrent request
+It checkpoints the report each minute. Each concurrent stream may reconnect once, only on its first GET
+when the socket was already open before the batch and drops before a response is available. Eligible errors are
+`RemoteDisconnected`, `BrokenPipeError` and `ConnectionResetError`. After any successful GET on that stream,
+a disconnect fails the batch even if the socket was previously idle. Other streams keep their completed
+requests. Latency includes the interrupted attempt and reconnect. A failure on another concurrent request
 takes precedence over recovery. Timeouts, TLS errors, refused connections, failures on fresh sockets, truncated
 responses, protocol errors and non-200 responses fail the batch immediately. Inspect `request_failures` for
 elapsed batch time and errors. A failed retry still counts as one failed batch.
@@ -196,7 +205,8 @@ Collection continues through request failures. Azure Monitor queries include a f
 one-minute restart deltas and resets from the baseline onward and check lost pods against scaling events.
 Expected scale-in can also cause a continuity failure. The runner waits for late CPU, memory and restart
 samples twice for 30 seconds each. A remaining gap or missing tail for any replica fails the run.
-Memory regression uses full minutes after warm-up and the initial burst. If a replica arrives after the fit
-window starts and supplies fewer than two steady points, review it separately. Missing expected minutes
+Memory regression uses full minutes after warm-up and the initial burst. If a replica first appears in the final
+complete minute or later and supplies fewer than two steady points, review it separately. Earlier replicas
+and runs without a known end time still require two points. Missing expected minutes
 still fail coverage. Growth warnings prompt review.
 Retain failed runs and explain material changes in the [growth log](evidence/platform-review/README.md).

@@ -1,4 +1,5 @@
 """Offline regression cases for remote soak reporting. No real credentials, endpoints or Azure calls."""
+import contextlib
 import datetime
 import ssl
 import http.client
@@ -124,7 +125,8 @@ class SoakTests(unittest.TestCase):
         self.assertIn("worker metric collection", self.report["errors"][1])
         self.assertIn("host_metrics", self.report)
 
-    def test_real_keepalive_disconnect_evicts_socket_and_can_recover(self):
+    @contextlib.contextmanager
+    def disconnect_server(self, drop_requests):
         # Exercise get_batch and the actual TCP connection pool without sending credentials or using external TLS.
         requests = []
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -132,7 +134,7 @@ class SoakTests(unittest.TestCase):
 
             def do_GET(self):
                 requests.append(self.client_address)
-                if len(requests) in (2, 203):
+                if len(requests) in drop_requests:
                     self.close_connection = True
                     return
                 self.send_response_only(200)
@@ -140,35 +142,56 @@ class SoakTests(unittest.TestCase):
                 self.end_headers()
 
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
             thread.start()
             try:
-                self.args.host_url = "https://127.0.0.1:" + str(server.server_port)
-                self.args.concurrency = 1
-                self.args.requests = 50
-                self.args.p95_ms = 5000
-                clock = types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None,
-                                              perf_counter=time.perf_counter)
-                with patch.object(http.client, "HTTPSConnection", http.client.HTTPConnection), \
-                        patch.dict(scope, time=clock, utc_now=lambda: "2026-12-19T10:00:00Z",
-                                   collect_azure=Mock()):
-                    self.assertEqual(0, runner["run"](self.args, self.report))
-                    scope["collect_azure"].assert_called_once()
+                yield "127.0.0.1:" + str(server.server_port), requests
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_real_keepalive_disconnect_evicts_socket_and_can_recover(self):
+        # Both drops are the first GET after a previous batch. The first retry adds one wire request.
+        with self.disconnect_server({51, 202}) as (origin, requests):
+            self.args.host_url = "https://" + origin
+            self.args.concurrency = 1
+            self.args.requests = 50
+            self.args.p95_ms = 5000
+            clock = types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None,
+                                          perf_counter=time.perf_counter)
+            with patch.object(http.client, "HTTPSConnection", http.client.HTTPConnection), \
+                    patch.dict(scope, time=clock, utc_now=lambda: "2026-12-19T10:00:00Z", collect_azure=Mock()):
+                self.assertEqual(0, runner["run"](self.args, self.report))
+                scope["collect_azure"].assert_called_once()
         self.assertEqual(302, len(requests))
-        self.assertEqual(requests[0], requests[1])
-        self.assertNotEqual(requests[1], requests[2])
-        self.assertNotEqual(requests[202], requests[203])
+        for index in (50, 201):
+            self.assertEqual(requests[index - 1], requests[index])
+            self.assertNotEqual(requests[index], requests[index + 1])
         self.assertEqual(["warmup", "steady"], [batch["phase"] for batch in self.report["recovered_reconnects"]])
         self.assertEqual([], self.report["request_failures"])
         self.assertEqual(1, self.report["reconnect_rate"]["recovered_batches"])
         self.assertEqual(4, self.report["reconnect_rate"]["measured_batches"])
+        self.assertEqual(["1/4 measured batches recovered stale connections (25.00%)"], self.report["review"])
+
+    def test_second_get_disconnect_fails_on_both_new_and_previously_idle_sockets(self):
+        self.args.concurrency = 1
+        for primed in (False, True):
+            drop = 3 if primed else 2
+            with self.subTest(primed=primed), self.disconnect_server({drop}) as (origin, requests), runner["remote_pool"](1) as pool:
+                report = dict(request_failures=[], recovered_reconnects=[])
+                url = "http://" + origin + "/health/ready"
+                if primed:
+                    runner["sample"](pool, url, 1, 1, True, [])
+                result = runner["remote_batch"](pool, url, 3, self.args, report, "ready", "steady")
+                self.assertEqual({"count": 0, "failed": True}, result)
+                self.assertEqual(drop, len(requests))
+                self.assertEqual(1, len(set(requests)))
+                self.assertFalse(report["recovered_reconnects"])
+                self.assertEqual([{"error": "RemoteDisconnected"}], report["request_failures"][0]["attempts"])
 
     def test_two_attempts_fail_one_batch_and_collect_both_apps(self):
         self.args.concurrency = 1
-        stale = runner["StaleConnection"](http.client.RemoteDisconnected(), [], 500, time.perf_counter())
+        stale = runner["StaleConnection"](http.client.RemoteDisconnected(), 500, time.perf_counter())
         replies = [[1] * 50] * 2 + [stale, http.client.RemoteDisconnected(), [1] * 500] + [[1] * 50] * 2
         clock = types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None, perf_counter=time.perf_counter)
         now = iter(["2026-12-19T10:00:00Z"] * 7 + ["2026-12-19T10:03:00Z"])
@@ -189,7 +212,7 @@ class SoakTests(unittest.TestCase):
         clock = types.SimpleNamespace(monotonic=iter([0, 181]).__next__, sleep=lambda _: None,
                                       perf_counter=time.perf_counter)
         self.args.azure_host_id = self.args.azure_worker_id = None
-        stale = runner["StaleConnection"](ConnectionResetError(), [], 25, time.perf_counter())
+        stale = runner["StaleConnection"](ConnectionResetError(), 25, time.perf_counter())
         outcomes = [stale, runner["HttpFailure"](503)] + [[1] * 250] * 6
         with patch.dict(scope, time=clock, get_batch=Mock(side_effect=outcomes)):
             self.assertEqual(1, runner["run"](self.args, self.report))
@@ -229,10 +252,17 @@ class SoakTests(unittest.TestCase):
                             runner["get_batch"](self.args.host_url, 1, True)
                     conn.close.assert_called_once()
 
+    def test_http_status_takes_precedence_over_concurrent_transport_failures(self):
+        for errors in ([TimeoutError(), runner["HttpFailure"](503)], [runner["HttpFailure"](503), TimeoutError()]):
+            with patch.dict(scope, get_batch=Mock(side_effect=errors)), runner["remote_pool"](2) as pool:
+                with self.assertRaises(runner["HttpFailure"]) as failure:
+                    runner["sample"](pool, self.args.host_url, 2, 2, True, [])
+                self.assertEqual(503, failure.exception.status)
+
     def test_concurrent_error_preempts_reconnect(self):
         for error in (TimeoutError(), ssl.SSLError(), http.client.IncompleteRead(b""), ConnectionRefusedError()):
             with self.subTest(error=type(error).__name__):
-                stale = runner["StaleConnection"](BrokenPipeError(), [], 1, time.perf_counter())
+                stale = runner["StaleConnection"](BrokenPipeError(), 1, time.perf_counter())
                 with patch.dict(scope, get_batch=Mock(side_effect=[stale, error])), runner["remote_pool"](2) as pool:
                     with self.assertRaises(type(error)):
                         runner["sample"](pool, self.args.host_url, 2, 2, True, [])
@@ -261,11 +291,18 @@ class SoakTests(unittest.TestCase):
                 self.assertEqual(failure, bool(report["errors"]))
                 self.assertEqual(recovered, report["reconnect_rate"]["percent"])
 
+    def test_reconnect_failure_starts_at_twenty_measured_batches(self):
+        for batches in (19, 20):
+            report = dict(recovered_reconnects=[dict(phase="steady")] * 3, errors=[], review=[])
+            runner["check_reconnects"](report, batches)
+            self.assertEqual(1, len(report["review"]))
+            self.assertEqual(batches == 20, bool(report["errors"]))
+
     def test_recovered_slow_batch_fails_latency_gate(self):
         self.args.azure_host_id = self.args.azure_worker_id = None
         self.args.requests = self.args.concurrency = 1
         clock = types.SimpleNamespace(monotonic=iter([0, 181]).__next__, sleep=lambda _: None, perf_counter=time.perf_counter)
-        stale = runner["StaleConnection"](BrokenPipeError(), [], 1, time.perf_counter() - 5)
+        stale = runner["StaleConnection"](BrokenPipeError(), 1, time.perf_counter() - 5)
         fresh = Mock(sock=None)
         fresh.getresponse.return_value.status = 200
         original = runner["get_batch"]
@@ -331,10 +368,24 @@ class SoakTests(unittest.TestCase):
         self.inspect(series() + late)
         self.assertEqual([], self.report["errors"])
         self.assertTrue(any("late scale-out" in note for note in self.report["review"]))
+        change = next(note for note in self.report["review"] if "pod change" in note)
+        self.assertIn(f"at {int(start.timestamp()) + 120},", change)
         incomplete = series()
         incomplete[0]["maxima"] = incomplete[0]["maxima"][:1]
         self.inspect(incomplete)
         self.assertTrue(any("insufficient memory" in error for error in self.report["errors"]))
+
+    def test_insufficient_samples_without_end_or_before_final_minute_are_errors(self):
+        for minutes in (None, 4):
+            report = dict(utc=start.isoformat(), errors=[], review=[])
+            if minutes:
+                report["ended_utc"] = (start + datetime.timedelta(minutes=minutes)).isoformat()
+            data = series("added", 2)
+            for item in data:
+                item["maxima"] = item["maxima"][-1:]
+            runner["inspect_metrics"]("worker", data, report, 16)
+            self.assertTrue(any("insufficient memory" in issue for issue in report["errors"]))
+            self.assertFalse(any("late scale-out" in note for note in report["review"]))
 
     def test_eight_hour_series_keeps_steady_window_and_detects_one_missing_minute(self):
         self.report["ended_utc"] = (start + datetime.timedelta(hours=8, seconds=42)).isoformat()

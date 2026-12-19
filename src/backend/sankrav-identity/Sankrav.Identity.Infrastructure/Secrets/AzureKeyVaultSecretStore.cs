@@ -141,8 +141,8 @@ public static class SecretTransport
         !caller.IsCancellationRequested && exception switch
         {
             RequestFailedException request => request.Status is 0 or 408 or 429 or >= 500,
-            AggregateException aggregate => aggregate.InnerExceptions.Count > 0
-                && aggregate.InnerExceptions.All(inner => IsUnavailable(inner, caller)),
+            AggregateException aggregate => aggregate.Flatten().InnerExceptions is { Count: > 0 } causes
+                && causes.All(inner => IsUnavailable(inner, caller)),
             _ => exception is Azure.Identity.AuthenticationFailedException or HttpRequestException
                 or OperationCanceledException or TimeoutException or IOException,
         };

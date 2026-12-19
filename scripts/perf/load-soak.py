@@ -28,12 +28,11 @@ class HttpFailure(RuntimeError):
 
 
 class StaleConnection(Exception):
-    """Only a reused socket that closed before any response headers may be retried."""
+    """The first request on an already open socket failed before a response was available."""
 
-    def __init__(self, error, completed, remaining, started):
+    def __init__(self, error, count, started):
         super().__init__(type(error).__name__)
-        self.completed = completed
-        self.remaining = remaining
+        self.count = count
         self.started = started
 
 
@@ -64,18 +63,19 @@ def get_batch(url, count, persistent=False, retry_started=None):
     if target.netloc not in connections:
         connections[target.netloc] = factory(target.netloc, timeout=5)
     conn = connections[target.netloc]
+    was_open = persistent and conn.sock is not None
     times = []
     try:
         for _ in range(count):
             start = retry_started if not times and retry_started is not None else time.perf_counter()
-            reused = persistent and conn.sock is not None
             try:
                 conn.request("GET", target.path)
                 response = conn.getresponse()
             except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError) as exc:
-                if not reused:
+                # After even one successful GET, a disconnect is an active connection failure.
+                if not was_open or times:
                     raise
-                raise StaleConnection(exc, times, count - len(times), start) from exc
+                raise StaleConnection(exc, count, start) from exc
             if response.status != 200:
                 response.close()
                 raise HttpFailure(response.status)
@@ -91,15 +91,22 @@ def get_batch(url, count, persistent=False, retry_started=None):
     return times
 
 
+def wait_for_responses(tasks):
+    concurrent.futures.wait(tasks)
+    # Preserve the server status when another connection fails in the same batch.
+    errors = [task.exception() for task in tasks]
+    for error in errors:
+        if isinstance(error, HttpFailure):
+            raise error
+    for error in errors:
+        if error is not None and not isinstance(error, StaleConnection):
+            raise error
+
+
 def sample(pool, url, count, concurrency, persistent=False, reconnects=None):
     start = time.perf_counter()
     tasks = [pool.submit(get_batch, url, len(range(n, count, concurrency)), persistent) for n in range(min(count, concurrency))]
-    concurrent.futures.wait(tasks)
-    # Inspect every sibling before allowing any retry. A failed response always fails the batch.
-    for task in tasks:
-        error = task.exception()
-        if error is not None and not isinstance(error, StaleConnection):
-            task.result()
+    wait_for_responses(tasks)
 
     times = []
     retries = []
@@ -111,11 +118,10 @@ def sample(pool, url, count, concurrency, persistent=False, reconnects=None):
         if reconnects is None:
             raise error
         reconnects.append(dict(error=str(error)))
-        times.extend(error.completed)
         # One fresh socket per interrupted stream. Include the wait and reconnect in the interrupted GET.
-        retries.append(pool.submit(get_batch, url, error.remaining, False, error.started))
+        retries.append(pool.submit(get_batch, url, error.count, False, error.started))
     if retries:
-        concurrent.futures.wait(retries)
+        wait_for_responses(retries)
         for task in retries:
             times.extend(task.result())
     times.sort()
@@ -294,7 +300,7 @@ def inspect_metrics(name, series, report, threshold):
         if item["metric"] == "WorkingSetBytes":
             window = [(t, v) for t, v in window if fit_start <= t < fit_end]
             if len(window) < 2:
-                if pod_first[pod] > fit_start:
+                if math.isfinite(fit_end) and pod_first[pod] > fit_start and pod_first[pod] >= fit_end - 60:
                     report["review"].append(f"{name} {pod} late scale-out, insufficient memory samples for a trend")
                 else:
                     report["errors"].append(f"{name} {pod} insufficient memory samples")
@@ -322,7 +328,7 @@ def inspect_metrics(name, series, report, threshold):
         if previous is not None and previous != pods:
             removed = sorted(previous - pods)
             added = sorted(pods - previous)
-            report["review"].append(f"{name} pod change at {minute}, removed {removed}, added {added}")
+            report["review"].append(f"{name} pod change at {int(minute)}, removed {removed}, added {added}")
             if removed:
                 # A scale-in and a crash cannot be distinguished from metrics alone.
                 report["errors"].append(f"{name} replica continuity lost for {removed}. Check scaling and revision history.")

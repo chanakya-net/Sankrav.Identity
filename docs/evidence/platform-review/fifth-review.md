@@ -51,7 +51,7 @@ are changes within each run. The comparison baseline is the [previous review](fo
 | Warm repeat | Worker | 111.152 / 108.312 | 114.754 | +7.352 | 128.000 | 167 | 0.378 |
 
 **Host growth exceeded the 16 MiB advisory threshold on the first run.** Working memory rose from
-120.574 MiB at 32.4 seconds to 133.422 MiB at 37.7 seconds and finished near that level. The repeat
+120.352 MiB at 36.4 seconds to 133.422 MiB at 37.7 seconds and finished near that level. The repeat
 started there and declined. This pattern is consistent with a one-time increase during warm-up. The cause
 remains unconfirmed. Discovery p95 was 0.393 and 0.495 ms. Process allocation per discovery request was
 11,962 and 12,023 bytes, and per Host readiness request was 6,045 and 6,032 bytes.

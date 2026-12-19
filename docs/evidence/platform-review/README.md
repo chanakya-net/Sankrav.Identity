@@ -2,7 +2,8 @@
 
 19 December 2026 · Local follow-up on the Stage 3 branch after review of Stage 2 merge `899ce40`.
 
-See the [fifth review and latest measurements](fifth-review.md). The [fourth review](fourth-review.md),
+See the [sixth review](sixth-review.md) for current checks and the [fifth review](fifth-review.md) for the
+latest memory measurements. The [fourth review](fourth-review.md),
 [third review](third-review.md)
 and [second review, GC measurements and recovery checks](runtime-follow-up.md) are retained for comparison.
 

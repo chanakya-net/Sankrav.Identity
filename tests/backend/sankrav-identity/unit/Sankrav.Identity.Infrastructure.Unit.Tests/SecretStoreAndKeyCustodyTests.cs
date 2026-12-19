@@ -149,6 +149,44 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
     }
 
     [Fact]
+    public async Task TransientFailureWithNestedEmptyAggregate_DoesNotInvalidateKeyMaterial()
+    {
+        var failure = new AggregateException(new HttpRequestException(), new AggregateException());
+        Assert.True(SecretTransport.IsUnavailable(failure, default));
+        Assert.False(SecretTransport.IsUnavailable(new AggregateException(new AggregateException()), default));
+        var client = Substitute.For<SecretClient>();
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(failure);
+        client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(failure);
+        var read = await vault.GetSecretAsync("read", default);
+        var write = await vault.SetSecretAsync("write", "data", default);
+        Assert.Equal(Errors.Platform.SecretStoreUnavailableCode, read.FirstError.Code);
+        Assert.Equal(Errors.Platform.SecretStoreUnavailableCode, write.FirstError.Code);
+    }
+
+    [Fact]
+    public async Task VaultReadsAndWrites_PreserveCallerCancellation()
+    {
+        var token = new CancellationToken(canceled: true);
+        foreach (var failure in new Exception[]
+        {
+            new OperationCanceledException(token),
+            new RequestFailedException(403, "fixture"),
+            new AggregateException(new HttpRequestException(), new AggregateException()),
+        })
+        {
+            var client = Substitute.For<SecretClient>();
+            var vault = new AzureKeyVaultSecretStore(client, "health");
+            client.GetSecretAsync("read", null, token).Throws(failure);
+            client.SetSecretAsync("write", "data", token).Throws(failure);
+            var read = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vault.GetSecretAsync("read", token));
+            var write = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vault.SetSecretAsync("write", "data", token));
+            Assert.Equal(token, read.CancellationToken);
+            Assert.Equal(token, write.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task MixedVaultFailures_PrioritizeAccessDenialThenMissingKey()
     {
         var client = Substitute.For<SecretClient>();
