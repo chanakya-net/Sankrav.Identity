@@ -24,17 +24,18 @@ internal sealed class AccountStore(
             "LockoutEnd"=CASE WHEN NOT @valid AND "AccessFailedCount"+1>=@threshold THEN
               @now + @duration * (1 << least("LockoutLevel",6)) END,
             "LockoutLevel"="LockoutLevel"+CASE WHEN NOT @valid AND "AccessFailedCount"+1>=@threshold THEN 1 ELSE 0 END
-          WHERE "Id"=@actor AND security_revision=@revision AND "Status"='active' AND NOT "TwoFactorEnabled"
+          WHERE "Id"=@actor AND security_revision=@revision AND "Status"='active'
             AND ("LockoutEnd" IS NULL OR "LockoutEnd"<=@now)
             AND EXISTS(SELECT FROM account_contact c WHERE c.id=@contact AND c.actor=u."Id" AND c.state='verified'
               AND c.purpose='login' AND NOT EXISTS (
                 SELECT FROM account_quarantine q WHERE c.kind=q.kind AND c.normalized=q.normalized))
-          RETURNING "Id","LockoutEnd"
+          RETURNING "Id","LockoutEnd","TwoFactorEnabled"
         ), audit AS (
           INSERT INTO account_audit(actor,method,outcome,recorded)
           SELECT @actor,'password',CASE WHEN EXISTS(SELECT FROM outcome WHERE "LockoutEnd" IS NOT NULL) THEN 'lockout'
+            WHEN @valid AND EXISTS(SELECT FROM outcome WHERE "TwoFactorEnabled") THEN 'mfa_required'
             WHEN @valid AND EXISTS(SELECT FROM outcome) THEN 'accepted' ELSE 'rejected' END,@now
-        ) SELECT @valid AND EXISTS(SELECT FROM outcome)
+        ) SELECT @valid AND EXISTS(SELECT FROM outcome), COALESCE((SELECT "TwoFactorEnabled" FROM outcome), false)
         """;
 
     public async Task<ErrorOr<Authentication>> SignInAsync(SignInCommand command, CancellationToken token)
@@ -66,10 +67,12 @@ internal sealed class AccountStore(
             p.AddWithValue("upgrade", NpgsqlDbType.Text, (object?)check.Upgrade ?? DBNull.Value);
             p.AddWithValue("threshold", settings.Value.LockoutAttempts);
             p.AddWithValue("duration", TimeSpan.FromMinutes(settings.Value.LockoutMinutes));
-            if (await cmd.ExecuteScalarAsync(token) is true && user is not null)
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token) && reader.GetBoolean(0) && user is not null)
             {
-                AccountRuntime.Record("password", "success");
-                return new Authentication(user.Actor, user.Revision, "password", now);
+                var needsMfa = reader.GetBoolean(1);
+                AccountRuntime.Record("password", needsMfa ? "mfa_required" : "success");
+                return new Authentication(user.Actor, user.Revision, "password", now, needsMfa);
             }
 
             AccountRuntime.Record("password", "rejected");

@@ -1,0 +1,41 @@
+@page
+@model ReviewModel
+@{
+    ViewData["Title"] = Model.T("review.title");
+    ViewData["WideLayout"] = true;
+}
+<p>@Model.T("review.intro")</p>
+
+<section class="card" aria-labelledby="leave-business-heading" data-review-choice="leave-business">
+    <h2 id="leave-business-heading">@Model.T("review.leave_business.title")</h2>
+    <p>@Model.T("review.leave_business.body")</p>
+    <ul class="meta-list">
+        @foreach (var (name, origin) in Model.RegisteredProducts)
+        {
+            <li class="meta-row">
+                <span>@name</span>
+                <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">@name</a>
+            </li>
+        }
+    </ul>
+</section>
+
+<section class="card" aria-labelledby="close-product-heading" data-review-choice="close-product">
+    <h2 id="close-product-heading">@Model.T("review.close_product.title")</h2>
+    <p>@Model.T("review.close_product.body")</p>
+    <ul class="meta-list">
+        @foreach (var (name, origin) in Model.RegisteredProducts)
+        {
+            <li class="meta-row">
+                <span>@name</span>
+                <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">@name</a>
+            </li>
+        }
+    </ul>
+</section>
+
+<section class="card" aria-labelledby="whole-account-heading" data-review-choice="whole-account">
+    <h2 id="whole-account-heading">@Model.T("review.whole_account.title")</h2>
+    <p>@Model.T("review.whole_account.body")</p>
+    <p class="notice">@Model.T("review.whole_account.note")</p>
+</section>

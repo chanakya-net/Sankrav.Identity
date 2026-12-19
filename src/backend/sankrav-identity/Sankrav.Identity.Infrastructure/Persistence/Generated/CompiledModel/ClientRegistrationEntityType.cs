@@ -20,7 +20,7 @@ public partial class ClientRegistrationEntityType
             "Sankrav.Identity.Domain.Entities.ClientRegistration",
             typeof(ClientRegistration),
             baseEntityType,
-            propertyCount: 18,
+            propertyCount: 19,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -162,6 +162,17 @@ public partial class ClientRegistrationEntityType
         var scopesElementType = scopes.SetElementType(typeof(string));
         scopes.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         scopes.AddAnnotation("Relational:ColumnName", "scopes");
+
+        var sharedDeviceDefault = runtimeEntityType.AddProperty(
+            "SharedDeviceDefault",
+            typeof(bool),
+            propertyInfo: typeof(ClientRegistration).GetProperty("SharedDeviceDefault", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(ClientRegistration).GetField("<SharedDeviceDefault>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: false);
+        sharedDeviceDefault.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        sharedDeviceDefault.AddAnnotation("Relational:ColumnName", "shared_device_default");
+        sharedDeviceDefault.AddAnnotation("Relational:DefaultValue", false);
 
         var updatedAtUtc = runtimeEntityType.AddProperty(
             "UpdatedAtUtc",

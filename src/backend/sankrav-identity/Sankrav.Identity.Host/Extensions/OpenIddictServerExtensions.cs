@@ -47,6 +47,8 @@ public static class OpenIddictServerExtensions
             .AddDefaultTokenProviders();
 
         services.AddScoped<AccountCookie>();
+        services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme)
+            .Configure<TimeProvider>((options, timeProvider) => options.TimeProvider = timeProvider);
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, options =>
             {

@@ -17,4 +17,8 @@
     <PackageReference Include="WolverineFx.FluentValidation" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Portal\Locales\*.json" />
+  </ItemGroup>
+
 </Project>

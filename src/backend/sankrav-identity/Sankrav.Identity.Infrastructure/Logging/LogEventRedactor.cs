@@ -20,7 +20,8 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
         "xinternalservicekey", "authorization", "proxyauthorization", "cookie", "setcookie", "querystring", "form", "formbody",
         "code", "authorizationcode", "codeverifier", "verifier", "codechallenge",
         "verificationcode", "confirmationcode", "otp", "otpcode", "pin",
-        "totpcode", "recoverycode", "recoverycodes",
+        "totpcode", "recoverycode", "recoverycodes", "sharedkey", "authenticatorsecret", "mfasecret",
+        "stepup", "stepupchallenge", "stepuptoken", "otpauth", "qrpayload",
         "token", "accesstoken", "refreshtoken", "idtoken", "idtokenhint", "rawtoken", "bearer",
         "password", "secret", "clientsecret", "apikey", "xapikey", "privatekey",
         "signature", "connectionstring", "credential", "credentials", "link", "resetlink",
@@ -29,7 +30,7 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
     private static readonly string[] CredentialSuffixes =
     [
         "password", "token", "secret", "apikey", "privatekey",
-        "connectionstring", "cookie", "link", "otp", "credential", "credentials",
+        "connectionstring", "cookie", "link", "otp", "credential", "credentials", "sharedkey", "recoverycode",
     ];
 
     private static readonly HashSet<string> PersonalNames =
@@ -325,9 +326,9 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
     }
 
     [GeneratedRegex(
-        """(?<![A-Za-z0-9_])(?<name>[A-Za-z0-9_-]*?(?:token|password|passwd|secret|api[_-]?key)"""
-        + """|x[_-]?internal[_-]?service[_-]?key|pwd|otp|signature|sig|code[_-]?verifier|verifier"""
-        + """|(?:verification|confirmation|otp|reset|sms|authorization)[_-]?code)"""
+        """(?<![A-Za-z0-9_])(?<name>[A-Za-z0-9_-]*?(?:token|password|passwd|secret|api[_-]?key|shared[_-]?key)"""
+        + """|x[_-]?internal[_-]?service[_-]?key|pwd|otp|signature|sig|code[_-]?verifier|verifier|step[_-]?up"""
+        + """|(?:verification|confirmation|otp|reset|sms|authorization|recovery|totp)[_-]?code)"""
         + """(?<sep>["']?\s*[=:]\s*)(?:(?<quote>["'])(?!\*\*\*)[^"']*|(?!\*\*\*)[^&\s#;,'"{}\]]+)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NamedSecret();

@@ -166,10 +166,22 @@ public sealed class OidcApplicationPolicyTests
             InteractionOutcome.RequireFreshSignIn,
             AuthorizationInteractionPolicy.Evaluate(new InteractionRequest("login", null, [], false, null, null), cookie, Now));
 
-        // max_age exceeded
+        // max_age exceeded (enforced against real auth_time even if reauth marker is present)
         Assert.Equal(
             InteractionOutcome.RequireFreshSignIn,
             AuthorizationInteractionPolicy.Evaluate(new InteractionRequest(null, 60, [], false, null, null), cookie, Now));
+        Assert.Equal(
+            InteractionOutcome.RequireFreshSignIn,
+            AuthorizationInteractionPolicy.Evaluate(
+                new InteractionRequest(null, 60, [], false, null, null, ReauthenticatedAfterUtc: Now.AddMinutes(-3)),
+                cookie,
+                Now));
+        Assert.Equal(
+            InteractionOutcome.AllowIssue,
+            AuthorizationInteractionPolicy.Evaluate(
+                new InteractionRequest(null, 0, [], false, null, null, ReauthenticatedAfterUtc: Now.AddMinutes(-3)),
+                cookie,
+                Now));
         Assert.Equal(
             InteractionOutcome.AllowIssue,
             AuthorizationInteractionPolicy.Evaluate(new InteractionRequest(null, 300, [], false, null, null), cookie, Now));

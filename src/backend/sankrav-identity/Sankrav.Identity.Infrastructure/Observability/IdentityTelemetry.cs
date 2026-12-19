@@ -50,6 +50,18 @@ public static class IdentityTelemetry
     public static readonly Histogram<double> OidcRedemptionLatencyMs =
         Meter.CreateHistogram<double>("identity.oidc.token.redemption.duration_ms", unit: "ms");
 
+    public static readonly Counter<long> PortalScreenCounter =
+        Meter.CreateCounter<long>("identity.portal.screens");
+
+    public static readonly Counter<long> PortalContinueChoiceCounter =
+        Meter.CreateCounter<long>("identity.portal.continue_choice");
+
+    public static readonly Counter<long> PortalStepUpCounter =
+        Meter.CreateCounter<long>("identity.portal.step_up");
+
+    public static readonly Counter<long> PortalMfaCounter =
+        Meter.CreateCounter<long>("identity.portal.mfa");
+
     public static void ConfigureTraceQueue(OtlpExporterOptions exporter)
     {
         ArgumentNullException.ThrowIfNull(exporter);

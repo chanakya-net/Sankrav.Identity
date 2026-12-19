@@ -1,0 +1,36 @@
+@page
+@model ContinueAsModel
+@{
+    ViewData["Title"] = Model.T("continue.title");
+}
+@if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
+{
+    <p data-product-name="@Model.ProductDisplayName">@Model.TF("continue.product", Model.ProductDisplayName)</p>
+}
+<div class="card" data-masked-identity="@Model.MaskedIdentity">
+    <p><strong>@(string.IsNullOrWhiteSpace(Model.DisplayName) ? Model.MaskedIdentity : Model.DisplayName)</strong></p>
+    @if (!string.IsNullOrWhiteSpace(Model.MaskedIdentity))
+    {
+        <p>@Model.TF("continue.signed_in_as", Model.MaskedIdentity)</p>
+    }
+</div>
+<form method="post" asp-page-handler="Continue">
+    @if (Model.ReturnUrl is not null)
+    {
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+    }
+    <button type="submit">@Model.T("continue.submit")</button>
+</form>
+<form method="post" asp-page-handler="Switch">
+    @if (Model.ReturnUrl is not null)
+    {
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+    }
+    <button type="submit" class="btn-secondary">@Model.T("continue.switch")</button>
+</form>
+@if (Model.CancelRedirectUrl is not null)
+{
+    <nav class="actions">
+        <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.T("continue.cancel")</a>
+    </nav>
+}

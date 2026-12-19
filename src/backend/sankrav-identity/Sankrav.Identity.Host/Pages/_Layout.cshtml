@@ -1,17 +1,79 @@
+@using Sankrav.Identity.Application.Oidc
+@using Sankrav.Identity.Host.Authentication
+@using Sankrav.Identity.Host.Middleware
+@inject IPortalLocalizer Localizer
+@{
+    var locale = Context.Items.TryGetValue(PortalLocalizationMiddleware.LocaleItemKey, out var locObj) && locObj is string s
+        ? s
+        : Localizer.DefaultLocale;
+    var isRtl = Localizer.IsRightToLeft(locale);
+    var session = Context.Items.TryGetValue(AccountCookie.ValidatedStateKey, out var sessObj)
+        ? sessObj as AuthenticatedCookieState
+        : null;
+    var isShared = string.Equals(Context.Request.Query["shared"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(session?.SessionMode, SessionModes.Shared, StringComparison.OrdinalIgnoreCase);
+    var focusTarget = ViewData["FocusTarget"] as string;
+    var isWide = ViewData["WideLayout"] is true;
+}
 <!doctype html>
-<html lang="en">
+<html lang="@locale" dir="@(isRtl ? "rtl" : "ltr")">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>@ViewData["Title"] · Sankrav Account</title>
+    <title>@ViewData["Title"] · @Localizer.GetString(locale, "brand.name")</title>
     <link rel="stylesheet" href="/account.css" />
 </head>
-<body>
-    <main>
-        <a class="brand" href="/Account/SignIn"><span aria-hidden="true">S</span> Sankrav Account</a>
+<body data-focus-target="@focusTarget">
+    <a class="skip-link" href="#main-content">@Localizer.GetString(locale, "skip.main")</a>
+    <header class="portal-header">
+        <div class="portal-header-inner">
+            <a class="brand" href="@(session is not null && !isShared ? "/Account" : "/Account/SignIn")">
+                <span aria-hidden="true">S</span> @Localizer.GetString(locale, "brand.name")
+            </a>
+            <form method="get" class="lang-switcher" aria-label="@Localizer.GetString(locale, "nav.language")">
+                <label class="sr-only" for="portal-lang-select">@Localizer.GetString(locale, "nav.language")</label>
+                <select id="portal-lang-select" name="lang">
+                    @foreach (var opt in Localizer.SupportedLocales)
+                    {
+                        <option value="@opt.Code" selected="@(string.Equals(opt.Code, locale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+                    }
+                </select>
+                @{
+                    string[] safeKeys = ["returnUrl", "mode", "target", "id", "purpose", "shared", "complete", "contact_required", "signedOutAll", "saved", "notice", "focus", "phoneChallengeId", "challengeId"];
+                }
+                @foreach (var q in Context.Request.Query)
+                {
+                    if (safeKeys.Contains(q.Key, StringComparer.OrdinalIgnoreCase))
+                    {
+                        <input type="hidden" name="@q.Key" value="@q.Value.ToString()" />
+                    }
+                }
+                <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.language")</button>
+            </form>
+        </div>
+        @if (session is not null && !isShared)
+        {
+            <nav class="portal-nav" aria-label="@Localizer.GetString(locale, "brand.name")">
+                <a asp-page="/Account/Index">@Localizer.GetString(locale, "nav.home")</a>
+                <a asp-page="/Account/PersonalDetails">@Localizer.GetString(locale, "nav.personal")</a>
+                <a asp-page="/Account/Security">@Localizer.GetString(locale, "nav.security")</a>
+                <a asp-page="/Account/Devices">@Localizer.GetString(locale, "nav.devices")</a>
+                <a asp-page="/Account/Review">@Localizer.GetString(locale, "nav.review")</a>
+            </nav>
+        }
+    </header>
+    <main id="main-content" class="@(isWide ? "portal-main portal-wide" : "portal-main")" tabindex="-1">
         <h1>@ViewData["Title"]</h1>
-        <div role="alert" asp-validation-summary="All"></div>
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <div id="error-summary" class="error-summary" role="alert" aria-live="assertive" tabindex="-1">
+                <p class="error-summary-title">@Localizer.GetString(locale, "error.summary.heading")</p>
+                <div asp-validation-summary="All"></div>
+            </div>
+        }
         @RenderBody()
     </main>
+    <script src="/portal.js" defer></script>
+    @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

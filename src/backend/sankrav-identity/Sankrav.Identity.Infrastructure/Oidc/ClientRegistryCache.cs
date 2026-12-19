@@ -25,7 +25,7 @@ public sealed partial class ClientRegistryCache(
     private const string SelectColumns = """
         application_id, client_id, product, platform, environment, client_type, display_name,
         redirect_uris, logout_uris, backchannel_logout_uri, event_endpoint_uri, scopes,
-        key_references, owner, disabled, updated_by, updated_at_utc
+        key_references, owner, disabled, updated_by, updated_at_utc, shared_device_default
         """;
 
     private sealed record RegistrySnapshot(
@@ -62,6 +62,17 @@ public sealed partial class ClientRegistryCache(
 
         var snapshot = await GetOrLoadSnapshotAsync(cancellationToken);
         return snapshot.ByApplicationId.TryGetValue(applicationId.Trim(), out var found) ? found : null;
+    }
+
+    public async ValueTask<IReadOnlyList<ClientRegistration>> GetActiveClientsAsync(
+        CancellationToken cancellationToken)
+    {
+        var snapshot = await GetOrLoadSnapshotAsync(cancellationToken);
+        return snapshot.ByClientId.Values
+            .Where(c => !c.Disabled)
+            .OrderBy(c => c.Product, StringComparer.Ordinal)
+            .ThenBy(c => c.ClientId, StringComparer.Ordinal)
+            .ToArray();
     }
 
     public async ValueTask<bool> IsPostLogoutRedirectAllowedAsync(
@@ -273,7 +284,8 @@ public sealed partial class ClientRegistryCache(
             reader.GetFieldValue<string[]>(12),
             reader.GetString(13),
             reader.GetBoolean(14),
-            reader.GetString(15));
+            reader.GetString(15),
+            reader.GetBoolean(17));
         var created = ClientRegistration.Create(spec, reader.GetFieldValue<DateTimeOffset>(16));
         return created.IsError
             ? throw new InvalidOperationException($"Stored client registration '{spec.ClientId}' is invalid: {created.FirstError.Code}")

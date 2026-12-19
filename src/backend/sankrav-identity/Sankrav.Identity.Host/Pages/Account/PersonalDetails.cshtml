@@ -1,0 +1,58 @@
+@page
+@model PersonalDetailsModel
+@inject IPortalLocalizer Localizer
+@{
+    ViewData["Title"] = Model.T("personal.title");
+    ViewData["WideLayout"] = true;
+}
+<p class="notice" data-shared-banner="true">@Model.T("personal.shared_banner")</p>
+@if (Model.Saved)
+{
+    <p class="notice" role="status">@Model.T("personal.saved")</p>
+}
+@if (Model.Profile is { } profile)
+{
+    <section class="card" aria-labelledby="profile-heading">
+        <h2 id="profile-heading">@Model.T("personal.title")</h2>
+        <form method="post" asp-page-handler="Profile">
+            <label for="personal-display-name">@Model.T("personal.display_name")
+                <input id="personal-display-name" name="displayName" value="@profile.DisplayName" maxlength="200" autocomplete="name" required />
+            </label>
+            <label for="personal-given-name">@Model.T("personal.given_name")
+                <input id="personal-given-name" name="givenName" value="@profile.GivenName" maxlength="100" autocomplete="given-name" />
+            </label>
+            <label for="personal-family-name">@Model.T("personal.family_name")
+                <input id="personal-family-name" name="familyName" value="@profile.FamilyName" maxlength="100" autocomplete="family-name" />
+            </label>
+            <label for="personal-language">@Model.T("personal.language")
+                <select id="personal-language" name="language">
+                    @foreach (var opt in Localizer.SupportedLocales)
+                    {
+                        <option value="@opt.Code" selected="@(string.Equals(opt.Code, profile.Language, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+                    }
+                </select>
+            </label>
+            <button type="submit">@Model.T("personal.save")</button>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="contacts-heading">
+        <h2 id="contacts-heading">@Model.T("personal.contacts.heading")</h2>
+        <ul class="meta-list">
+            @foreach (var contact in profile.Contacts)
+            {
+                <li class="meta-row">
+                    <span><strong>@Model.T($"contact.kind.{contact.Kind}")</strong>: @contact.Value</span>
+                    <span class="badge">@Model.T($"contact.state.{contact.State}")</span>
+                </li>
+            }
+        </ul>
+        <h3>@Model.T("personal.contacts.add")</h3>
+        <form method="post" asp-page-handler="AddContact">
+            <label for="contact-destination">@Model.T("personal.contacts.destination")
+                <input id="contact-destination" name="destination" autocomplete="email" required />
+            </label>
+            <button type="submit" class="btn-secondary">@Model.T("personal.contacts.submit")</button>
+        </form>
+    </section>
+}

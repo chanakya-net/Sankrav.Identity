@@ -25,7 +25,8 @@ public sealed record ClientDefinitionRow(
     string[] Scopes,
     string[] KeyReferences,
     string Owner,
-    bool Disabled);
+    bool Disabled,
+    bool SharedDeviceDefault = false);
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(ClientDefinitionRow[]))]
@@ -58,11 +59,12 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             @scope_arrays::jsonb[],
             @key_ref_arrays::jsonb[],
             @owners::text[],
-            @disabled_flags::boolean[]
+            @disabled_flags::boolean[],
+            @shared_device_flags::boolean[]
           ) AS p(
             app_id, app_type, client_id, client_type, display_name, permissions, post_logout_json,
             redirect_json, requirements, product, platform, environment, redirect_arrays, logout_arrays,
-            backchannel_uri, event_uri, scope_arrays, key_ref_arrays, owner, disabled
+            backchannel_uri, event_uri, scope_arrays, key_ref_arrays, owner, disabled, shared_device_default
           )
         ), upsert_apps AS (
           INSERT INTO public."OpenIddictApplications"
@@ -85,7 +87,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
           INSERT INTO public.identity_client_registrations
             (application_id, client_id, product, platform, environment, client_type, display_name,
              redirect_uris, logout_uris, backchannel_logout_uri, event_endpoint_uri, scopes,
-             key_references, owner, disabled, updated_by, updated_at_utc)
+             key_references, owner, disabled, shared_device_default, updated_by, updated_at_utc)
           SELECT
             ua."Id", p.client_id, p.product, p.platform, p.environment, p.client_type, p.display_name,
             ARRAY(SELECT jsonb_array_elements_text(p.redirect_arrays)),
@@ -93,7 +95,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             p.backchannel_uri, p.event_uri,
             ARRAY(SELECT jsonb_array_elements_text(p.scope_arrays)),
             ARRAY(SELECT jsonb_array_elements_text(p.key_ref_arrays)),
-            p.owner, p.disabled, @actor, @now
+            p.owner, p.disabled, p.shared_device_default, @actor, @now
           FROM payload p
           JOIN upsert_apps ua ON ua."ClientId" = p.client_id
           ON CONFLICT (client_id) DO UPDATE
@@ -110,6 +112,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
               key_references = EXCLUDED.key_references,
               owner = EXCLUDED.owner,
               disabled = public.identity_client_registrations.disabled OR EXCLUDED.disabled,
+              shared_device_default = EXCLUDED.shared_device_default,
               updated_by = EXCLUDED.updated_by,
               updated_at_utc = EXCLUDED.updated_at_utc
           WHERE public.identity_client_registrations.product IS DISTINCT FROM EXCLUDED.product
@@ -124,6 +127,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
              OR public.identity_client_registrations.scopes IS DISTINCT FROM EXCLUDED.scopes
              OR public.identity_client_registrations.key_references IS DISTINCT FROM EXCLUDED.key_references
              OR public.identity_client_registrations.owner IS DISTINCT FROM EXCLUDED.owner
+             OR public.identity_client_registrations.shared_device_default IS DISTINCT FROM EXCLUDED.shared_device_default
              OR public.identity_client_registrations.disabled
                 IS DISTINCT FROM (public.identity_client_registrations.disabled OR EXCLUDED.disabled)
         ), deactivate_removed AS (
@@ -189,7 +193,8 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
                 row.KeyReferences ?? [],
                 row.Owner,
                 row.Disabled,
-                actor);
+                actor,
+                row.SharedDeviceDefault);
             var created = ClientRegistration.Create(spec, nowUtc);
             if (created.IsError)
             {
@@ -288,79 +293,47 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
         DateTimeOffset nowUtc,
         int count)
     {
-        var appIds = new string[count];
-        var appTypes = new string[count];
-        var clientIds = new string[count];
-        var clientTypes = new string[count];
-        var displayNames = new string[count];
-        var permissions = new string[count];
-        var postLogoutJson = new string[count];
-        var redirectJson = new string[count];
-        var requirements = new string[count];
-        var products = new string[count];
-        var platforms = new string[count];
-        var environments = new string[count];
-        var redirectArrays = new string[count];
-        var logoutArrays = new string[count];
-        var backchannelUris = new string?[count];
-        var eventUris = new string?[count];
-        var scopeArrays = new string[count];
-        var keyRefArrays = new string[count];
-        var owners = new string[count];
-        var disabledFlags = new bool[count];
-
-        for (var i = 0; i < count; i++)
-        {
-            var c = clients[i];
-            appIds[i] = c.ApplicationId;
-            appTypes[i] = string.Equals(c.Platform, "web", StringComparison.Ordinal) ? "web" : "native";
-            clientIds[i] = c.ClientId;
-            clientTypes[i] = c.ClientType;
-            displayNames[i] = c.DisplayName;
-            permissions[i] = BuildPermissionsJson(c.Scopes);
-            postLogoutJson[i] = JsonSerializer.Serialize(c.LogoutUris, ClientSeedJsonContext.Default.StringArray);
-            redirectJson[i] = JsonSerializer.Serialize(c.RedirectUris, ClientSeedJsonContext.Default.StringArray);
-            requirements[i] = "[\"ft:pkce\"]";
-            products[i] = c.Product;
-            platforms[i] = c.Platform;
-            environments[i] = c.Environment;
-            redirectArrays[i] = redirectJson[i];
-            logoutArrays[i] = postLogoutJson[i];
-            backchannelUris[i] = c.BackchannelLogoutUri;
-            eventUris[i] = c.EventEndpointUri;
-            scopeArrays[i] = JsonSerializer.Serialize(c.Scopes, ClientSeedJsonContext.Default.StringArray);
-            keyRefArrays[i] = JsonSerializer.Serialize(c.KeyReferences, ClientSeedJsonContext.Default.StringArray);
-            owners[i] = c.Owner;
-            disabledFlags[i] = c.Disabled;
-        }
-
+        _ = count;
+        var redirectJson = clients
+            .Select(c => JsonSerializer.Serialize(c.RedirectUris, ClientSeedJsonContext.Default.StringArray))
+            .ToArray();
+        var logoutJson = clients
+            .Select(c => JsonSerializer.Serialize(c.LogoutUris, ClientSeedJsonContext.Default.StringArray))
+            .ToArray();
         return
         [
-            new NpgsqlParameter("app_ids", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = appIds },
-            new NpgsqlParameter("app_types", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = appTypes },
-            new NpgsqlParameter("client_ids", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = clientIds },
-            new NpgsqlParameter("client_types", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = clientTypes },
-            new NpgsqlParameter("display_names", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = displayNames },
-            new NpgsqlParameter("permissions", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = permissions },
-            new NpgsqlParameter("post_logout_json", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = postLogoutJson },
-            new NpgsqlParameter("redirect_json", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = redirectJson },
-            new NpgsqlParameter("requirements", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = requirements },
-            new NpgsqlParameter("products", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = products },
-            new NpgsqlParameter("platforms", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = platforms },
-            new NpgsqlParameter("environments", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = environments },
-            new NpgsqlParameter("redirect_arrays", NpgsqlDbType.Array | NpgsqlDbType.Jsonb) { Value = redirectArrays },
-            new NpgsqlParameter("logout_arrays", NpgsqlDbType.Array | NpgsqlDbType.Jsonb) { Value = logoutArrays },
-            new NpgsqlParameter("backchannel_uris", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = backchannelUris },
-            new NpgsqlParameter("event_uris", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = eventUris },
-            new NpgsqlParameter("scope_arrays", NpgsqlDbType.Array | NpgsqlDbType.Jsonb) { Value = scopeArrays },
-            new NpgsqlParameter("key_ref_arrays", NpgsqlDbType.Array | NpgsqlDbType.Jsonb) { Value = keyRefArrays },
-            new NpgsqlParameter("owners", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = owners },
-            new NpgsqlParameter("disabled_flags", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = disabledFlags },
+            Arr("app_ids", NpgsqlDbType.Text, clients.Select(c => c.ApplicationId).ToArray()),
+            Arr("app_types", NpgsqlDbType.Text, clients.Select(c => c.Platform == "web" ? "web" : "native").ToArray()),
+            Arr("client_ids", NpgsqlDbType.Text, clients.Select(c => c.ClientId).ToArray()),
+            Arr("client_types", NpgsqlDbType.Text, clients.Select(c => c.ClientType).ToArray()),
+            Arr("display_names", NpgsqlDbType.Text, clients.Select(c => c.DisplayName).ToArray()),
+            Arr("permissions", NpgsqlDbType.Text, clients.Select(c => BuildPermissionsJson(c.Scopes)).ToArray()),
+            Arr("post_logout_json", NpgsqlDbType.Text, logoutJson),
+            Arr("redirect_json", NpgsqlDbType.Text, redirectJson),
+            Arr("requirements", NpgsqlDbType.Text, clients.Select(_ => "[\"ft:pkce\"]").ToArray()),
+            Arr("products", NpgsqlDbType.Text, clients.Select(c => c.Product).ToArray()),
+            Arr("platforms", NpgsqlDbType.Text, clients.Select(c => c.Platform).ToArray()),
+            Arr("environments", NpgsqlDbType.Text, clients.Select(c => c.Environment).ToArray()),
+            Arr("redirect_arrays", NpgsqlDbType.Jsonb, redirectJson),
+            Arr("logout_arrays", NpgsqlDbType.Jsonb, logoutJson),
+            Arr("backchannel_uris", NpgsqlDbType.Text, clients.Select(c => c.BackchannelLogoutUri).ToArray()),
+            Arr("event_uris", NpgsqlDbType.Text, clients.Select(c => c.EventEndpointUri).ToArray()),
+            Arr("scope_arrays", NpgsqlDbType.Jsonb, clients.Select(c => SerializeStringArray(c.Scopes)).ToArray()),
+            Arr("key_ref_arrays", NpgsqlDbType.Jsonb, clients.Select(c => SerializeStringArray(c.KeyReferences)).ToArray()),
+            Arr("owners", NpgsqlDbType.Text, clients.Select(c => c.Owner).ToArray()),
+            Arr("disabled_flags", NpgsqlDbType.Boolean, clients.Select(c => c.Disabled).ToArray()),
+            Arr("shared_device_flags", NpgsqlDbType.Boolean, clients.Select(c => c.SharedDeviceDefault).ToArray()),
             new NpgsqlParameter("actor", actor),
             new NpgsqlParameter("now", nowUtc),
             new NpgsqlParameter("env", clients[0].Environment),
         ];
     }
+
+    private static string SerializeStringArray(string[] values) =>
+        JsonSerializer.Serialize(values, ClientSeedJsonContext.Default.StringArray);
+
+    private static NpgsqlParameter Arr(string name, NpgsqlDbType elementType, object value) =>
+        new(name, NpgsqlDbType.Array | elementType) { Value = value };
 
     private static string BuildPermissionsJson(string[] scopes)
     {

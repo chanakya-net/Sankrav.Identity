@@ -20,7 +20,7 @@ public partial class IdentityApplicationUserEntityType
             "Sankrav.Identity.Infrastructure.Persistence.IdentityApplicationUser",
             typeof(IdentityApplicationUser),
             baseEntityType,
-            propertyCount: 27,
+            propertyCount: 29,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -86,6 +86,26 @@ public partial class IdentityApplicationUserEntityType
             fieldInfo: typeof(IdentityUser<Guid>).GetField("<EmailConfirmed>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             sentinel: false);
         emailConfirmed.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var familyName = runtimeEntityType.AddProperty(
+            "FamilyName",
+            typeof(string),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("FamilyName", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<FamilyName>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true,
+            maxLength: 100);
+        familyName.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        familyName.AddAnnotation("Relational:ColumnName", "family_name");
+
+        var givenName = runtimeEntityType.AddProperty(
+            "GivenName",
+            typeof(string),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("GivenName", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<GivenName>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true,
+            maxLength: 100);
+        givenName.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        givenName.AddAnnotation("Relational:ColumnName", "given_name");
 
         var language = runtimeEntityType.AddProperty(
             "Language",

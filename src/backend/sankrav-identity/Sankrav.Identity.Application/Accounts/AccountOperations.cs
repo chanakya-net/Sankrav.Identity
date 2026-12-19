@@ -14,7 +14,14 @@ public sealed record RequestOrigin(string Client, string Network);
 
 public sealed record Registration(string Name, string Language, bool Accepted);
 
-public sealed record Authentication(Guid Actor, long Revision, string Method, DateTimeOffset At);
+public sealed record Authentication(
+    Guid Actor,
+    long Revision,
+    string Method,
+    DateTimeOffset At,
+    bool RequiresSecondFactor = false,
+    string? SessionId = null,
+    string? Language = null);
 
 public sealed record ProofRequest(
     ProofPurpose Purpose,

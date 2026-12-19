@@ -143,7 +143,8 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
         var warmPkce = StubOidcClient.CreatePkce();
         var warmUrl = StubOidcClient.BuildAuthorizeUrl(new AuthorizeParams(
             "retail-web-local", RetailWebRedirect, "openid", "state-r-warm", "nonce-r-warm", warmPkce.Challenge));
-        var warmCode = await stub.AuthorizeWithCookieAsync(warmUrl, RetailWebRedirect);
+        // Stage 5: first authorization to a second client explicitly passes through Continue As.
+        var warmCode = await stub.ContinueAsAndAuthorizeAsync(warmUrl, RetailWebRedirect);
         _ = await stub.RedeemCodeAsync(
             new RedeemParams("retail-web-local", RetailWebRedirect, warmCode.Code, warmPkce.Verifier, retailSecret));
 

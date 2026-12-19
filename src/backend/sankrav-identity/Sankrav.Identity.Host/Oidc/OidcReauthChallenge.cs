@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
 using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Domain.Entities;
 
 namespace Sankrav.Identity.Host.Oidc;
 
@@ -10,6 +12,8 @@ internal static class OidcReauthChallenge
 {
     private const string CookieName = "Sankrav.Oidc.Reauth";
     private const string Purpose = "Sankrav.Identity.Oidc.ReauthChallenge.v1";
+    private const string ContinueCookieName = "Sankrav.Oidc.Continue";
+    private const string ContinuePurpose = "Sankrav.Identity.Oidc.ContinueAs.v1";
 
     public static void Issue(
         HttpContext http,
@@ -25,19 +29,10 @@ internal static class OidcReauthChallenge
             HashState(state),
             string.IsNullOrWhiteSpace(priorSessionId) ? "none" : priorSessionId,
             nowUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        var protectedValue = protector.Protect(payload);
         http.Response.Cookies.Append(
             CookieName,
-            protectedValue,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = http.Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = "/connect/authorize",
-                MaxAge = TimeSpan.FromMinutes(10),
-                IsEssential = true,
-            });
+            protector.Protect(payload),
+            BuildCookieOptions(http));
     }
 
     public static DateTimeOffset? ConsumeIfFreshReauth(
@@ -52,28 +47,8 @@ internal static class OidcReauthChallenge
         }
 
         // Always clear the single-use challenge cookie on return.
-        http.Response.Cookies.Delete(
-            CookieName,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = http.Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = "/connect/authorize",
-            });
-
-        if (cookie is null)
-        {
-            return null;
-        }
-
-        string unprotected;
-        try
-        {
-            var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose);
-            unprotected = protector.Unprotect(raw);
-        }
-        catch (CryptographicException)
+        DeleteCookie(http, CookieName);
+        if (cookie is null || !TryUnprotect(http, Purpose, raw, out var unprotected))
         {
             return null;
         }
@@ -82,13 +57,157 @@ internal static class OidcReauthChallenge
         if (parts.Length != 4
             || !string.Equals(parts[0], clientId, StringComparison.Ordinal)
             || !string.Equals(parts[1], HashState(state), StringComparison.Ordinal)
-            || string.Equals(parts[2], cookie.SessionId, StringComparison.Ordinal)
             || !long.TryParse(parts[3], CultureInfo.InvariantCulture, out var requestedSeconds))
         {
             return null;
         }
 
-        return DateTimeOffset.FromUnixTimeSeconds(requestedSeconds);
+        var requestedAt = DateTimeOffset.FromUnixTimeSeconds(requestedSeconds);
+        // Accept fresh auth either on a new session OR when the same session just performed step-up (auth_time >= requestedAt).
+        if (string.Equals(parts[2], cookie.SessionId, StringComparison.Ordinal) && cookie.AuthTimeUtc < requestedAt)
+        {
+            return null;
+        }
+
+        return requestedAt;
+    }
+
+    public static void IssueContinueConfirmation(
+        HttpContext http,
+        string clientId,
+        string state,
+        string sessionId,
+        DateTimeOffset nowUtc)
+    {
+        var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector(ContinuePurpose);
+        var payload = string.Join(
+            '|',
+            clientId,
+            HashState(state),
+            sessionId,
+            nowUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+        http.Response.Cookies.Append(
+            ContinueCookieName,
+            protector.Protect(payload),
+            BuildCookieOptions(http));
+    }
+
+    public static bool ConsumeContinueConfirmation(
+        HttpContext http,
+        string clientId,
+        string state,
+        AuthenticatedCookieState? cookie,
+        DateTimeOffset nowUtc)
+    {
+        if (!http.Request.Cookies.TryGetValue(ContinueCookieName, out var raw) || string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        DeleteCookie(http, ContinueCookieName);
+        if (cookie is null || !TryUnprotect(http, ContinuePurpose, raw, out var unprotected))
+        {
+            return false;
+        }
+
+        var parts = unprotected.Split('|');
+        if (parts.Length != 4
+            || !string.Equals(parts[0], clientId, StringComparison.Ordinal)
+            || !string.Equals(parts[1], HashState(state), StringComparison.Ordinal)
+            || !string.Equals(parts[2], cookie.SessionId, StringComparison.Ordinal)
+            || !long.TryParse(parts[3], CultureInfo.InvariantCulture, out var issuedSeconds))
+        {
+            return false;
+        }
+
+        return (nowUtc - DateTimeOffset.FromUnixTimeSeconds(issuedSeconds)) <= TimeSpan.FromMinutes(10);
+    }
+
+    public static string? BuildSafeCancelRedirectUrl(
+        ClientRegistration client,
+        string? redirectUri,
+        string? state,
+        string oauthError = "access_denied")
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (string.IsNullOrWhiteSpace(redirectUri) || !client.HasRedirectUri(redirectUri))
+        {
+            return null;
+        }
+
+        var query = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["error"] = oauthError,
+        };
+        if (!string.IsNullOrWhiteSpace(state))
+        {
+            query["state"] = state;
+        }
+
+        return QueryHelpers.AddQueryString(redirectUri, query);
+    }
+
+    public static async Task<string?> ResolveTrustedClientNamesAsync(
+        IClientRegistryReader registry,
+        string? rawClientIds,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        if (string.IsNullOrWhiteSpace(rawClientIds))
+        {
+            return null;
+        }
+
+        var matched = new List<string>();
+        foreach (var part in rawClientIds
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(10))
+        {
+            var client = await registry.FindByClientIdAsync(part, cancellationToken);
+            if (client is not null && !matched.Contains(client.DisplayName, StringComparer.Ordinal))
+            {
+                matched.Add(client.DisplayName);
+            }
+        }
+
+        return matched.Count == 0 ? null : string.Join(", ", matched);
+    }
+
+    private static CookieOptions BuildCookieOptions(HttpContext http) =>
+        new()
+        {
+            HttpOnly = true,
+            Secure = http.Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/connect/authorize",
+            MaxAge = TimeSpan.FromMinutes(10),
+            IsEssential = true,
+        };
+
+    private static void DeleteCookie(HttpContext http, string name) =>
+        http.Response.Cookies.Delete(
+            name,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = http.Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                Path = "/connect/authorize",
+            });
+
+    private static bool TryUnprotect(HttpContext http, string purpose, string raw, out string value)
+    {
+        try
+        {
+            var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+            value = protector.Unprotect(raw);
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            value = string.Empty;
+            return false;
+        }
     }
 
     private static string HashState(string state) =>

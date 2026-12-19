@@ -29,9 +29,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     "AspNetUserRoles", "AspNetUserTokens", "DataProtectionKeys", "OpenIddictApplications",
     "OpenIddictScopes", "OpenIddictAuthorizations", "OpenIddictTokens",
     identity_delivery_sink_messages, identity_feature_switches, identity_feature_switch_audits,
-    identity_key_references, identity_session_client_bindings,
+    identity_key_references, identity_session_client_bindings, identity_provider_sessions,
     account_contact, account_quarantine, account_challenge, account_delivery,
-    account_limit, account_audit, account_event TO identity_host_runtime;
+    account_limit, account_audit, account_event, account_factor, account_recovery_code TO identity_host_runtime;
 GRANT USAGE, SELECT ON SEQUENCE "DataProtectionKeys_Id_seq", "AspNetRoleClaims_Id_seq",
     "AspNetUserClaims_Id_seq" TO identity_host_runtime;
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_host_runtime;
@@ -55,7 +55,7 @@ GRANT SELECT ON public.identity_ops_health_summary TO identity_readonly_ops;
 
 -- Security evidence and subject identifiers survive normal runtime operations.
 REVOKE UPDATE, DELETE, TRUNCATE ON account_audit, account_event, account_quarantine FROM identity_host_runtime;
-REVOKE DELETE, TRUNCATE ON "AspNetUsers", account_contact FROM identity_host_runtime;
+REVOKE DELETE, TRUNCATE ON "AspNetUsers", account_contact, account_factor, account_recovery_code, identity_provider_sessions FROM identity_host_runtime;
 GRANT SELECT, UPDATE, DELETE ON account_delivery TO identity_worker_runtime;
 
 -- The worker can reserve SMS attempts (including retries and notices) but cannot inspect login limits.

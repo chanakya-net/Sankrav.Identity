@@ -1,5 +1,6 @@
 using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Application.Portal;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Sankrav.Identity.Application.Features.Health;
@@ -24,6 +25,8 @@ public static class DependencyInjection
         services.AddSingleton<ISubjectProvider, ImmutableSubjectProvider>();
         services.AddSingleton<ISessionProvider, MinimalSessionProvider>();
         services.AddSingleton<OidcClaimsBuilder>();
+        services.AddOptions<PortalOptions>();
+        services.AddSingleton<IPortalLocalizer, PortalLocalizer>();
         return services;
     }
 }

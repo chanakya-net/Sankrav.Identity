@@ -106,6 +106,32 @@ internal sealed partial class StubOidcClient(HttpClient http)
         return await AuthorizeWithCookieAsync(resumeLocation, expectedRedirectPrefix);
     }
 
+    public async Task<(string Code, string State)> ContinueAsAndAuthorizeAsync(
+        string authorizeUrl,
+        string expectedRedirectPrefix)
+    {
+        var first = await http.GetAsync(authorizeUrl);
+        Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
+        var continueLocation = first.Headers.Location?.OriginalString ?? string.Empty;
+        Assert.StartsWith("/Account/ContinueAs", continueLocation, StringComparison.Ordinal);
+
+        var continuePage = await http.GetAsync(continueLocation);
+        Assert.Equal(HttpStatusCode.OK, continuePage.StatusCode);
+        var html = await continuePage.Content.ReadAsStringAsync();
+        var token = ExtractAntiforgeryToken(html);
+        var returnUrl = ExtractQueryParam(continueLocation, "returnUrl");
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["returnUrl"] = returnUrl ?? string.Empty,
+        });
+        var post = await http.PostAsync("/Account/ContinueAs?handler=Continue", form);
+        Assert.Equal(HttpStatusCode.Redirect, post.StatusCode);
+        var resumeLocation = post.Headers.Location?.OriginalString ?? string.Empty;
+        Assert.StartsWith("/connect/authorize", resumeLocation, StringComparison.Ordinal);
+        return await AuthorizeWithCookieAsync(resumeLocation, expectedRedirectPrefix);
+    }
+
     public async Task<(string Code, string State)> AuthorizeWithCookieAsync(
         string authorizeUrl,
         string expectedRedirectPrefix)

@@ -30,3 +30,27 @@ Authoritative Stage 4 query budgets enforced by `QueryBudgets` and `CommandMonit
 | Authorization code replay rejection & revocation (`/connect/token`) | n/a | 2 | 2 | Trip 1 joined read (sees redeemed status); Trip 2 set-based auth/token/binding revoke + audit CTE |
 | Client registry seed (`ClientRegistrySeeder.SeedEnvironmentAsync`, 7 clients) | n/a | 1 batch | 1 | Single set-based `UNNEST` CTE upsert to `OpenIddictApplications` + `identity_client_registrations` + `pg_notify` |
 | Protocol expiry pruning (`OidcTokenPruner.PruneExpiredChunkAsync`) | n/a | 1 per chunk | 1 | Single `ctid` + `MATERIALIZED` + `LATERAL` chunked delete (`<= 500` rows) |
+
+## Stage 5 Account Portal & MFA Query Budgets (Spec §13.4 / PM1)
+
+Authoritative Stage 5 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `PortalQueryBudgetAndPlanTests`, `PortalMfaAndSecurityIntegrationTests`, and `PortalJourneysAndOidcIntegrationTests`. Exceeding any budget fails tests and CI.
+
+| Operation | Budget (DB round trips) | Measured | Mechanism |
+|---|---:|---:|---|
+| `GET /Account/SignIn` (unauthenticated) | 0 | 0 | Product name resolved from bounded `ClientRegistryCache`; localized from lazy memory bundle |
+| `GET /Account/Create` (unauthenticated) | 0 | 0 | Product name resolved from bounded `ClientRegistryCache` |
+| `GET /Account/ContinueAs` (authenticated) | 1 | 1 | Single cookie validation CTE carries masked identifier, language, and active client binding |
+| `GET /Account` (Account home) | 2 | 2 | 1 cookie validation + 1 projected profile/contact/MFA overview query |
+| `GET /Account/PersonalDetails` | 2 | 2 | 1 cookie validation + 1 projected profile & contacts query |
+| `GET /Account/Security` | 2 | 2 | 1 cookie validation + 1 projected methods, MFA, and recent alerts query (keyset-bounded) |
+| `GET /Account/Devices` | 2 | 2 | 1 cookie validation + 1 keyset-paginated sessions + bound products query (`<= 50` rows) |
+| `POST /Account/Security?handler=BeginMfa` | 1 | 1 | Cookie validation only; pending TOTP secret lives in short-lived Data-Protection token (0 DB writes) |
+| `POST /Account/Security?handler=ConfirmMfa` | 2 | 2 | 1 cookie validation + 1 atomic CTE (insert factor, 10 hashed recovery codes, set `TwoFactorEnabled`, bump `security_revision`, preserve session + `amr`, audit) |
+| `POST /Account/VerifyAdditional?handler=Totp` | 2 | 2 | Trip 1 limits + active factor read; Trip 2 replay-checked `last_used_step` update + durable session create + audit |
+| `POST /Account/VerifyAdditional?handler=Recovery` | 2 | 2 | Trip 1 limits + conditional single-use recovery consume; Trip 2 durable session create + security notice + audit |
+| `POST /Account/Security?handler=RemoveMethod` | 2 | 2 | 1 cookie validation + 1 `FOR UPDATE` atomic Last-Method Guard & removal CTE |
+| `POST /Account/PersonalDetails?handler=Profile` | 2 | 2 | 1 cookie validation + 1 profile update + `ProfileChanged` event + audit CTE |
+| `POST /Account/AddEmail` (start email verification) | 2 | 2 | 1 cookie validation + 1 Stage 3 contact challenge batch |
+| `POST /Account/Verify` (confirm added email) | 2 | 2 | 1 cookie validation + 1 Stage 3 contact verify transaction |
+| `POST /Account/Devices` (Sign out here / device / everywhere) | 2 | 2 | 1 cookie validation + 1 single-statement session/everywhere revocation CTE |
+| Fresh-proof check on sensitive operations | 0 extra | 0 | Evaluated in-memory by `FreshProofPolicy` from already-validated session cookie state |

@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219151656_AddSigningKeyVerifiedAtUtc";
+    public override string LastMigrationId => "20261219172045_Stage5PortalAndMfa";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -468,6 +468,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("scopes");
 
+                b.Property<bool>("SharedDeviceDefault")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("shared_device_default");
+
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at_utc");
@@ -783,6 +789,16 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("EmailConfirmed")
                     .HasColumnType("boolean");
+
+                b.Property<string>("FamilyName")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("family_name");
+
+                b.Property<string>("GivenName")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("given_name");
 
                 b.Property<string>("Language")
                     .IsRequired()

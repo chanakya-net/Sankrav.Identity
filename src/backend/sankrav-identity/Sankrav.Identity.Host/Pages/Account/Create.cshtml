@@ -1,8 +1,13 @@
 @page
 @model CreateModel
+@inject IPortalLocalizer Localizer
 @{
-    ViewData["Title"] = "Create account";
+    ViewData["Title"] = Model.T("create.title");
     var phone = Model.Options.SmsEnabled && Request.Query["method"] == "phone";
+}
+@if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
+{
+    <p data-product-name="@Model.ProductDisplayName">@Model.TF("signin.product", Model.ProductDisplayName)</p>
 }
 <form method="post">
     <input type="hidden" name="phone" value="@(phone ? "true" : "false")" />
@@ -10,25 +15,49 @@
     {
         <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
     }
-    <label>Name<input name="name" maxlength="200" autocomplete="name" required /></label>
-    <label>Language<select name="language"><option value="en">English</option></select></label>
+    <label for="create-name">@Model.T("create.name")
+        <input id="create-name" name="name" maxlength="200" autocomplete="name" required />
+    </label>
+    <label for="create-language">@Model.T("create.language")
+        <select id="create-language" name="language">
+            @foreach (var opt in Localizer.SupportedLocales)
+            {
+                <option value="@opt.Code" selected="@(string.Equals(opt.Code, Model.CurrentLocale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+            }
+        </select>
+    </label>
     @if (phone)
     {
-        <label>Phone with country code<input type="tel" name="destination" autocomplete="tel" required /></label>
+        <label for="create-phone">@Model.T("create.phone")
+            <input id="create-phone" type="tel" name="destination" autocomplete="tel" required />
+        </label>
     }
     else
     {
-        <label>Email<input type="email" name="destination" autocomplete="email" required /></label>
-        <label>Password<input type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required /></label>
-        <small>Use at least @Model.Options.MinimumLength characters. Avoid passwords exposed in a breach.</small>
+        <label for="create-email">@Model.T("create.email")
+            <input id="create-email" type="email" name="destination" autocomplete="email" required />
+        </label>
+        <label for="create-password">@Model.T("create.password")
+            <input id="create-password" type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
+        </label>
+        <small>@Model.TF("create.password.hint", Model.Options.MinimumLength)</small>
     }
-    <label><input type="checkbox" name="accepted" value="true" required /> I agree to the account policy.</label>
-    <button>Send verification code</button>
+    <label class="checkbox-label">
+        <input type="checkbox" name="accepted" value="true" required />
+        <span>@Model.T("create.policy")</span>
+    </label>
+    <button type="submit">@Model.T("create.submit")</button>
 </form>
-<nav>
+<nav class="actions">
     @if (Model.Options.SmsEnabled)
     {
-        <a asp-page="Create" asp-route-method="@(phone ? "email" : "phone")">Use @(phone ? "email" : "phone")</a>
+        <a asp-page="/Account/Create" asp-route-method="@(phone ? "email" : "phone")" asp-route-returnUrl="@Model.ReturnUrl">
+            @(phone ? Model.T("create.use_email") : Model.T("create.use_phone"))
+        </a>
     }
-    <a asp-page="SignIn">Sign in</a>
+    <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
+    @if (Model.CancelRedirectUrl is not null && !string.IsNullOrWhiteSpace(Model.ProductDisplayName))
+    {
+        <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.TF("signin.cancel", Model.ProductDisplayName)</a>
+    }
 </nav>

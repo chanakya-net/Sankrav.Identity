@@ -15,5 +15,7 @@ public sealed class IdentityApplicationUser : IdentityUser<Guid>
     public DateTimeOffset? PasswordRevokedAtUtc { get; private set; }
     public DateTimeOffset? PolicyAcceptedAtUtc { get; private set; }
     public string? DisplayName { get; set; }
+    public string? GivenName { get; set; }
+    public string? FamilyName { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
 }
