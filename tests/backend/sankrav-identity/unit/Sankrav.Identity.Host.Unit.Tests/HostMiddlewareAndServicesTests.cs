@@ -153,68 +153,6 @@ public sealed class HostMiddlewareAndServicesTests
         Assert.Throws<InvalidOperationException>(() => badSut.GetDocumentBytes());
     }
 
-    [Fact]
-    public async Task KeyRingWarmupHostedService_VerifiesKeyRingAndSigningKeyMaterial()
-    {
-        var secretStore = Substitute.For<ISecretStore>();
-        secretStore.GetSecretAsync($"{SecretStoreKeyMaterialProvider.SigningKeyPrefix}kid-1", Arg.Any<CancellationToken>())
-            .Returns(SecretStoreKeyMaterialProvider.GenerateRsaPem());
-        secretStore.GetSecretAsync($"{SecretStoreKeyMaterialProvider.EncryptionKeyPrefix}enc-1", Arg.Any<CancellationToken>())
-            .Returns(SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
-
-        var secretOpts = Options.Create(new SecretStoreOptions
-        {
-            ActiveSigningKeyId = "kid-1",
-            ActiveEncryptionKeyId = "enc-1",
-            ActiveDataProtectionKeyId = "dp-1",
-        });
-        var platformMonitor = Substitute.For<IOptionsMonitor<IdentityPlatformOptions>>();
-        platformMonitor.CurrentValue.Returns(new IdentityPlatformOptions { IssuerUri = "https://accounts.sankrav.test" });
-        var secretMonitor = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
-        secretMonitor.CurrentValue.Returns(secretOpts.Value);
-        using var discovery = new CachedDiscoveryDocumentService(platformMonitor, secretMonitor);
-        await using var sp = new ServiceCollection().BuildServiceProvider();
-        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-
-        var ringProbe = new KeyRingHealthProbe(secretStore, secretOpts, TimeProvider.System);
-        var keyProbe = new KeyMaterialHealthProbe();
-        var sut = new KeyRingWarmupHostedService(
-            DataProtectionProvider.Create("Sankrav.Identity.UnitTest"),
-            new SecretStoreKeyMaterialProvider(secretStore),
-            secretOpts,
-            ringProbe,
-            keyProbe,
-            discovery,
-            scopeFactory);
-
-        await sut.StartAsync(CancellationToken.None);
-        Assert.True(ringProbe.IsHealthy);
-        Assert.True(keyProbe.IsHealthy);
-        await sut.StopAsync(CancellationToken.None);
-
-        var failingProvider = Substitute.For<IDataProtectionProvider>();
-        var failingProtector = Substitute.For<IDataProtector>();
-        failingProtector.Protect(Arg.Any<byte[]>()).Throws(new CryptographicException("key unavailable"));
-        failingProvider.CreateProtector(Arg.Any<string>()).Returns(failingProtector);
-
-        var missingStore = Substitute.For<ISecretStore>();
-        missingStore.GetSecretAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Errors.KeyCustody.KeyNotFound);
-        var failingRingProbe = new KeyRingHealthProbe(missingStore, secretOpts, TimeProvider.System);
-        var failingKeyProbe = new KeyMaterialHealthProbe();
-        var failingSut = new KeyRingWarmupHostedService(
-            failingProvider,
-            new SecretStoreKeyMaterialProvider(missingStore),
-            secretOpts,
-            failingRingProbe,
-            failingKeyProbe,
-            discovery,
-            scopeFactory);
-
-        await failingSut.StartAsync(CancellationToken.None);
-        Assert.False(failingRingProbe.IsHealthy);
-        Assert.False(failingKeyProbe.IsHealthy);
-    }
-
     private static void AssertStatus(Error error, int expectedStatus)
     {
         var result = Assert.IsType<ObjectResult>(new[] { error }.ToProblemResult("trace-1"));

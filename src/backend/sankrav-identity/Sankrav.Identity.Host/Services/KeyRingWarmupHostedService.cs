@@ -37,12 +37,7 @@ public sealed class KeyRingWarmupHostedService(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var dbContext = scope.ServiceProvider.GetService<IdentityDbContext>();
-            if (dbContext is null)
-            {
-                return;
-            }
-
+            var dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             var xmlEntries = await dbContext.DataProtectionKeys
                 .AsNoTracking()
                 .Select(k => k.Xml)

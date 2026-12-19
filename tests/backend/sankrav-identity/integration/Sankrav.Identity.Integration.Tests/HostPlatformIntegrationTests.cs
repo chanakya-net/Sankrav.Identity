@@ -126,6 +126,9 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
         var deadDiscovery = await client.GetAsync("/.well-known/openiddict-internal-disabled");
         Assert.Equal(HttpStatusCode.NotFound, deadDiscovery.StatusCode);
 
+        Assert.True(factory.Services.GetRequiredService<IKeyRingHealthProbe>().IsHealthy);
+        Assert.True(factory.Services.GetRequiredService<IKeyMaterialHealthProbe>().IsHealthy);
+
         // 3. Readiness: REAL EF interceptor counts 1 SQL command uncached, 0 cached; minimal public payload.
         counter.Reset();
         var readyFirst = await client.GetAsync("/health/ready");
