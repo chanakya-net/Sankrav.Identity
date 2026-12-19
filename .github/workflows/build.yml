@@ -50,7 +50,13 @@ jobs:
           tofu fmt -check -recursive
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
-          tofu test
+          plan_log=$(mktemp)
+          trap 'unlink "$plan_log"' EXIT
+          tofu test -verbose -json-into="$plan_log" > "$RUNNER_TEMP/tofu-test.log" || {
+            tail -60 "$RUNNER_TEMP/tofu-test.log"
+            exit 1
+          }
+          python3 check-issuer-plan.py --tests < "$plan_log"
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -66,7 +72,13 @@ jobs:
         run: dotnet build Sankrav.Identity.slnx --configuration Release --no-restore
 
       - name: Check remote soak reporting and stack cleanup offline
-        run: python3 -m unittest discover -s scripts/perf
+        run: |
+          set -o pipefail
+          python3 -W error::ResourceWarning -m unittest discover -s scripts/perf 2>&1 | tee "$RUNNER_TEMP/perf-tests.log"
+          # Warnings raised by a socket finalizer can surface only as unraisable exceptions on stderr.
+          if grep -q 'ResourceWarning:' "$RUNNER_TEMP/perf-tests.log"; then
+            exit 1
+          fi
 
       - name: Verify container memory limits (Host 256m, Worker 128m)
         run: bash scripts/perf/check-container-limits.sh

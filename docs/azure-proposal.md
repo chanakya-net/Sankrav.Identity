@@ -88,7 +88,10 @@ binding update reads and rewrites the app. The plan test checks that the Host ha
 Before binding, OpenTofu registers a [destroy action](https://github.com/Azure/terraform-provider-azapi/blob/v2.14.0/docs/resources/resource_action.md).
 On rotation, removal or teardown it clears the custom domains with an ingress
 [PATCH](https://learn.microsoft.com/en-us/rest/api/resource-manager/containerapps/container-apps/update?view=rest-resource-manager-containerapps-2025-07-01)
-before deleting the certificate. Treat issuer rotation as a traffic cutover. See the [runbook](runbook.md#custom-issuer-and-remote-soak-verification).
+before deleting the certificate. The PATCH shares the Host’s static ingress settings, including HTTPS-only
+external access, target port 8080, auto transport and 100% traffic to the latest revision. Pair hostname
+and certificate replacements and check the saved plan. A hostname-preserving unbind remains unverified.
+Treat issuer rotation as a traffic cutover. See the [runbook](runbook.md#custom-issuer-and-remote-soak-verification).
 Verify the certificate ID, SNI handshake and discovery document before registering clients. A mocked plan can
 check the requested configuration but cannot verify Azure issuance or TLS. The generated hostname remains allowed for health and diagnostics.
 Host scales on HTTP concurrency and Worker on CPU. Verify both rules under load. Local validation of the definitions

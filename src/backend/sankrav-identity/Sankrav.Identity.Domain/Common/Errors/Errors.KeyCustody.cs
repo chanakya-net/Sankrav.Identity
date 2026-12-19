@@ -9,6 +9,7 @@ public static partial class Errors
         public const string KeyIdRequiredCode = "KeyCustody.KeyIdRequired";
         public const string KeyNotFoundCode = "KeyCustody.KeyNotFound";
         public const string KeyMaterialInvalidCode = "KeyCustody.KeyMaterialInvalid";
+        public const string VaultAccessDeniedCode = "KeyCustody.VaultAccessDenied";
         public const string KeyRevokedCode = "KeyCustody.KeyRevoked";
         public const string PrivateMaterialForbiddenCode = "KeyCustody.PrivateMaterialForbidden";
         public const string CredentialNotFoundCode = "KeyCustody.CredentialNotFound";
@@ -28,6 +29,11 @@ public static partial class Errors
             Error.Failure(
                 KeyMaterialInvalidCode,
                 "The key material loaded from secret storage is invalid.");
+
+        public static Error VaultAccessDenied =>
+            Error.Failure(
+                VaultAccessDeniedCode,
+                "The vault denied access to the requested secret.");
 
         public static Error KeyRevoked =>
             Error.Conflict(

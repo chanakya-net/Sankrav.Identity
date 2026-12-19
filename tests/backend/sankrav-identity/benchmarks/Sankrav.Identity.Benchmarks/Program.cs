@@ -58,6 +58,7 @@ public class PlatformHotPathBenchmarks
 public static class Program
 {
     public const long MaxCleanRedactionBytesPerOp = 0;
+    public const long MaxStructuredEventBytesPerOp = 1024;
     public const long MaxSensitiveEventBytesPerOp = 2048;
     public const long MaxSecurityHeadersBytesPerOp = 1024;
 
@@ -103,7 +104,7 @@ public static class Program
         }
 
         var eventBytes = (GC.GetAllocatedBytesForCurrentThread() - beforeEvent) / iterations;
-        Console.WriteLine($"Structured Redact(LogEvent): {eventBytes} B/op (limit 1024 B/op)");
+        Console.WriteLine($"Structured Redact(LogEvent): {eventBytes} B/op (limit {MaxStructuredEventBytesPerOp} B/op)");
         var beforeSensitive = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < iterations; i++)
         {
@@ -135,7 +136,7 @@ public static class Program
         Console.WriteLine(
             $"SecurityHeaders: {headersAllocPerOp} B/op (limit {MaxSecurityHeadersBytesPerOp} B/op)");
 
-        if (eventBytes > 1024
+        if (eventBytes > MaxStructuredEventBytesPerOp
             || sensitiveBytes > MaxSensitiveEventBytesPerOp
             || cleanAllocPerOp > MaxCleanRedactionBytesPerOp
             || headersAllocPerOp > MaxSecurityHeadersBytesPerOp)

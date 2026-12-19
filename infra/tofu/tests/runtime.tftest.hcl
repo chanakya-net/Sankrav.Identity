@@ -120,6 +120,13 @@ run "dedicated" {
       azapi_update_resource.issuer_tls[0].ignore_casing &&
       azapi_resource_action.unbind_issuer[0].when == "destroy" &&
       azapi_resource_action.unbind_issuer[0].method == "PATCH" &&
+      azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.external &&
+      !azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.allowInsecure &&
+      azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.targetPort == 8080 &&
+      azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.transport == "auto" &&
+      length(azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.traffic) == 1 &&
+      azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.traffic[0].weight == 100 &&
+      azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.traffic[0].latestRevision &&
       azapi_resource_action.unbind_issuer[0].resource_id == azurerm_container_app.host.id &&
       length(azapi_resource_action.unbind_issuer[0].body.properties.configuration.ingress.customDomains) == 0 &&
       length(azurerm_container_app_environment_managed_certificate.issuer) == 1 &&
@@ -178,7 +185,7 @@ run "dedicated_boundary" {
   }
 }
 
-# Both providers are mocked. Keep all three steps together so OpenTofu carries state through rotation and removal.
+# Both providers are mocked. Keep these steps together so OpenTofu carries state through rotation and removal.
 run "issuer_add" {
   command = apply
   variables {
@@ -191,6 +198,29 @@ run "issuer_add" {
       azapi_update_resource.issuer_tls[0].body.properties.configuration.ingress.customDomains[0].name == "first.example.org"
     )
     error_message = "Initial binding must have a registered cleanup."
+  }
+}
+
+# check-issuer-plan.py checks actual actions because final attributes alone cannot prove replacement.
+run "issuer_certificate_only_plan" {
+  command = plan
+  variables {
+    issuer_uri      = "https://first.example.org"
+    issuer_dns_zone = { name = "example.org", resource_group = "dns" }
+  }
+  plan_options {
+    replace = [azurerm_container_app_environment_managed_certificate.issuer[0]]
+  }
+}
+
+run "issuer_rotation_plan" {
+  command = plan
+  variables {
+    issuer_uri      = "https://second.example.org"
+    issuer_dns_zone = { name = "example.org", resource_group = "dns" }
+  }
+  plan_options {
+    replace = [azurerm_container_app_custom_domain.issuer[0], azurerm_container_app_environment_managed_certificate.issuer[0]]
   }
 }
 

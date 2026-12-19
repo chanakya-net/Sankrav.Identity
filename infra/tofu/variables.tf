@@ -126,12 +126,12 @@ variable "tags" {
 
 variable "runtime_cpu" {
   type        = object({ host = number, worker = number })
-  description = "Initial Consumption vCPU per replica. Memory scales with CPU at 2 GiB per vCPU."
+  description = "vCPU per replica. Consumption uses 2 GiB per vCPU. A dedicated_memory_gib override selects Dedicated E4 with at most 3.5 vCPUs."
   default     = { host = 0.25, worker = 0.25 }
 
   validation {
     condition     = alltrue([for cpu in values(var.runtime_cpu) : cpu >= 0.25 && cpu <= 4 && floor(cpu * 4) == cpu * 4])
-    error_message = "Choose a supported Consumption size from 0.25 to 4 vCPU in quarter-core steps."
+    error_message = "Use quarter-core steps from 0.25 through 4 vCPUs on Consumption or 3.5 on Dedicated E4 with dedicated_memory_gib."
   }
 }
 

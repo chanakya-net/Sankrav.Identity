@@ -149,7 +149,7 @@ public sealed class CredentialRefreshTests
         {
             client.GetSecretAsync(disabled, null, Arg.Any<CancellationToken>())
                 .Throws(new RequestFailedException(403, "SecretDisabled"));
-            Assert.Equal(Errors.KeyCustody.KeyRevokedCode, (await vault.GetSecretAsync(disabled, default)).FirstError.Code);
+            Assert.Equal(Errors.KeyCustody.VaultAccessDeniedCode, (await vault.GetSecretAsync(disabled, default)).FirstError.Code);
         }
 
         await sut.LoadAsync(default);
@@ -193,10 +193,12 @@ public sealed class CredentialRefreshTests
             return pending.Task;
         });
         var secrets = new AccountSecrets(_store);
-        using var ready = new CountdownEvent(4);
-        var reads = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(
+        var callers = new Thread[4];
+        using var ready = new CountdownEvent(callers.Length);
+        var reads = Enumerable.Range(0, callers.Length).Select(index => Task.Factory.StartNew(
             () =>
             {
+                callers[index] = Thread.CurrentThread;
                 ready.Signal();
                 return secrets.Digest("scope", "payload");
             },
@@ -207,7 +209,12 @@ public sealed class CredentialRefreshTests
         {
             Assert.True(ready.Wait(TimeSpan.FromSeconds(5)));
             await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // The dedicated callers have no other wait between signalling and returning their digest.
+            Assert.True(SpinWait.SpinUntil(
+                () => callers.All(thread => (thread.ThreadState & ThreadState.WaitSleepJoin) != 0),
+                TimeSpan.FromSeconds(5)));
             Assert.All(reads, read => Assert.False(read.IsCompleted));
+            await _store.Received(1).GetSecretAsync("account-proof-v1", Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -231,6 +238,23 @@ public sealed class CredentialRefreshTests
             .Returns(Errors.Platform.SecretStoreUnavailable, SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64());
         Assert.Throws<InvalidOperationException>(() => secrets.Digest("test", "value"));
         Assert.Equal(secrets.Digest("test", "value"), secrets.Digest("test", "value"));
+    }
+
+    [Fact]
+    public async Task InternalCredentialCache_NegativelyCachesWrappedMissingSecrets()
+    {
+        var client = Substitute.For<SecretClient>();
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        var cache = new InternalServiceCredentialCache(new ServiceCredentialProvider(vault), TimeProvider.System);
+        client.GetSecretAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>())
+            .Throws(new AggregateException(new HttpRequestException(), new RequestFailedException(404, "missing")));
+        for (var i = 0; i < 2; i++)
+        {
+            var result = await cache.GetCredentialAsync(ServiceCredentialPurpose.TestSink, "host", default);
+            Assert.Equal(Errors.KeyCustody.CredentialNotFoundCode, result.FirstError.Code);
+        }
+
+        await client.Received(1).GetSecretAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -64,7 +64,9 @@ resource "azapi_resource_action" "unbind_issuer" {
   body = {
     properties = {
       configuration = {
-        ingress = { customDomains = [] }
+        # Keep the Host ingress intact even if the API replaces the entire ingress object.
+        # Pair certificate replacement with hostname replacement until Disabled is verified in Azure.
+        ingress = merge(local.host_ingress, { customDomains = [] })
       }
     }
   }

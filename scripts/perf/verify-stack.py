@@ -24,7 +24,7 @@ def check_edge(path, expected):
         "curl", "--silent", "--show-error", "--max-time", "10", "--noproxy", "*",
         "--resolve", "accounts.sankrav.test:8443:127.0.0.1", "--cacert", ".local-certs/sankrav-local-ca.pem",
         "--output", "/dev/null", "--write-out", "%{response_code}", "https://accounts.sankrav.test:8443/" + path
-    ], text=True)
+    ], text=True, timeout=15)
     if int(result) != expected:
         raise RuntimeError(f"Unexpected status {result} on {path}")
 
@@ -34,9 +34,9 @@ if __name__ == "__main__":
     for path in ("internal", "Internal/platform/switches", "INTERNAL/test-sink/messages", "internal/diagnostics/allocated-bytes"):
         check_edge(path, 404)
     unauthenticated = subprocess.check_output([
-        "curl", "--silent", "--max-time", "10", "--noproxy", "*", "--output", "/dev/null", "--write-out", "%{response_code}",
+        "curl", "--silent", "--show-error", "--max-time", "10", "--noproxy", "*", "--output", "/dev/null", "--write-out", "%{response_code}",
         "http://127.0.0.1:5100/internal/diagnostics/allocated-bytes"
-    ], text=True)
+    ], text=True, timeout=15)
     if unauthenticated != "401":
         raise RuntimeError("Local allocation diagnostics must require service authentication")
     tag = uuid.uuid4().hex

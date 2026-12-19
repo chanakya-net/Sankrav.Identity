@@ -1,5 +1,6 @@
 """Offline regression cases for remote soak reporting. No real credentials, endpoints or Azure calls."""
 import datetime
+import ssl
 import http.client
 import http.server
 import os
@@ -156,21 +157,25 @@ class SoakTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
-        self.assertEqual(303, len(requests))
+        self.assertEqual(302, len(requests))
         self.assertEqual(requests[0], requests[1])
         self.assertNotEqual(requests[1], requests[2])
         self.assertNotEqual(requests[202], requests[203])
         self.assertEqual(["warmup", "steady"], [batch["phase"] for batch in self.report["recovered_reconnects"]])
         self.assertEqual([], self.report["request_failures"])
+        self.assertEqual(1, self.report["reconnect_rate"]["recovered_batches"])
+        self.assertEqual(4, self.report["reconnect_rate"]["measured_batches"])
 
     def test_two_attempts_fail_one_batch_and_collect_both_apps(self):
-        replies = [dict(p95_ms=1)] * 2 + [http.client.RemoteDisconnected()] * 2 + [dict(p95_ms=1)] * 3
-        clock = types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None)
+        self.args.concurrency = 1
+        stale = runner["StaleConnection"](http.client.RemoteDisconnected(), [], 500, time.perf_counter())
+        replies = [[1] * 50] * 2 + [stale, http.client.RemoteDisconnected(), [1] * 500] + [[1] * 50] * 2
+        clock = types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None, perf_counter=time.perf_counter)
         now = iter(["2026-12-19T10:00:00Z"] * 7 + ["2026-12-19T10:03:00Z"])
-        with patch.dict(scope, utc_now=now.__next__, time=clock, sample=Mock(side_effect=replies),
+        with patch.dict(scope, utc_now=now.__next__, time=clock, get_batch=Mock(side_effect=replies),
                         azure_metrics=Mock(side_effect=[series(), series()])):
             self.assertEqual(1, runner["run"](self.args, self.report))
-            self.assertEqual([50, 50, 500, 500, 500, 50, 50], [c.args[2] for c in scope["sample"].call_args_list])
+            self.assertEqual([50, 50, 500, 500, 500, 50, 50], [c.args[1] for c in scope["get_batch"].call_args_list])
             self.assertEqual(2, scope["azure_metrics"].call_count)
         self.assertNotIn("worker_ready", self.report)
         self.assertIn("worker_metrics", self.report)
@@ -184,11 +189,152 @@ class SoakTests(unittest.TestCase):
         clock = types.SimpleNamespace(monotonic=iter([0, 181]).__next__, sleep=lambda _: None,
                                       perf_counter=time.perf_counter)
         self.args.azure_host_id = self.args.azure_worker_id = None
-        outcomes = [http.client.RemoteDisconnected(), runner["HttpFailure"](503)] + [[1] * 250] * 6
+        stale = runner["StaleConnection"](ConnectionResetError(), [], 25, time.perf_counter())
+        outcomes = [stale, runner["HttpFailure"](503)] + [[1] * 250] * 6
         with patch.dict(scope, time=clock, get_batch=Mock(side_effect=outcomes)):
             self.assertEqual(1, runner["run"](self.args, self.report))
         self.assertEqual([{"error": "HTTP", "status": 503}], self.report["request_failures"][0]["attempts"])
         self.assertFalse(self.report["recovered_reconnects"])
+
+    def test_stalls_tls_and_truncated_responses_are_never_retried_even_on_reused_sockets(self):
+        errors = [TimeoutError(), ConnectionRefusedError(), ssl.SSLError(), http.client.IncompleteRead(b"short"),
+                  http.client.BadStatusLine("invalid"), http.client.HTTPException()]
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                conn = Mock()
+                conn.getresponse.side_effect = error
+                report = dict(request_failures=[], recovered_reconnects=[])
+                self.args.concurrency = 1
+                with patch.object(http.client, "HTTPSConnection", return_value=conn) as factory, runner["remote_pool"](1) as pool:
+                    result = runner["remote_batch"](pool, self.args.host_url, 1, self.args, report, "ready", "steady")
+                self.assertTrue(result["failed"])
+                self.assertEqual(1, factory.call_count)
+                conn.close.assert_called_once()
+                self.assertEqual([{"error": type(error).__name__}], report["request_failures"][0]["attempts"])
+                self.assertFalse(report["recovered_reconnects"])
+
+    def test_only_reused_sockets_before_response_headers_are_eligible(self):
+        for error in (BrokenPipeError(), ConnectionResetError(), http.client.RemoteDisconnected()):
+            for reused, body in ((False, False), (True, False), (True, True)):
+                with self.subTest(error=type(error).__name__, reused=reused, body=body):
+                    conn = Mock(sock=object() if reused else None)
+                    if body:
+                        conn.getresponse.return_value.status = 200
+                        conn.getresponse.return_value.read.side_effect = error
+                    else:
+                        conn.getresponse.side_effect = error
+                    expected = runner["StaleConnection"] if reused and not body else type(error)
+                    with patch.object(http.client, "HTTPSConnection", return_value=conn):
+                        with self.assertRaises(expected):
+                            runner["get_batch"](self.args.host_url, 1, True)
+                    conn.close.assert_called_once()
+
+    def test_concurrent_error_preempts_reconnect(self):
+        for error in (TimeoutError(), ssl.SSLError(), http.client.IncompleteRead(b""), ConnectionRefusedError()):
+            with self.subTest(error=type(error).__name__):
+                stale = runner["StaleConnection"](BrokenPipeError(), [], 1, time.perf_counter())
+                with patch.dict(scope, get_batch=Mock(side_effect=[stale, error])), runner["remote_pool"](2) as pool:
+                    with self.assertRaises(type(error)):
+                        runner["sample"](pool, self.args.host_url, 2, 2, True, [])
+                    self.assertEqual(2, scope["get_batch"].call_count)
+
+    def test_reconnect_latency_includes_the_interrupted_request(self):
+        reused, fresh = Mock(), Mock(sock=None)
+        reused.getresponse.side_effect = http.client.RemoteDisconnected()
+        fresh.getresponse.return_value.status = 200
+        clock = types.SimpleNamespace(perf_counter=Mock(side_effect=[0, 0, 5.01, 5.02]))
+        reconnects = []
+        with patch.dict(scope, time=clock), patch.object(http.client, "HTTPSConnection", side_effect=[reused, fresh]), \
+                runner["remote_pool"](1) as pool:
+            result = runner["sample"](pool, self.args.host_url, 1, 1, True, reconnects)
+        self.assertEqual(5010, result["p95_ms"])
+        self.assertEqual(1, len(reconnects))
+
+    def test_churn_is_bounded_and_warmup_is_excluded(self):
+        for recovered, warning, failure in [(1, False, False), (2, True, False), (10, True, False),
+                                            (11, True, True), (100, True, True)]:
+            with self.subTest(recovered=recovered):
+                events = [dict(phase="steady")] * recovered + [dict(phase="warmup")] * 10
+                report = dict(recovered_reconnects=events, errors=[], review=[])
+                runner["check_reconnects"](report, 100)
+                self.assertEqual(warning, bool(report["review"]))
+                self.assertEqual(failure, bool(report["errors"]))
+                self.assertEqual(recovered, report["reconnect_rate"]["percent"])
+
+    def test_recovered_slow_batch_fails_latency_gate(self):
+        self.args.azure_host_id = self.args.azure_worker_id = None
+        self.args.requests = self.args.concurrency = 1
+        clock = types.SimpleNamespace(monotonic=iter([0, 181]).__next__, sleep=lambda _: None, perf_counter=time.perf_counter)
+        stale = runner["StaleConnection"](BrokenPipeError(), [], 1, time.perf_counter() - 5)
+        fresh = Mock(sock=None)
+        fresh.getresponse.return_value.status = 200
+        original = runner["get_batch"]
+        def interrupt_burst(url, count, persistent, *args):
+            if count == 1 and url.endswith("/health/ready") and persistent:
+                raise stale
+            if not persistent:
+                return original(url, count, persistent, *args)
+            return [1] * count
+
+        with patch.dict(scope, time=clock, get_batch=interrupt_burst), patch.object(http.client, "HTTPSConnection", return_value=fresh):
+            self.assertEqual(1, runner["run"](self.args, self.report))
+        self.assertEqual([], self.report["request_failures"])
+        self.assertGreaterEqual(self.report["host_ready"]["p95_ms"], 5000)
+        self.assertEqual(["host_ready p95 exceeds 100 ms"], self.report["errors"])
+
+    def test_all_rounds_reconnecting_fails_the_run(self):
+        self.args.azure_host_id = self.args.azure_worker_id = None
+        ticks = iter([0] + [1, 2] * 9 + [181])
+        clock = types.SimpleNamespace(monotonic=ticks.__next__, sleep=lambda _: None, perf_counter=time.perf_counter)
+        def reconnect(pool, url, count, concurrency, persistent, reconnects):
+            reconnects.append(dict(error="RemoteDisconnected"))
+            return dict(p95_ms=1)
+
+        with patch.dict(scope, time=clock, sample=reconnect):
+            self.assertEqual(1, runner["run"](self.args, self.report))
+        self.assertEqual(20, self.report["reconnect_rate"]["measured_batches"])
+        self.assertEqual(100, self.report["reconnect_rate"]["percent"])
+        self.assertIn("exceeded 10%", self.report["errors"][0])
+
+    def test_real_503_closes_the_socket_and_does_not_reuse_it(self):
+        addresses = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                addresses.append(self.client_address)
+                self.send_response_only(503 if len(addresses) == 1 else 200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = "http://127.0.0.1:" + str(server.server_port) + "/health/ready"
+                with runner["remote_pool"](1) as pool:
+                    with self.assertRaises(runner["HttpFailure"]) as failure:
+                        runner["sample"](pool, url, 1, 1, True, [])
+                    self.assertEqual(503, failure.exception.status)
+                    self.assertEqual(1, runner["sample"](pool, url, 1, 1, True, [])["count"])
+            finally:
+                server.shutdown()
+                thread.join()
+        self.assertEqual(2, len(set(addresses)))
+
+    def test_late_replica_is_reviewed_without_excusing_missing_original_pod_samples(self):
+        self.report["ended_utc"] = (start + datetime.timedelta(minutes=3)).isoformat()
+        late = series("late", 2)
+        for item in late:
+            item["maxima"] = item["maxima"][-1:]
+        self.inspect(series() + late)
+        self.assertEqual([], self.report["errors"])
+        self.assertTrue(any("late scale-out" in note for note in self.report["review"]))
+        incomplete = series()
+        incomplete[0]["maxima"] = incomplete[0]["maxima"][:1]
+        self.inspect(incomplete)
+        self.assertTrue(any("insufficient memory" in error for error in self.report["errors"]))
 
     def test_eight_hour_series_keeps_steady_window_and_detects_one_missing_minute(self):
         self.report["ended_utc"] = (start + datetime.timedelta(hours=8, seconds=42)).isoformat()
@@ -207,7 +353,7 @@ class SoakTests(unittest.TestCase):
 
     def test_staging_has_no_local_secret_or_azure_dependency(self):
         self.args.azure_host_id = self.args.azure_worker_id = None
-        with patch.dict(scope, time=types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None),
+        with patch.dict(scope, time=types.SimpleNamespace(monotonic=iter([0, 1, 5, 181]).__next__, sleep=lambda _: None, perf_counter=time.perf_counter),
                         sample=lambda *a, **kw: dict(p95_ms=1), docker=None, azure_metrics=None):
             self.assertEqual(0, runner["run"](self.args, self.report))
         self.assertEqual("staging", self.report["profile"])

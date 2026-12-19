@@ -26,6 +26,13 @@ provider "azurerm" {
 }
 
 locals {
+  host_ingress = {
+    external      = true
+    allowInsecure = false
+    targetPort    = 8080
+    transport     = "auto"
+    traffic       = [{ weight = 100, latestRevision = true }]
+  }
   worker_subnet   = "10.42.4.0/23"
   runtime_subnets = ["10.42.0.0/23", local.worker_subnet]
   runtime_env = { for service, r in var.runtime_limits : service => {
@@ -513,13 +520,13 @@ resource "azurerm_container_app" "host" {
   }
 
   ingress {
-    external_enabled           = true
-    allow_insecure_connections = false
-    target_port                = 8080
-    transport                  = "auto"
+    external_enabled           = local.host_ingress.external
+    allow_insecure_connections = local.host_ingress.allowInsecure
+    target_port                = local.host_ingress.targetPort
+    transport                  = local.host_ingress.transport
     traffic_weight {
-      percentage      = 100
-      latest_revision = true
+      percentage      = local.host_ingress.traffic[0].weight
+      latest_revision = local.host_ingress.traffic[0].latestRevision
     }
   }
 

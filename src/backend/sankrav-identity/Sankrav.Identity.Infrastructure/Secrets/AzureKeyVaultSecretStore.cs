@@ -30,7 +30,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         {
             return Errors.Platform.SecretStoreUnavailable;
         }
-        catch (Exception ex) when (ex is RequestFailedException or AggregateException)
+        catch (Exception ex) when (IsVaultFailure(ex))
         {
             cancellationToken.ThrowIfCancellationRequested();
             return PermanentFailure(ex);
@@ -61,19 +61,45 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         {
             return Errors.Platform.SecretStoreUnavailable;
         }
-        catch (Exception ex) when (ex is RequestFailedException or AggregateException)
+        catch (Exception ex) when (IsVaultFailure(ex))
         {
             cancellationToken.ThrowIfCancellationRequested();
             return PermanentFailure(ex);
         }
     }
 
-    private static Error PermanentFailure(Exception exception) => exception switch
+    private static bool IsVaultFailure(Exception exception)
     {
-        RequestFailedException { Status: 404 } => Errors.KeyCustody.KeyNotFound,
-        RequestFailedException { Status: 401 or 403 } => Errors.KeyCustody.KeyRevoked,
-        _ => Errors.KeyCustody.KeyMaterialInvalid,
-    };
+        if (exception is not AggregateException aggregate)
+        {
+            return exception is RequestFailedException;
+        }
+
+        var causes = aggregate.Flatten().InnerExceptions;
+        return causes.Count > 0 && causes.All(error =>
+            error is RequestFailedException || SecretTransport.IsUnavailable(error, CancellationToken.None));
+    }
+
+    private static Error PermanentFailure(Exception exception)
+    {
+        IEnumerable<Exception> causes = exception is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : [exception];
+        var failure = Errors.KeyCustody.KeyMaterialInvalid;
+        foreach (var request in causes.OfType<RequestFailedException>())
+        {
+            // Access loss must withdraw credentials even if earlier attempts timed out or returned 404.
+            if (request.Status is 401 or 403)
+            {
+                return Errors.KeyCustody.VaultAccessDenied;
+            }
+
+            if (request.Status == 404)
+            {
+                failure = Errors.KeyCustody.KeyNotFound;
+            }
+        }
+
+        return failure;
+    }
 
     public async Task<bool> SecretExistsAsync(string secretName, CancellationToken cancellationToken)
     {
@@ -97,7 +123,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
 
             return false;
         }
-        catch (Exception ex) when (ex is RequestFailedException or AggregateException
+        catch (Exception ex) when (IsVaultFailure(ex)
             || SecretTransport.IsUnavailable(ex, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -27,6 +27,16 @@ class HttpFailure(RuntimeError):
         super().__init__(f"HTTP {status}")
 
 
+class StaleConnection(Exception):
+    """Only a reused socket that closed before any response headers may be retried."""
+
+    def __init__(self, error, completed, remaining, started):
+        super().__init__(type(error).__name__)
+        self.completed = completed
+        self.remaining = remaining
+        self.started = started
+
+
 @contextlib.contextmanager
 def remote_pool(concurrency):
     caches = []
@@ -45,7 +55,7 @@ def remote_pool(concurrency):
                 conn.close()
 
 
-def get_batch(url, count, persistent=False):
+def get_batch(url, count, persistent=False, retry_started=None):
     target = urllib.parse.urlsplit(url)
     factory = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
     if persistent and not hasattr(_clients, "connections"):
@@ -57,15 +67,21 @@ def get_batch(url, count, persistent=False):
     times = []
     try:
         for _ in range(count):
-            start = time.perf_counter()
-            conn.request("GET", target.path)
-            response = conn.getresponse()
+            start = retry_started if not times and retry_started is not None else time.perf_counter()
+            reused = persistent and conn.sock is not None
+            try:
+                conn.request("GET", target.path)
+                response = conn.getresponse()
+            except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError) as exc:
+                if not reused:
+                    raise
+                raise StaleConnection(exc, times, count - len(times), start) from exc
             if response.status != 200:
                 response.close()
                 raise HttpFailure(response.status)
             response.read()
             times.append((time.perf_counter() - start) * 1000)
-    except (OSError, http.client.HTTPException, RuntimeError):
+    except (OSError, http.client.HTTPException, RuntimeError, StaleConnection):
         connections.pop(target.netloc, None)
         conn.close()
         raise
@@ -75,15 +91,34 @@ def get_batch(url, count, persistent=False):
     return times
 
 
-def sample(pool, url, count, concurrency, persistent=False):
+def sample(pool, url, count, concurrency, persistent=False, reconnects=None):
     start = time.perf_counter()
-    tasks = [pool.submit(get_batch, url, len(range(n, count, concurrency)), persistent) for n in range(concurrency)]
+    tasks = [pool.submit(get_batch, url, len(range(n, count, concurrency)), persistent) for n in range(min(count, concurrency))]
     concurrent.futures.wait(tasks)
-    # A disconnect on one thread must never hide a non-200 response on another.
+    # Inspect every sibling before allowing any retry. A failed response always fails the batch.
     for task in tasks:
-        if isinstance(task.exception(), HttpFailure):
+        error = task.exception()
+        if error is not None and not isinstance(error, StaleConnection):
             task.result()
-    times = sorted(value for task in tasks for value in task.result())
+
+    times = []
+    retries = []
+    for task in tasks:
+        error = task.exception()
+        if error is None:
+            times.extend(task.result())
+            continue
+        if reconnects is None:
+            raise error
+        reconnects.append(dict(error=str(error)))
+        times.extend(error.completed)
+        # One fresh socket per interrupted stream. Include the wait and reconnect in the interrupted GET.
+        retries.append(pool.submit(get_batch, url, error.remaining, False, error.started))
+    if retries:
+        concurrent.futures.wait(retries)
+        for task in retries:
+            times.extend(task.result())
+    times.sort()
     elapsed = time.perf_counter() - start
     return dict(count=count, median_ms=round(statistics.median(times), 3),
                 p95_ms=round(times[math.ceil(.95 * count) - 1], 3),
@@ -224,6 +259,12 @@ def inspect_metrics(name, series, report, threshold):
     first_minute = int(start // 60) * 60
     population = {}
     observed = {}
+    pod_first = {}
+    for item in series:
+        pod = pod_name(item)
+        if pod and item["metric"] in METRICS:
+            for t, _ in item["maxima"]:
+                pod_first[pod] = min(pod_first.get(pod, math.inf), timestamp(t))
     fit_start = math.ceil(timestamp(report.get("steady_utc", report["utc"])) / 60) * 60
     fit_end = math.floor(timestamp(report["ended_utc"]) / 60) * 60 if report.get("ended_utc") else math.inf
     for item in series:
@@ -253,7 +294,10 @@ def inspect_metrics(name, series, report, threshold):
         if item["metric"] == "WorkingSetBytes":
             window = [(t, v) for t, v in window if fit_start <= t < fit_end]
             if len(window) < 2:
-                report["errors"].append(f"{name} {pod} insufficient memory samples")
+                if pod_first[pod] > fit_start:
+                    report["review"].append(f"{name} {pod} late scale-out, insufficient memory samples for a trend")
+                else:
+                    report["errors"].append(f"{name} {pod} insufficient memory samples")
                 continue
             times = [t - window[0][0] for t, _ in window]
             mib = [v / 2**20 for _, v in window]
@@ -274,7 +318,7 @@ def inspect_metrics(name, series, report, threshold):
     last = None
     for minute, pods in sorted(population.items()):
         if last is not None and minute - last > 60:
-            report["errors"].append(f"{name} missing restart buckets after {last}")
+            report["errors"].append(f"{name} missing restart buckets after {int(last)}")
         if previous is not None and previous != pods:
             removed = sorted(previous - pods)
             added = sorted(pods - previous)
@@ -312,22 +356,34 @@ def collect_azure(args, report):
 
 def remote_batch(pool, url, count, args, report, key, phase):
     batch = dict(endpoint=key, phase=phase, utc=utc_now(), attempts=[])
-    for attempt in range(2):
-        try:
-            result = sample(pool, url, count, args.concurrency, persistent=True)
-            result["retries"] = attempt
-            if attempt:
-                report["recovered_reconnects"].append(batch)
-            return result
-        except HttpFailure as exc:
-            batch["attempts"].append(dict(error="HTTP", status=exc.status))
-            break
-        except (OSError, http.client.HTTPException) as exc:
-            batch["attempts"].append(dict(error=type(exc).__name__))
-            if not attempt:
-                time.sleep(0.25)
+    started = time.perf_counter()
+    try:
+        result = sample(pool, url, count, args.concurrency, persistent=True, reconnects=batch["attempts"])
+        result["retries"] = len(batch["attempts"])
+        if result["retries"]:
+            report["recovered_reconnects"].append(batch)
+        return result
+    except HttpFailure as exc:
+        batch["attempts"].append(dict(error="HTTP", status=exc.status))
+    except (OSError, http.client.HTTPException) as exc:
+        batch["attempts"].append(dict(error=type(exc).__name__))
+    batch["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 3)
     report["request_failures"].append(batch)
     return {"count": 0, "failed": True}
+
+
+def check_reconnects(report, batches):
+    recovered = sum(batch["phase"] != "warmup" for batch in report["recovered_reconnects"])
+    rate = recovered / batches
+    report["reconnect_rate"] = dict(recovered_batches=recovered, measured_batches=batches,
+                                    percent=round(rate * 100, 3), review_percent=1, failure_percent=10,
+                                    minimum_batches_for_failure=20)
+    note = f"{recovered}/{batches} measured batches recovered stale connections ({rate:.2%})"
+    if rate > 0.01:
+        report["review"].append(note)
+        print("::warning::" + note if os.getenv("GITHUB_ACTIONS") else note)
+    if batches >= 20 and rate > 0.10:
+        report["errors"].append(note + ", exceeded 10% reconnect limit")
 
 
 def remote_origin(value):
@@ -372,6 +428,7 @@ def run_remote(args, report):
     for key in endpoints:
         if any(row[key].get("p95_ms", 0) > args.p95_ms for row in [report, *report["samples"]]):
             report["errors"].append(f"{key} p95 exceeds {args.p95_ms} ms")
+    check_reconnects(report, len(endpoints) * (1 + len(report["samples"])))
     failed = len(report["request_failures"])
     if failed:
         noun = "batch" if failed == 1 else "batches"

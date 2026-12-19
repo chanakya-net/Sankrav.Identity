@@ -120,6 +120,72 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
     }
 
     [Theory]
+    [InlineData(400, Errors.KeyCustody.KeyMaterialInvalidCode)]
+    [InlineData(409, Errors.KeyCustody.KeyMaterialInvalidCode)]
+    [InlineData(401, Errors.KeyCustody.VaultAccessDeniedCode)]
+    [InlineData(403, Errors.KeyCustody.VaultAccessDeniedCode)]
+    [InlineData(404, Errors.KeyCustody.KeyNotFoundCode)]
+    [InlineData(429, Errors.Platform.SecretStoreUnavailableCode)]
+    public async Task VaultReadsAndWrites_ClassifyStatusAcrossRetryAttempts(int status, string code)
+    {
+        var failure = new RequestFailedException(status, "fixture");
+        var wrapped = new AggregateException(new HttpRequestException(), new AggregateException(failure));
+        foreach (var exception in new Exception[] { failure, wrapped })
+        {
+            var client = Substitute.For<SecretClient>();
+            var vault = new AzureKeyVaultSecretStore(client, "health");
+            client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(exception);
+            client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(exception);
+            client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>()).Throws(exception);
+            var read = await vault.GetSecretAsync("read", default);
+            Assert.Equal(code, read.FirstError.Code);
+            Assert.Equal(code, (await vault.SetSecretAsync("write", "data", default)).FirstError.Code);
+            Assert.False(await vault.IsHealthyAsync(default));
+            if (status is 401 or 403)
+            {
+                Assert.Equal(ErrorOr.ErrorType.Failure, read.FirstError.Type);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task MixedVaultFailures_PrioritizeAccessDenialThenMissingKey()
+    {
+        var client = Substitute.For<SecretClient>();
+        var vault = new AzureKeyVaultSecretStore(client, "health");
+        var missing = new RequestFailedException(404, "missing");
+        var rejected = new RequestFailedException(409, "conflict");
+        var denied = new RequestFailedException(403, "denied");
+        client.GetSecretAsync("missing", null, Arg.Any<CancellationToken>())
+            .Throws(new AggregateException(missing, rejected));
+        client.GetSecretAsync("denied", null, Arg.Any<CancellationToken>())
+            .Throws(new AggregateException(missing, new AggregateException(rejected, denied)));
+        Assert.Equal(Errors.KeyCustody.KeyNotFoundCode, (await vault.GetSecretAsync("missing", default)).FirstError.Code);
+        Assert.Equal(Errors.KeyCustody.VaultAccessDeniedCode, (await vault.GetSecretAsync("denied", default)).FirstError.Code);
+    }
+
+    [Fact]
+    public async Task UnrelatedAggregateFailures_EscapeTheVaultBoundary()
+    {
+        foreach (var exception in new[]
+        {
+            new AggregateException(),
+            new AggregateException(new InvalidOperationException()),
+            new AggregateException(new RequestFailedException(403, "denied"), new AggregateException(new InvalidOperationException())),
+        })
+        {
+            var client = Substitute.For<SecretClient>();
+            var vault = new AzureKeyVaultSecretStore(client, "health");
+            client.GetSecretAsync("read", null, Arg.Any<CancellationToken>()).Throws(exception);
+            client.SetSecretAsync("write", "data", Arg.Any<CancellationToken>()).Throws(exception);
+            client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>()).Throws(exception);
+            await Assert.ThrowsAsync<AggregateException>(() => vault.GetSecretAsync("read", default));
+            await Assert.ThrowsAsync<AggregateException>(() => vault.SetSecretAsync("write", "data", default));
+            await Assert.ThrowsAsync<AggregateException>(() => vault.IsHealthyAsync(default));
+        }
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(408, true)]
     [InlineData(429, true)]
