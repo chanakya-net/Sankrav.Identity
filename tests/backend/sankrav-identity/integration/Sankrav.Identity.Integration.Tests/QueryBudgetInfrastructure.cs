@@ -9,6 +9,7 @@ namespace Sankrav.Identity.Integration.Tests;
 /// </summary>
 public static class QueryBudgets
 {
+    public const int KeyRingRefresh = 1;
     public const int Liveness = 0;
     public const int Discovery = 0;
     public const int ReadinessUncached = 1;

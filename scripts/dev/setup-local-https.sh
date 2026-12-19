@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Generate a name-constrained, short-lived local development CA and server certificate for
 # https://accounts.sankrav.test. Name constraints limit the CA strictly to .sankrav.test,
@@ -17,6 +18,12 @@ LEAF_CSR="${CERT_DIR}/accounts.sankrav.test.csr"
 LEAF_CERT="${CERT_DIR}/accounts.sankrav.test.pem"
 EXT_FILE="${CERT_DIR}/accounts.sankrav.test.ext"
 
+if [[ -e "$CA_KEY" || -e "$CA_CERT" ]]; then
+  if [[ ! -s "$CA_KEY" || ! -s "$CA_CERT" ]] || ! openssl x509 -checkend 86400 -noout -in "$CA_CERT"; then
+    echo "Existing CA is incomplete or expiring. Back up and rotate it deliberately." >&2
+    exit 1
+  fi
+else
 cat > "${CA_CONF}" <<'EOF'
 [req]
 distinguished_name = req_distinguished_name
@@ -31,7 +38,7 @@ O = Sankrav Local Dev
 basicConstraints = critical, CA:TRUE, pathlen:0
 keyUsage = critical, keyCertSign, cRLSign
 subjectKeyIdentifier = hash
-nameConstraints = critical, permitted;DNS:.sankrav.test, permitted;DNS:localhost, permitted;IP:127.0.0.1/255.255.255.255
+nameConstraints = critical, permitted;DNS:sankrav.test, permitted;DNS:localhost, permitted;IP:127.0.0.1/255.255.255.255
 EOF
 
 openssl req -x509 -new -nodes -newkey rsa:2048 \
@@ -39,6 +46,8 @@ openssl req -x509 -new -nodes -newkey rsa:2048 \
   -out "${CA_CERT}" \
   -sha256 -days 90 \
   -config "${CA_CONF}"
+
+fi
 
 cat > "${EXT_FILE}" <<'EOF'
 authorityKeyIdentifier=keyid,issuer

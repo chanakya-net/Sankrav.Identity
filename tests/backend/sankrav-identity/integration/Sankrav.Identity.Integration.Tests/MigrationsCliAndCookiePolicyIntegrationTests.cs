@@ -42,6 +42,8 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
         {
             Assert.Equal(0, await Migrations.Program.Main(["migrate"]));
             Assert.Equal(0, await Migrations.Program.Main(["verify-schema"]));
+            Assert.Equal(0, await Migrations.Program.Main(["deploy"]));
+            Assert.Equal(0, await Migrations.Program.Main(["apply-grants"]));
 
             // Unset environment fails CLOSED for seed/drop-recreate/seed-volume (allow-list guard).
             Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", null);
@@ -73,6 +75,8 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
             Environment.SetEnvironmentVariable("CONTAINER_APP_JOB_EXECUTION_NAME", null);
             Environment.SetEnvironmentVariable("IDENTITY_MIGRATIONS_CONNECTION", db.DeployerConnectionString);
 
+            Assert.Equal(1, await Migrations.Program.Main(["set-switch", "absent", "true", "--reason", "Unknown switch"]));
+            Assert.Equal(2, await Migrations.Program.Main(["set-switch", "sms_delivery", "true"]));
             Assert.Equal(0, await Migrations.Program.Main(["seed-volume", "--accounts", "25"]));
             Assert.Equal(0, await Migrations.Program.Main(["drop-recreate", "--bootstrap-local-secrets"]));
             Assert.Equal(2, await Migrations.Program.Main(["unknown-cmd"]));
@@ -94,6 +98,39 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
         Assert.DoesNotContain("signing-key", workerJson, StringComparison.Ordinal);
         Assert.DoesNotContain("dp-master-key", workerJson, StringComparison.Ordinal);
         Assert.DoesNotContain("PRIVATE KEY", workerJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DeploymentConnection_RequiresConfigurationOutsideDesignTimeAndAppliesTls()
+    {
+        const string direct = "IDENTITY_MIGRATIONS_CONNECTION";
+        const string mode = "IdentityPlatform__DatabaseSslMode";
+        const string secret = "IdentityPlatform__DatabaseConnectionSecretName";
+        const string vault = "SecretStore__KeyVaultUri";
+        var saved = new[] { direct, mode, secret, vault }.ToDictionary(k => k, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var key in saved.Keys)
+            {
+                Environment.SetEnvironmentVariable(key, null);
+            }
+
+            Assert.Throws<InvalidOperationException>(() => Migrations.DatabaseOperations.ResolveConnectionString(false));
+            Assert.Contains("design-time-only", Migrations.DatabaseOperations.ResolveConnectionString(true), StringComparison.Ordinal);
+            Environment.SetEnvironmentVariable(secret, "test-db");
+            Assert.Throws<InvalidOperationException>(() => Migrations.DatabaseOperations.ResolveConnectionString(false));
+            Environment.SetEnvironmentVariable(direct, "Host=localhost;Database=test");
+            Environment.SetEnvironmentVariable(mode, "VerifyFull");
+            var connection = Migrations.DatabaseOperations.ResolveConnectionString(false);
+            Assert.Equal(Npgsql.SslMode.VerifyFull, new Npgsql.NpgsqlConnectionStringBuilder(connection).SslMode);
+        }
+        finally
+        {
+            foreach (var (key, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(key, value);
+            }
+        }
     }
 
     [Fact]

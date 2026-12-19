@@ -22,6 +22,12 @@ public static class DatabaseOperations
         var sql = await File.ReadAllTextAsync(resolvedPath);
         await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
         await conn.OpenAsync();
+        // The same script owns the transaction for psql and the deployment command.
+        if (!sql.Contains("BEGIN;", StringComparison.Ordinal) || !sql.TrimEnd().EndsWith("COMMIT;", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Runtime grants require a transactional script.");
+        }
+
         await using var cmd = new NpgsqlCommand(sql, conn);
         await cmd.ExecuteNonQueryAsync();
         Console.WriteLine($"Least-privilege grants applied from {resolvedPath}.");

@@ -23,10 +23,8 @@ public static class WorkerLoggingExtensions
                 .MinimumLevel.Information()
                 .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                 .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
-                .WriteTo.Async(
-                    sink => sink.Sink(new RedactingSink(consoleSink, redactor)),
-                    bufferSize: 512,
-                    blockWhenFull: false);
+                .Enrich.FromLogContext()
+                .WriteBounded(consoleSink, redactor, 512);
         });
 
         return builder;

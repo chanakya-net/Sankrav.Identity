@@ -1,8 +1,10 @@
+using Sankrav.Identity.Infrastructure.Middleware;
 using System.Diagnostics;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 using Microsoft.AspNetCore.Http;
-using Sankrav.Identity.Host.Middleware;
+using Serilog.Events;
+using Serilog.Parsing;
 using Sankrav.Identity.Infrastructure.Logging;
 
 namespace Sankrav.Identity.Benchmarks;
@@ -52,9 +54,14 @@ public static class Program
         const string clean = "Readiness probe succeeded for host component";
         const int iterations = 10_000;
 
+        var log = new LogEvent(
+            DateTimeOffset.UtcNow, LogEventLevel.Information, null, new MessageTemplateParser().Parse("Ready {Component} {Status}"),
+            [new LogEventProperty("Component", new ScalarValue("host")), new LogEventProperty("Status", new ScalarValue(200))]);
+
         // Warmup
         for (var i = 0; i < 500; i++)
         {
+            _ = redactor.Redact(log);
             _ = redactor.ScrubText(clean);
         }
 
@@ -68,6 +75,14 @@ public static class Program
         sw.Stop();
         var cleanAllocPerOp = (GC.GetAllocatedBytesForCurrentThread() - beforeClean) / iterations;
 
+        var beforeEvent = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+        {
+            _ = redactor.Redact(log);
+        }
+
+        var eventBytes = (GC.GetAllocatedBytesForCurrentThread() - beforeEvent) / iterations;
+        Console.WriteLine($"Structured Redact(LogEvent): {eventBytes} B/op (limit 1024 B/op)");
         var headerContext = new DefaultHttpContext();
         headerContext.Request.Path = "/health/ready";
         for (var i = 0; i < 500; i++)
@@ -91,7 +106,8 @@ public static class Program
         Console.WriteLine(
             $"SecurityHeaders: {headersAllocPerOp} B/op (limit {MaxSecurityHeadersBytesPerOp} B/op)");
 
-        if (cleanAllocPerOp > MaxCleanRedactionBytesPerOp || headersAllocPerOp > MaxSecurityHeadersBytesPerOp)
+        if (eventBytes > 1024 || cleanAllocPerOp > MaxCleanRedactionBytesPerOp
+            || headersAllocPerOp > MaxSecurityHeadersBytesPerOp)
         {
             Console.Error.WriteLine("Allocation gate exceeded.");
             return 1;

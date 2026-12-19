@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -26,6 +28,9 @@ public static class IdentityTelemetry
 
     public static readonly Counter<long> DeploymentMarkersCounter =
         Meter.CreateCounter<long>("identity.deployment.markers");
+
+    public static BatchActivityExportProcessor CreateTraceQueue(BaseExporter<Activity> exporter) =>
+        new(exporter, maxQueueSize: 512, scheduledDelayMilliseconds: 1000, maxExportBatchSize: 64);
 
     public static IServiceCollection AddIdentityOpenTelemetry(
         this IServiceCollection services,
@@ -56,10 +61,11 @@ public static class IdentityTelemetry
             {
                 tracing
                     .AddSource(ServiceName)
-                    .AddHttpClientInstrumentation();
+                    .AddHttpClientInstrumentation(settings => settings.RecordException = false)
+                    .AddProcessor(new TraceRedactor());
                 if (hasOtlp && otlpUri is not null)
                 {
-                    tracing.AddOtlpExporter(exporter => exporter.Endpoint = otlpUri);
+                    tracing.AddProcessor(CreateTraceQueue(new OtlpTraceExporter(new OtlpExporterOptions { Endpoint = otlpUri })));
                 }
             })
             .WithMetrics(metrics =>
@@ -74,5 +80,37 @@ public static class IdentityTelemetry
             });
 
         return services;
+    }
+}
+
+public sealed class TraceRedactor : BaseProcessor<Activity>
+{
+    public override void OnEnd(Activity data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        // Events and links are immutable. Exclude those spans from the batch exporter entirely.
+        if (data.Events.Any() || data.Links.Any())
+        {
+            data.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
+            return;
+        }
+
+        data.DisplayName = data.Kind switch
+        {
+            ActivityKind.Server => "request",
+            ActivityKind.Client => "dependency",
+            _ => "operation",
+        };
+        data.TraceStateString = null;
+        data.SetStatus(data.Status);
+        foreach (var pair in data.TagObjects.ToArray())
+        {
+            data.SetTag(pair.Key, null);
+        }
+
+        foreach (var pair in data.Baggage.ToArray())
+        {
+            data.SetBaggage(pair.Key, null);
+        }
     }
 }

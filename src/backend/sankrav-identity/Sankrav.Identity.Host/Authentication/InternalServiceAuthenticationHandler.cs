@@ -38,7 +38,11 @@ public sealed class InternalServiceCredentialCache(
         }
 
         var fresh = await credentials.GetCredentialAsync(purpose, principal, cancellationToken);
-        _entries[key] = new CachedEntry(fresh, now.Add(CacheTtl));
+        if (!fresh.IsError)
+        {
+            _entries[key] = new CachedEntry(fresh, now.Add(CacheTtl));
+        }
+
         return fresh;
     }
 

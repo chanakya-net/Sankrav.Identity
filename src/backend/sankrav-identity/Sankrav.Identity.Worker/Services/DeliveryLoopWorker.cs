@@ -29,11 +29,14 @@ public sealed class DeliveryLoopWorker(
     private long _processedCount;
 
     public long ProcessedCount => Interlocked.Read(ref _processedCount);
-    public DateTimeOffset? LastHeartbeatUtc { get; private set; }
+    private long _heartbeatTicks;
+    public DateTimeOffset? LastHeartbeatUtc => Interlocked.Read(ref _heartbeatTicks) is > 0 and var ticks
+        ? new DateTimeOffset(ticks, TimeSpan.Zero)
+        : null;
 
     public async Task<int> RunSinglePollAsync(CancellationToken cancellationToken)
     {
-        LastHeartbeatUtc = clock.GetUtcNow();
+        Interlocked.Exchange(ref _heartbeatTicks, clock.GetUtcNow().UtcTicks);
         await using var scope = scopeFactory.CreateAsyncScope();
         var count = 0;
         foreach (var processor in scope.ServiceProvider.GetServices<IDeliveryOutboxProcessor>())
@@ -62,6 +65,10 @@ public sealed class DeliveryLoopWorker(
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
+            }
+            catch (OperationCanceledException ex)
+            {
+                LogPollFailed(logger, ex.GetType().Name, null);
             }
             catch (DbUpdateException ex)
             {

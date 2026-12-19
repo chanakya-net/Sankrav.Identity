@@ -1,3 +1,4 @@
+using Sankrav.Identity.Infrastructure.Middleware;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -56,15 +57,15 @@ public sealed class HostMiddlewareAndServicesTests
     }
 
     [Fact]
-    public async Task CorrelationIdMiddleware_AcceptsValidHeaderAndReplacesInvalidHeader()
+    public async Task CorrelationIdMiddleware_AlwaysGeneratesAnIndependentIdentifier()
     {
         var middleware = new CorrelationIdMiddleware(_ => Task.CompletedTask);
 
         var validContext = new DefaultHttpContext();
         validContext.Request.Headers[CorrelationIdMiddleware.HeaderName] = "corr-abc_123";
         await middleware.InvokeAsync(validContext);
-        Assert.Equal("corr-abc_123", validContext.TraceIdentifier);
-        Assert.Equal("corr-abc_123", validContext.Response.Headers[CorrelationIdMiddleware.HeaderName].ToString());
+        Assert.True(Guid.TryParseExact(validContext.TraceIdentifier, "N", out _));
+        Assert.Equal(validContext.TraceIdentifier, validContext.Response.Headers[CorrelationIdMiddleware.HeaderName].ToString());
 
         var invalidContext = new DefaultHttpContext();
         invalidContext.Request.Headers[CorrelationIdMiddleware.HeaderName] = "bad header\r\ninjected";

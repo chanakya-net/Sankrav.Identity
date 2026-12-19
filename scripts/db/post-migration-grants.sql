@@ -1,6 +1,8 @@
 -- Apply least-privilege runtime grants after EF Core migrations run as identity_deployer.
 -- Also creates the PII-free aggregate monitoring view for identity_readonly_ops.
 
+BEGIN;
+
 CREATE OR REPLACE VIEW public.identity_ops_health_summary AS
 SELECT
     (SELECT count(*) FROM public."AspNetUsers") AS total_accounts,
@@ -22,9 +24,15 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM identity_host_runtime, identit
 GRANT USAGE ON SCHEMA public TO identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
 
 -- Host runtime: DML on domain/library tables, SELECT-only on migration history, NO DDL.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO identity_host_runtime;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO identity_host_runtime;
-REVOKE ALL ON public."__EFMigrationsHistory" FROM identity_host_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    "AspNetRoles", "AspNetUsers", "AspNetRoleClaims", "AspNetUserClaims", "AspNetUserLogins",
+    "AspNetUserRoles", "AspNetUserTokens", "DataProtectionKeys", "OpenIddictApplications",
+    "OpenIddictScopes", "OpenIddictAuthorizations", "OpenIddictTokens",
+    identity_delivery_sink_messages, identity_feature_switches, identity_feature_switch_audits,
+    identity_key_references, account_contact, account_quarantine, account_challenge, account_delivery,
+    account_limit, account_audit, account_event TO identity_host_runtime;
+GRANT USAGE, SELECT ON SEQUENCE "DataProtectionKeys_Id_seq", "AspNetRoleClaims_Id_seq",
+    "AspNetUserClaims_Id_seq" TO identity_host_runtime;
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_host_runtime;
 
 -- Append-only audit history: Host cannot rewrite or delete recorded audit rows.
@@ -35,7 +43,7 @@ REVOKE DELETE, TRUNCATE ON public.identity_key_references FROM identity_host_run
 -- Worker runtime: delivery/outbox tables + read-only switches & migration history. Zero access to credentials/users.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_worker_runtime;
 GRANT SELECT ON public.identity_feature_switches TO identity_worker_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_delivery_sink_messages TO identity_worker_runtime;
+GRANT SELECT, UPDATE ON public.identity_delivery_sink_messages TO identity_worker_runtime;
 
 -- Read-only ops: PII-free aggregate view and migration history only.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_readonly_ops;
@@ -52,3 +60,5 @@ CREATE OR REPLACE VIEW account_sms_budget AS
     SELECT until_at,hits FROM account_limit WHERE bucket='dispatch:sms' WITH LOCAL CHECK OPTION;
 REVOKE ALL ON account_sms_budget FROM PUBLIC, identity_host_runtime, identity_readonly_ops;
 GRANT SELECT, UPDATE ON account_sms_budget TO identity_worker_runtime;
+
+COMMIT;

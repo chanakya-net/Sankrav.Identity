@@ -2,11 +2,11 @@ accounts.sankrav.test:443 {
     tls /etc/caddy/certs/accounts.sankrav.test.pem /etc/caddy/certs/accounts.sankrav.test-key.pem
 
     # Never expose internal admin or test-sink routes through the public HTTPS edge.
-    @internal path /internal/*
+    @internal path /internal /internal/*
     respond @internal 404
 
     reverse_proxy identity-host:8080 {
         header_up X-Forwarded-Proto https
-        header_up X-Forwarded-Host {host}
+        header_up X-Forwarded-Host {hostport}
     }
 }

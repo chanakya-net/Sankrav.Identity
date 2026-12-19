@@ -15,6 +15,11 @@ public sealed class IdentityPlatformOptionsValidator(IHostEnvironment environmen
         ArgumentNullException.ThrowIfNull(options);
         var errors = new List<string>();
 
+        if (string.IsNullOrWhiteSpace(options.ExpectedMigrationId))
+        {
+            errors.Add("IdentityPlatform:ExpectedMigrationId is required.");
+        }
+
         if (options.RequireSigningKeys)
         {
             var issuer = IssuerUri.Create(options.IssuerUri);
@@ -28,9 +33,10 @@ public sealed class IdentityPlatformOptionsValidator(IHostEnvironment environmen
         {
             errors.Add($"Invalid IdentityPlatform:DatabaseSslMode '{options.DatabaseSslMode}'.");
         }
-        else if (environment.IsProduction() && sslMode is not (SslMode.VerifyCA or SslMode.VerifyFull))
+        else if (!(environment.IsDevelopment() || environment.IsEnvironment("Testing") || environment.IsEnvironment("Local"))
+            && sslMode is not (SslMode.VerifyCA or SslMode.VerifyFull))
         {
-            errors.Add("DatabaseSslMode must be VerifyCA or VerifyFull in Production.");
+            errors.Add("DatabaseSslMode must be VerifyCA or VerifyFull outside Development, Local and Testing.");
         }
 
         foreach (var cidr in options.TrustedProxyCidrs)
@@ -64,9 +70,9 @@ public sealed class SecretStoreOptionsValidator(
             errors.Add("SecretStore:Provider must be 'AzureKeyVault' or 'LocalFile'.");
         }
 
-        if (isLocal && environment.IsProduction())
+        if (isLocal && !(environment.IsDevelopment() || environment.IsEnvironment("Testing") || environment.IsEnvironment("Local")))
         {
-            errors.Add("SecretStore:Provider 'LocalFile' is forbidden in Production.");
+            errors.Add("SecretStore:Provider 'LocalFile' is forbidden outside Development, Local and Testing.");
         }
 
         if (isVault && (string.IsNullOrWhiteSpace(options.KeyVaultUri)

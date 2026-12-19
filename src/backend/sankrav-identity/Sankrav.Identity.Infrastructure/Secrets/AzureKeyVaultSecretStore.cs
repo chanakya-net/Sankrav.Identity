@@ -30,7 +30,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         {
             return Errors.KeyCustody.KeyNotFound;
         }
-        catch (RequestFailedException)
+        catch (Exception ex) when (ex is RequestFailedException or Azure.Identity.AuthenticationFailedException)
         {
             return Errors.Platform.SecretStoreUnavailable;
         }
@@ -56,7 +56,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
             await _client.SetSecretAsync(secretName.Trim(), value, cancellationToken);
             return Result.Success;
         }
-        catch (RequestFailedException)
+        catch (Exception ex) when (ex is RequestFailedException or Azure.Identity.AuthenticationFailedException)
         {
             return Errors.Platform.SecretStoreUnavailable;
         }
@@ -84,7 +84,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
 
             return false;
         }
-        catch (RequestFailedException)
+        catch (Exception ex) when (ex is RequestFailedException or Azure.Identity.AuthenticationFailedException)
         {
             return false;
         }

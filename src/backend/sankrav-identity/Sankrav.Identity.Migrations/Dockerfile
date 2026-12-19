@@ -17,6 +17,7 @@ COPY ["src/backend/sankrav-identity/Sankrav.Identity.Application/", "src/backend
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/", "src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Migrations/", "src/backend/sankrav-identity/Sankrav.Identity.Migrations/"]
 
+COPY scripts/db/post-migration-grants.sql scripts/db/post-migration-grants.sql
 ENV RunAnalyzers=false
 RUN dotnet publish "src/backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj" \
     --no-restore -c Release -o /app/publish -p:UseAppHost=false
@@ -32,7 +33,6 @@ RUN rm -f /usr/bin/pebble \
     && chown $APP_UID:$APP_UID /host-secrets /worker-secrets
 
 COPY --from=build /app/publish .
-COPY scripts/db/post-migration-grants.sql /app/post-migration-grants.sql
 
 ENV ASPNETCORE_ENVIRONMENT=Production
 USER $APP_UID

@@ -36,6 +36,15 @@ if [ -z "${CANARY_CIPHER}" ]; then
   exit 1
 fi
 
+count_tables() {
+  docker exec -i "$1" psql -XAtq -U identity_deployer -d sankrav_identity -v ON_ERROR_STOP=1 <<'SQL'
+SELECT format('SELECT %L, count(*) FROM public.%I', tablename, tablename)
+FROM pg_tables WHERE schemaname='public' ORDER BY tablename
+\gexec
+SQL
+}
+
+BASELINE_COUNTS="$(count_tables "$LIVE_PG")"
 BASELINE_SUMMARY="$(docker exec "${LIVE_PG}" psql -U identity_readonly_ops -d sankrav_identity -tA -c \
   "SELECT concat_ws(',', total_accounts, registered_clients, feature_switch_count, key_reference_count, captured_delivery_count) FROM public.identity_ops_health_summary")"
 BASELINE_MIGRATION="$(docker exec "${LIVE_PG}" psql -U identity_readonly_ops -d sankrav_identity -tA -c \
@@ -62,7 +71,9 @@ if len(parts) != 4 or parts[0] != "v2":
     sys.stderr.write("ERROR: Unsupported or corrupted HMAC format.\n")
     sys.exit(1)
 
-iters = int(parts[1])
+if parts[1] != "200000":
+    raise SystemExit("Unexpected backup KDF parameters")
+iters = 200000
 salt = bytes.fromhex(parts[2])
 expected = parts[3]
 passphrase = os.environ["IDENTITY_BACKUP_PASSPHRASE"].encode("utf-8")
@@ -95,13 +106,32 @@ trap cleanup EXIT
 
 HOST_IMAGE="$(docker compose -f "${REPO_ROOT}/docker-compose.yml" images -q identity-host)"
 
+key_archive_mac() {
+  python3 - "$1" "$RECOVERY_DIR/host-secrets.json.enc" <<'PYTHON'
+import hashlib, hmac, os, pathlib, sys
+
+archive = pathlib.Path(sys.argv[2])
+tag = archive.with_suffix(".mac")
+secret = os.environ["IDENTITY_KEY_BACKUP_PASSPHRASE"].encode()
+salt = os.urandom(16) if sys.argv[1] == "sign" else tag.read_bytes()[:16]
+key = hashlib.pbkdf2_hmac("sha256", secret + b":key-archive-v1", salt, 200000)
+expected = salt + hmac.digest(key, salt + archive.read_bytes(), "sha256")
+if sys.argv[1] == "sign":
+    tag.write_bytes(expected)
+elif not hmac.compare_digest(tag.read_bytes(), expected):
+    raise SystemExit("Secret recovery archive integrity check failed")
+PYTHON
+}
+
 # Independent secret-store backup & recovery (separate passphrase/copy, never mounting live volume).
 # Uses the already-built, digest-pinned HOST_IMAGE (no external unpinned image pull) and keeps
 # the recovered file strictly mode 0600 inside an isolated Docker volume.
 docker exec "${LIVE_HOST}" cat /host-secrets/host-secrets.json \
   | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:IDENTITY_KEY_BACKUP_PASSPHRASE -out "${RECOVERY_DIR}/host-secrets.json.enc"
 chmod 600 "${RECOVERY_DIR}/host-secrets.json.enc"
+key_archive_mac sign
 docker volume create "${RESTORE_SECRETS_VOL}" >/dev/null
+key_archive_mac verify
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:IDENTITY_KEY_BACKUP_PASSPHRASE -in "${RECOVERY_DIR}/host-secrets.json.enc" \
   | docker run --rm -i --user 0 --entrypoint sh -v "${RESTORE_SECRETS_VOL}:/recovered" "${HOST_IMAGE}" \
     -eu -c 'umask 077; cat > /recovered/host-secrets.json; chown 1654:1654 /recovered/host-secrets.json; chmod 600 /recovered/host-secrets.json'
@@ -133,6 +163,11 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:IDENTITY_BACKUP_PASSP
 
 docker exec -i "${RESTORE_PG}" psql -U identity_deployer -d sankrav_identity -v ON_ERROR_STOP=1 \
   < "${REPO_ROOT}/scripts/db/post-migration-grants.sql" >/dev/null
+
+if [[ "$(count_tables "$RESTORE_PG")" != "$BASELINE_COUNTS" ]]; then
+  echo "Restored public table counts differ. Repeat against a quiescent source." >&2
+  exit 1
+fi
 
 RESTORED_SUMMARY="$(docker exec "${RESTORE_PG}" psql -U identity_readonly_ops -d sankrav_identity -tA -c \
   "SELECT concat_ws(',', total_accounts, registered_clients, feature_switch_count, key_reference_count, captured_delivery_count) FROM public.identity_ops_health_summary")"

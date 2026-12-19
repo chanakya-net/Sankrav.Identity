@@ -167,9 +167,10 @@ public static class DependencyInjection
 
             if (string.Equals(provider, "LocalFile", StringComparison.OrdinalIgnoreCase))
             {
-                if (environment.IsProduction())
+                if (!(environment.IsDevelopment() || environment.IsEnvironment("Testing") || environment.IsEnvironment("Local")))
                 {
-                    throw new InvalidOperationException("SecretStore:Provider 'LocalFile' is forbidden in Production.");
+                    throw new InvalidOperationException(
+                        "SecretStore:Provider 'LocalFile' is forbidden outside Development, Local and Testing.");
                 }
 
                 return new LocalFileSecretStore(secretOptions);
@@ -181,6 +182,9 @@ public static class DependencyInjection
 
         services.AddSingleton<SecretStoreKeyMaterialProvider>();
         services.AddSingleton<IServiceCredentialProvider, ServiceCredentialProvider>();
+        services.AddSingleton<SecretHealthMonitor>();
+        services.AddSingleton<Application.Features.Health.ISecretStoreHealth>(sp => sp.GetRequiredService<SecretHealthMonitor>());
+        services.AddHostedService(sp => sp.GetRequiredService<SecretHealthMonitor>());
         services.AddSingleton<KeyRingHealthProbe>();
         services.AddSingleton<IKeyRingHealthProbe>(sp => sp.GetRequiredService<KeyRingHealthProbe>());
         services.AddSingleton<KeyMaterialHealthProbe>();

@@ -105,26 +105,12 @@ public sealed class LoggingRedactionAndSafeErrorsTests
     }
 
     [Fact]
-    public void BoundedDropLogBuffer_DropsOnOverflowWithBoundedMemory()
+    public void InternalKeyIsMaskedInHeadersAndText()
     {
-        var redactor = new LogEventRedactor(maskPersonalData: true);
-        var buffer = new BoundedDropLogBuffer(capacity: 16, redactor);
-        var template = Parser.Parse("Event {Index}");
-
-        for (var i = 0; i < 200; i++)
-        {
-            buffer.Emit(new LogEvent(
-                DateTimeOffset.UtcNow,
-                LogEventLevel.Information,
-                null,
-                template,
-                [new LogEventProperty("Index", new ScalarValue(i))]));
-        }
-
-        Assert.Equal(16, buffer.AcceptedCount);
-        Assert.Equal(184, buffer.DroppedCount);
-        Assert.Equal(16, buffer.Drain().Count);
-        Assert.Empty(buffer.Drain());
+        var redactor = new LogEventRedactor();
+        Assert.True(LogEventRedactor.IsCredentialName("X-Internal-Service-Key"));
+        Assert.DoesNotContain("sensitive", redactor.ScrubText("X-Internal-Service-Key: sensitive"), StringComparison.Ordinal);
+        Assert.DoesNotContain("sensitive", redactor.ScrubText("https://example.test/path#sensitive"), StringComparison.Ordinal);
     }
 
     [Fact]

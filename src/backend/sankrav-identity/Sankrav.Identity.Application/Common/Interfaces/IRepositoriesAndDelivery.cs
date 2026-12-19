@@ -12,6 +12,7 @@ public interface IUnitOfWork
 
 public interface IFeatureSwitchRepository
 {
+    Task<bool> IsEnabledAsync(string name, CancellationToken cancellationToken);
     Task<FeatureSwitch?> FindByNameAsync(string name, CancellationToken cancellationToken);
     Task<IReadOnlyList<FeatureSwitch>> ListAsync(CancellationToken cancellationToken);
     Task AddAuditAsync(FeatureSwitchAudit audit, CancellationToken cancellationToken);

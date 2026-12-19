@@ -102,6 +102,7 @@ public sealed class InfrastructureEdgeCaseTests
 
         var validPlatform = new IdentityPlatformOptions
         {
+            ExpectedMigrationId = "baseline",
             IssuerUri = "https://accounts.sankrav.com",
             DatabaseSslMode = "VerifyFull",
             TrustedProxyCidrs = ["10.42.0.0/23"],

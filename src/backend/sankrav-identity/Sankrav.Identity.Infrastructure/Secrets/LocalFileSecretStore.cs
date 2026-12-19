@@ -26,7 +26,16 @@ public sealed class LocalFileSecretStore(IOptions<SecretStoreOptions> options) :
 
         lock (_gate)
         {
-            var data = ReadDictionary();
+            Dictionary<string, string> data;
+            try
+            {
+                data = ReadDictionary();
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                return Task.FromResult<ErrorOr<string>>(Errors.Platform.SecretStoreUnavailable);
+            }
+
             if (data.TryGetValue(secretName.Trim(), out var value) && !string.IsNullOrEmpty(value))
             {
                 return Task.FromResult<ErrorOr<string>>(value);
@@ -151,13 +160,25 @@ public sealed class LocalFileSecretStore(IOptions<SecretStoreOptions> options) :
 
         var tempPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
         var json = JsonSerializer.Serialize(data, SerializerOptions);
-        File.WriteAllText(tempPath, json);
+        var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(tempPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
-        File.Move(tempPath, _filePath, overwrite: true);
+        try
+        {
+            using (var writer = new StreamWriter(tempPath, settings))
+            {
+                writer.Write(json);
+            }
+
+            File.Move(tempPath, _filePath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(tempPath);
+        }
     }
 
     private static string ResolvePath(IOptions<SecretStoreOptions> options)

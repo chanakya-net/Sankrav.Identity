@@ -1,0 +1,8 @@
+# Comparison profile. Keep the managed heap, CPU and application settings the same.
+services:
+  identity-host:
+    mem_limit: 512m
+    memswap_limit: 512m
+  identity-worker:
+    mem_limit: 512m
+    memswap_limit: 512m

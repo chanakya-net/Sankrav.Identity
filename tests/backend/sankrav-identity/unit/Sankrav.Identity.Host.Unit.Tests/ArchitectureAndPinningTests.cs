@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Json.Schema;
+using Sankrav.Identity.Contracts;
 using System.Xml.Linq;
 
 namespace Sankrav.Identity.Host.Unit.Tests;
@@ -73,6 +75,18 @@ public sealed class ArchitectureAndPinningTests
                 e => e.Attribute("Version")!.Value,
                 StringComparer.Ordinal);
 
+        var sdk = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(root, "global.json")));
+        var tools = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(root, ".config/dotnet-tools.json")));
+        Assert.Equal("11.0.101", sdk.GetProperty("sdk").GetProperty("version").GetString());
+        Assert.Equal("disable", sdk.GetProperty("sdk").GetProperty("rollForward").GetString());
+        Assert.Equal("11.0.1", tools.GetProperty("tools").GetProperty("dotnet-ef").GetProperty("version").GetString());
+        Assert.Equal("11.0.1", versions["Microsoft.AspNetCore.DataProtection.EntityFrameworkCore"]);
+        Assert.Equal("11.0.1", versions["Microsoft.EntityFrameworkCore.Design"]);
+        Assert.Equal("11.0.1", versions["Microsoft.EntityFrameworkCore.Relational"]);
+        Assert.Equal("8.23.0", versions["Microsoft.IdentityModel.JsonWebTokens"]);
+        Assert.Equal("8.23.0", versions["Microsoft.IdentityModel.Tokens"]);
+        Assert.Equal("7.10.1", versions["OpenIddict.Abstractions"]);
+        Assert.Equal("7.10.1", versions["OpenIddict.Core"]);
         Assert.Equal("7.10.1", versions["OpenIddict.Server.AspNetCore"]);
         Assert.Equal("7.10.1", versions["OpenIddict.EntityFrameworkCore"]);
         Assert.Equal("11.0.1", versions["Microsoft.AspNetCore.Identity.EntityFrameworkCore"]);
@@ -101,29 +115,73 @@ public sealed class ArchitectureAndPinningTests
             "UseModel(Persistence.Generated.CompiledModel.IdentityDbContextModel.Instance)",
             diSource,
             StringComparison.Ordinal);
+        Assert.Contains("AddDbContextPool<IdentityDbContext>", diSource, StringComparison.Ordinal);
+        Assert.Contains("QueryTrackingBehavior.NoTracking", diSource, StringComparison.Ordinal);
         Assert.NotNull(Infrastructure.Persistence.Generated.CompiledModel.IdentityDbContextModel.Instance);
     }
 
     [Fact]
-    public void Stage1ContractSchemas_AreBundledAndValidJson()
+    public void PackagedSchemas_ValidateEveryFixtureAndRejectInvalidBoundaries()
     {
         var root = FindRepoRoot();
-        var schemaDir = Path.Combine(root, "src/backend/shared/Sankrav.Identity.Contracts/v1");
-        var schemaFiles = Directory.GetFiles(schemaDir, "*.schema.json");
-        var allJsonFiles = Directory.GetFiles(schemaDir, "*.json");
-
-        Assert.Equal(24, schemaFiles.Length);
-        Assert.True(allJsonFiles.Length >= 24);
-        foreach (var file in schemaFiles)
+        var package = Path.Combine(root, "src/backend/shared/Sankrav.Identity.Contracts/v1");
+        var fixtures = Path.Combine(root, "tests/contracts/v1");
+        var files = Directory.GetFiles(fixtures, "*.json");
+        Assert.Equal(36, files.Length);
+        foreach (var path in files)
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            Assert.Equal(JsonValueKind.Object, doc.RootElement.ValueKind);
+            Assert.Equal(File.ReadAllBytes(path), File.ReadAllBytes(Path.Combine(package, Path.GetFileName(path))));
         }
 
-        foreach (var file in allJsonFiles)
+        var schemas = new Dictionary<string, JsonSchema>(StringComparer.Ordinal);
+        var examples = Read("examples");
+        Assert.Equal(24, examples.GetPropertyCount());
+        foreach (var sample in examples.EnumerateObject())
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            Assert.True(doc.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array);
+            var schema = Schema(sample.Name);
+            Assert.True(schema.Evaluate(sample.Value).IsValid, sample.Name);
+        }
+
+        foreach (var name in new[] { "delivery", "snapshot", "status-request", "status-response" })
+        {
+            var schema = Schema(name);
+            Assert.True(schema.Evaluate(Read(name + ".max")).IsValid, name);
+            Assert.False(schema.Evaluate(Read(name + ".over")).IsValid, name);
+        }
+
+        foreach (var status in Read("statuses").EnumerateObject())
+        {
+            Assert.True(Schema("status-response").Evaluate(status.Value).IsValid);
+        }
+
+        foreach (var signal in Read("signals").EnumerateArray())
+        {
+            Assert.True(Schema("signal").Evaluate(signal).IsValid);
+        }
+
+        Assert.Equal("RS256", Read("defaults").GetProperty("SigningAlgorithm").GetString());
+        var identity = examples.GetProperty("identity");
+        var result = identity.Deserialize(ContractJson.Default.IdentityResult);
+        Assert.Equal("otp", Assert.Single(result!.Amr));
+        foreach (var claim in new[] { "exp", "iat", "auth_time", "security_revision" })
+        {
+            var invalid = System.Text.Json.Nodes.JsonNode.Parse(identity.GetRawText())!.AsObject();
+            Assert.True(invalid.Remove(claim));
+            var json = invalid.ToJsonString();
+            Assert.False(Schema("identity").Evaluate(JsonSerializer.Deserialize<JsonElement>(json)).IsValid);
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, ContractJson.Default.IdentityResult));
+        }
+
+        JsonElement Read(string name) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(fixtures, name + ".json")));
+        JsonSchema Schema(string name)
+        {
+            if (!schemas.TryGetValue(name, out var schema))
+            {
+                schema = JsonSchema.FromText(File.ReadAllText(Path.Combine(package, name + ".schema.json")));
+                schemas.Add(name, schema);
+            }
+
+            return schema;
         }
     }
 

@@ -18,7 +18,11 @@ variable "tenant_id" {
 variable "issuer_uri" {
   type        = string
   description = "Pinned HTTPS issuer URI for this environment."
-  default     = "https://accounts-test.sankrav.com"
+  default     = ""
+  validation {
+    condition     = var.issuer_uri == "" || can(regex("^https://[a-z0-9.-]+$", var.issuer_uri))
+    error_message = "Use the generated HTTPS origin or an approved HTTPS hostname with DNS and TLS already configured."
+  }
 }
 
 variable "allowed_hosts" {
@@ -109,5 +113,35 @@ variable "tags" {
   default = {
     service = "sankrav-identity"
     managed = "opentofu"
+  }
+}
+
+variable "runtime_cpu" {
+  type        = object({ host = number, worker = number })
+  description = "Initial Consumption vCPU per replica. Memory scales with CPU at 2 GiB per vCPU."
+  default     = { host = 0.25, worker = 0.25 }
+
+  validation {
+    condition     = alltrue([for cpu in values(var.runtime_cpu) : cpu >= 0.25 && cpu <= 4 && floor(cpu * 4) == cpu * 4])
+    error_message = "Choose a supported Consumption size from 0.25 to 4 vCPU in quarter-core steps."
+  }
+}
+
+variable "acr_resource_id" {
+  type        = string
+  description = "Resource ID of the existing regional Azure Container Registry with registry-wide RBAC."
+}
+
+variable "acr_login_server" {
+  type        = string
+  description = "Login server of the same regional ACR, without a URL scheme."
+}
+
+variable "breach_file" {
+  type        = string
+  description = "Readable path inside the deployment image containing the approved password blocklist."
+  validation {
+    condition     = startswith(var.breach_file, "/")
+    error_message = "Set an absolute path for the production dataset."
   }
 }

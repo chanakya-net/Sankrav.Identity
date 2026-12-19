@@ -94,6 +94,12 @@ public sealed class DatabaseSinkOutboundMessageDispatcher(
             return false;
         }
 
+        if (!MailAddress.TryCreate(recipient, out var address)
+            || !string.Equals(address.Address, recipient, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         var atIndex = recipient.LastIndexOf('@');
         if (atIndex <= 0 || atIndex == recipient.Length - 1)
         {
@@ -116,7 +122,8 @@ public sealed class DatabaseSinkOutboundMessageDispatcher(
     {
         ArgumentNullException.ThrowIfNull(recipient);
         ArgumentNullException.ThrowIfNull(allowedPrefixes);
-        if (allowedPrefixes.Count == 0)
+        if (allowedPrefixes.Count == 0 || recipient.Length is < 2 or > 16
+            || recipient[0] != '+' || recipient.AsSpan(1).ContainsAnyExceptInRange('0', '9'))
         {
             return false;
         }
@@ -142,16 +149,17 @@ public sealed class DeliveryOutboxProcessor(
 {
     private static readonly TimeSpan ClaimLeaseDuration = TimeSpan.FromMinutes(2);
 
-    private const string ClaimBatchSql =
+    public const string ClaimBatchSql =
         "SELECT id, channel, recipient, subject, body, correlation_id, status, " +
         "attempt_count, created_at_utc, next_attempt_at_utc, delivered_at_utc " +
         "FROM public.identity_delivery_sink_messages " +
         "WHERE (status = 'Pending' OR status = 'InProgress') AND next_attempt_at_utc <= {0} " +
+        "AND (channel <> 'Sms' OR EXISTS(SELECT 1 FROM identity_feature_switches WHERE name='sms_delivery' AND enabled)) " +
         "ORDER BY next_attempt_at_utc LIMIT {1} FOR UPDATE SKIP LOCKED";
 
     public async Task<int> ProcessPendingBatchAsync(int batchSize, CancellationToken cancellationToken)
     {
-        var boundedBatch = Math.Clamp(batchSize, 1, 100);
+        var boundedBatch = Math.Clamp(batchSize, 1, 20);
         var nowUtc = clock.GetUtcNow();
         var claimed = await ClaimBatchAsync(nowUtc, boundedBatch, cancellationToken);
         if (claimed.Count == 0)
@@ -159,10 +167,36 @@ public sealed class DeliveryOutboxProcessor(
             return 0;
         }
 
-        // Persist outcome per message so a crash mid-batch never re-sends earlier messages.
-        foreach (var message in claimed)
+        // Keep completed rows durable even when a later send times out.
+        for (var index = 0; index < claimed.Count; index++)
         {
-            var delivered = await DispatchAsync(message, cancellationToken);
+            var message = claimed[index];
+            if (clock.GetUtcNow() >= message.NextAttemptAtUtc)
+            {
+                continue;
+            }
+
+            bool delivered;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                delivered = await DispatchAsync(message, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Return unfinished reservations only while this batch still owns them.
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                var ids = claimed.Skip(index).Select(item => item.Id).ToArray();
+                var lease = message.NextAttemptAtUtc;
+                await dbContext.DeliveryMessages
+                    .Where(item => ids.Contains(item.Id) && item.NextAttemptAtUtc == lease && item.Status == DeliveryStatus.InProgress)
+                    .ExecuteUpdateAsync(update => update
+                        .SetProperty(item => item.Status, DeliveryStatus.Pending)
+                        .SetProperty(item => item.NextAttemptAtUtc, nowUtc)
+                        .SetProperty(item => item.AttemptCount, item => item.AttemptCount - 1), cleanup.Token);
+                throw;
+            }
+
             var doneUtc = clock.GetUtcNow();
             if (delivered)
             {
@@ -175,7 +209,16 @@ public sealed class DeliveryOutboxProcessor(
                 IdentityTelemetry.DeliveryFailedCounter.Add(1);
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            try
+            {
+                using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await dbContext.SaveChangesAsync(finish.Token);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another worker reclaimed this lease. Never overwrite its result.
+                dbContext.Entry(message).State = EntityState.Detached;
+            }
         }
 
         return claimed.Count;
@@ -224,9 +267,31 @@ public sealed class DeliveryOutboxProcessor(
             return true;
         }
 
-        return message.Channel == DeliveryChannel.Email
-            ? await TryForwardEmailAsync(message, cancellationToken)
-            : await TryForwardSmsAsync(message, cancellationToken);
+        var policy = options.Value;
+        var email = message.Channel == DeliveryChannel.Email;
+        if (policy.RestrictRecipientsToAllowList && !(email
+            ? DatabaseSinkOutboundMessageDispatcher.IsEmailDomainAllowed(message.Recipient, policy.AllowedEmailDomains)
+            : DatabaseSinkOutboundMessageDispatcher.IsSmsPrefixAllowed(message.Recipient, policy.AllowedSmsPrefixes)))
+        {
+            return false;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            return email
+                ? await TryForwardEmailAsync(message, timeout.Token)
+                : await TryForwardSmsAsync(message, timeout.Token);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task<bool> TryForwardEmailAsync(
@@ -286,10 +351,6 @@ public sealed class DeliveryOutboxProcessor(
             return response.IsSuccessStatusCode;
         }
         catch (HttpRequestException)
-        {
-            return false;
-        }
-        catch (TaskCanceledException)
         {
             return false;
         }

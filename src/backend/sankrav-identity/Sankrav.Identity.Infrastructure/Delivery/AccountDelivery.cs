@@ -111,13 +111,6 @@ public sealed class AccountDelivery(
                 return false;
             }
 
-            if (policy.RestrictRecipientsToAllowList && !(item.Sms
-                ? DatabaseSinkOutboundMessageDispatcher.IsSmsPrefixAllowed(recipient, policy.AllowedSmsPrefixes)
-                : DatabaseSinkOutboundMessageDispatcher.IsEmailDomainAllowed(recipient, policy.AllowedEmailDomains)))
-            {
-                return false;
-            }
-
             var id = item.Id.ToString("N");
             var message = item.Sms
                 ? DeliveryMessage.CreateSms(recipient, body, id, now)

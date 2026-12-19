@@ -1,3 +1,4 @@
+using Sankrav.Identity.Infrastructure.Middleware;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -79,6 +80,21 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
 
     private string HostSecretsPath() => Path.Combine(_tempDir, "host-secrets.json");
 
+    private static async Task VerifyRingBudgetAsync(IdentityHostFactory factory, QueryCountInterceptor counter)
+    {
+        Assert.True(factory.Services.GetRequiredService<IKeyRingHealthProbe>().IsHealthy);
+        Assert.True(factory.Services.GetRequiredService<IKeyMaterialHealthProbe>().IsHealthy);
+
+        counter.Reset();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Equal(QueryTrackingBehavior.NoTracking, context.ChangeTracker.QueryTrackingBehavior);
+            await Host.Services.KeyRingWarmupHostedService.VerifyPersistedKeysAsync(context, scope.ServiceProvider, CancellationToken.None);
+            Assert.Equal(QueryBudgets.KeyRingRefresh, counter.Count);
+        }
+    }
+
     [Fact]
     public async Task HostEndpoints_EnforceRealQueryBudgetsPinnedIssuerNoDuplicateDiscoveryAndHeaders()
     {
@@ -95,6 +111,15 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
         {
             BaseAddress = new Uri("https://accounts.sankrav.test"),
         });
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Options })
+        {
+            using var request = new HttpRequestMessage(method, "/.well-known/openid-configuration");
+            request.Headers.Add("Origin", "https://outside.example");
+            request.Headers.Add("Access-Control-Request-Method", "GET");
+            using var response = await client.SendAsync(request);
+            Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
+        }
 
         // 1. Liveness: 0 DB round trips + security headers + HSTS on HTTPS.
         counter.Reset();
@@ -126,12 +151,14 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
         var deadDiscovery = await client.GetAsync("/.well-known/openiddict-internal-disabled");
         Assert.Equal(HttpStatusCode.NotFound, deadDiscovery.StatusCode);
 
-        Assert.True(factory.Services.GetRequiredService<IKeyRingHealthProbe>().IsHealthy);
-        Assert.True(factory.Services.GetRequiredService<IKeyMaterialHealthProbe>().IsHealthy);
+        await VerifyRingBudgetAsync(factory, counter);
 
         // 3. Readiness: REAL EF interceptor counts 1 SQL command uncached, 0 cached; minimal public payload.
         counter.Reset();
-        var readyFirst = await client.GetAsync("/health/ready");
+        var calls = Enumerable.Range(0, 16).Select(_ => client.GetAsync("/health/ready"));
+        var responses = await Task.WhenAll(calls);
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        var readyFirst = responses[0];
         Assert.Equal(HttpStatusCode.OK, readyFirst.StatusCode);
         QueryBudgets.AssertWithinBudget("ReadinessUncached", counter.Count, QueryBudgets.ReadinessUncached);
         Assert.Equal(1, counter.Count);
@@ -198,6 +225,35 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
     }
 
     [Fact]
+    public async Task MissingKey_RecoversReadinessAndServesJwksAfterRepair()
+    {
+        var secretsPath = Path.Combine(_tempDir, "recover.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(hostSecretsPath: secretsPath);
+        var original = await File.ReadAllTextAsync(secretsPath);
+        var entries = JsonSerializer.Deserialize<Dictionary<string, string>>(original)!;
+        Assert.True(entries.Remove("identity--signing-key--kid-local-2026-01"));
+        await File.WriteAllTextAsync(secretsPath, JsonSerializer.Serialize(entries));
+        await using var factory = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor());
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
+        await File.WriteAllTextAsync(secretsPath, original);
+        for (var attempt = 0; attempt < 30; attempt++)
+        {
+            if ((await client.GetAsync("/health/ready")).IsSuccessStatusCode)
+            {
+                break;
+            }
+
+            await Task.Delay(500);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        var jwks = await client.GetStringAsync("/.well-known/jwks");
+        Assert.Contains("kid-local-2026-01", jwks, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InternalRoutes_RequireServiceAuth_DeriveActor_AndPreventOpenMailRelay()
     {
         var secretsPath = HostSecretsPath();
@@ -247,6 +303,13 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
             IdentityJsonContext.Default.IReadOnlyListDeliveryMessagePayload);
         Assert.Equal(2, messages?.Count);
         QueryBudgets.AssertWithinBudget("DeliverySinkList", counter.Count, QueryBudgets.DeliverySinkList);
+
+        counter.Reset();
+        var switches = await SendInternalAsync(
+            client, HttpMethod.Get, "/internal/platform/switches", adminKey,
+            InternalServiceAuthenticationHandler.PlatformAdminScope, null);
+        Assert.Equal(HttpStatusCode.OK, switches.StatusCode);
+        Assert.Equal(QueryBudgets.FeatureSwitchList, counter.Count);
 
         // Authenticated switch update derives actor from principal and disables SMS.
         counter.Reset();

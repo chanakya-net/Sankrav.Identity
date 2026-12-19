@@ -55,7 +55,7 @@ Never serve traffic from a restored copy until:
 
 ## 5. Operating Feature Switches & Credential Rotation
 
-- **In Azure / Production (`IdentityPlatform__ExposeInternalEndpoints=false`):** `/internal/*` is disabled on the public Host (`404`). Operators manage feature switches exclusively through the dedicated non-DDL Container Apps Job (`caj-sankrav-identity-ops-switches`, connected as `identity_host_runtime`, which cannot run DDL or alter `identity_feature_switch_audits`).
+- **In Azure / Production (`IdentityPlatform__ExposeInternalEndpoints=false`):** `/internal/*` is disabled on the public Host (`404`). Operators manage feature switches exclusively through the dedicated non-DDL Container Apps Job (`caj-id-switches`, connected as `identity_host_runtime`, which cannot run DDL or alter `identity_feature_switch_audits`).
   ```sh
   # List switches
   dotnet Sankrav.Identity.Migrations.dll list-switches
@@ -64,12 +64,12 @@ Never serve traffic from a restored copy until:
   dotnet Sankrav.Identity.Migrations.dll set-switch sms_delivery false \
     --reason "Temporary SMS spend cap"
   ```
-  **Correlating switch audit rows to a human operator:** The `actor` column in `identity_feature_switch_audits` records `job:<db_role>@<CONTAINER_APP_JOB_EXECUTION_NAME>` (indirect attribution — it identifies the specific Container Apps Job execution, not a self-declared person). To identify the human Entra ID operator who triggered a change, match `<execution_id>` against the Azure Activity Log for `caj-sankrav-identity-ops-switches`:
+  **Correlating switch audit rows to a human operator:** The `actor` column in `identity_feature_switch_audits` records `job:<db_role>@<CONTAINER_APP_JOB_EXECUTION_NAME>` (indirect attribution — it identifies the specific Container Apps Job execution, not a self-declared person). To identify the human Entra ID operator who triggered a change, match `<execution_id>` against the Azure Activity Log for `caj-id-switches`:
   ```sh
   az monitor activity-log list \
     --resource-group rg-sankrav-identity-<env> \
     --offset 7d \
-    --query "[?contains(resourceId, 'caj-sankrav-identity-ops-switches')].{time:eventTimestamp, caller:caller, operation:operationName.value, status:status.value}" \
+    --query "[?contains(resourceId, 'caj-id-switches')].{time:eventTimestamp, caller:caller, operation:operationName.value, status:status.value}" \
     -o table
   ```
 - **In Local / Development / Testing (`IdentityPlatform__ExposeInternalEndpoints=true`):** Caddy still blocks `/internal/*` with `404` at the HTTPS edge. Direct loopback access (`127.0.0.1:5100`) requires constant-time authenticated service headers (`X-Internal-Service-Key`, `X-Internal-Service-Scope: platform-admin | test-sink`, and optional allow-listed `X-Internal-Principal` for per-operator attribution). Audit rows are immutable to `identity_host_runtime` (`UPDATE`/`DELETE` revoked).
@@ -89,3 +89,21 @@ To rotate one credential (e.g. `status-query` for `retail`):
 To rotate the Data Protection master key:
 1. Add the new 256-bit key under a new key ID in Key Vault (`ActiveDataProtectionKeyId`).
 2. Keep the previous master key ID available in Key Vault until existing ring keys expire; versioned AES-256-GCM envelopes (`<encryptedSecret version="1" keyId="...">`) automatically decrypt old keys using their tagged `keyId` and wrap new keys under the new active key ID. Runtime readiness also re-checks active master key availability on every readiness cache refresh (every 5 seconds).
+
+## Resource growth and Azure test deployment
+
+Use the [resource growth log](evidence/platform-review/README.md) for each comparable workload. Retain failed runs,
+context and an explanation. The [Azure proposal](azure-proposal.md) records flexible sizing and outstanding approvals.
+After approval, review an environment-specific OpenTofu plan with the encrypted backend, approved registry digests,
+issuer hostname, breach data and initial sizes. Provision identities, private networking and the database before
+secret population and role bootstrap. Run the migration job before directing traffic to the new revisions.
+Record revision IDs, readiness, discovery, JWKS, delivery checks, resource samples and rollback digests.
+
+For a deployment fault, restore the previous compatible Host and Worker revisions. For database loss, restore
+to a separate server at the selected recovery point and leave the original intact. Verify private networking,
+grants, migration history, counts and key-ring recovery before switching traffic. Recover the corresponding vault
+secret versions first. Missing historical DP keys can invalidate sessions. Stop cutover if the canary fails.
+During signing-key rotation, load and verify the overlap key set on all replicas before activating a new key.
+Retain old verification keys through the longest credential lifetime plus overlap. Roll connection-secret revisions
+one service at a time, verify a fresh connection and retire old credentials after the prior replicas drain.
+The Azure steps still require an approved test subscription and a second operator.

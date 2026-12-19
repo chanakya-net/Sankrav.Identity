@@ -10,7 +10,6 @@ docker compose run --rm \
   -e IDENTITY_ALLOW_DESTRUCTIVE_COMMANDS=true \
   --entrypoint /bin/sh identity-migrate -eu -c '
     dotnet /app/Sankrav.Identity.Migrations.dll drop-recreate --bootstrap-local-secrets
-    dotnet /app/Sankrav.Identity.Migrations.dll apply-grants
   '
 
 echo "Database dropped, migrated, granted, and seeded cleanly."

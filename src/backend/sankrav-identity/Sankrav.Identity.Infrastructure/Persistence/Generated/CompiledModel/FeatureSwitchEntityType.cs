@@ -47,6 +47,7 @@ public partial class FeatureSwitchEntityType
             typeof(bool),
             propertyInfo: typeof(FeatureSwitch).GetProperty("Enabled", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             fieldInfo: typeof(FeatureSwitch).GetField("<Enabled>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            concurrencyToken: true,
             sentinel: false);
         enabled.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         enabled.AddAnnotation("Relational:ColumnName", "enabled");

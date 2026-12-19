@@ -5,6 +5,13 @@
 **Migrations:** Split into Migration 1 `20261218193537_Baseline` (pure library tables: ASP.NET Core Identity, OpenIddict, Data Protection) and Migration 2 `20261218193547_PlatformTables` (Stage 2 feature switches, audit, key references, delivery outbox).  
 **Status distinction:** Locally verified (all automated tests, coverage, container limits, HTTPS proxy, 1,000,000-user volume seed & execution plans, post-hardening 5-minute/300s soak & latency/throughput benchmarks, rewritten restore/rollback/drop-recreate rehearsals, live Mailpit + SMS simulator delivery). GitHub Actions CI run, Azure test environment provisioning/apply, full 8-hour soak in the deployed test environment, physical mobile device trust, and second-operator runbook walk-through remain pending external execution/approval.
 
+## Correction after the P04 review
+
+The figures below describe the original Stage 2 build. The old coverage filter missed EF migration scaffolds.
+The reported 94.7% includes generated code and is withdrawn as handwritten coverage. The original suite did not
+assert all listed budgets or validate contract contents. See [review results, failures and follow-up](platform-review/README.md)
+for the new measurements on the Stage 3 branch. Both stage exits remain open. Track resource growth across comparable builds and explain changes, including failed runs. The local profile can be resized with a recorded baseline.
+
 ## 1. Test Suite & Code Coverage (>= 90% Target)
 
 - **Total automated tests:** 92 passed, 0 failed, 0 skipped (6 test assemblies: 5 unit test suites + 1 Docker PostgreSQL integration test suite, including PostgreSQL 17 non-superuser `CREATEROLE` role-bootstrap verification).
@@ -20,7 +27,7 @@
 | `Sankrav.Identity.Worker` | 141 / 149 | 94.6% |
 | `Sankrav.Identity.Infrastructure` | 1,253 / 1,343 | 93.3% |
 | `Sankrav.Identity.Host` | 779 / 856 | 91.0% |
-| **Total handwritten src** | **5,324 / 5,624** | **94.7%** |
+| **Historical total including generated migrations** | **5,324 / 5,624** | **94.7%** |
 
 ## 2. Spec §13.4 Six Evidence Items
 

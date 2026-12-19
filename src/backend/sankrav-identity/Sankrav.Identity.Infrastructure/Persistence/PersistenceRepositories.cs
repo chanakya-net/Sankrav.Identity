@@ -16,6 +16,13 @@ public sealed class EfUnitOfWork(IdentityDbContext dbContext) : IUnitOfWork
 
 public sealed class FeatureSwitchRepository(IdentityDbContext dbContext) : IFeatureSwitchRepository
 {
+    private static readonly Func<IdentityDbContext, string, CancellationToken, Task<bool>> Enabled =
+        EF.CompileAsyncQuery((IdentityDbContext db, string name, CancellationToken token) =>
+            db.FeatureSwitches.AsNoTracking().Any(row => row.Name == name && row.Enabled));
+
+    public Task<bool> IsEnabledAsync(string name, CancellationToken cancellationToken) =>
+        Enabled(dbContext, name, cancellationToken);
+
     public Task<FeatureSwitch?> FindByNameAsync(string name, CancellationToken cancellationToken) =>
         dbContext.FeatureSwitches
             .AsTracking()
@@ -42,8 +49,6 @@ public sealed class DatabaseReadinessProbe(IdentityDbContext dbContext) : IDatab
     public const string MigrationPresentSql =
         "SELECT EXISTS(SELECT 1 FROM public.\"__EFMigrationsHistory\" WHERE \"MigrationId\" = {0}) AS \"Value\"";
 
-    public const string ConnectivityOnlySql = "SELECT true AS \"Value\"";
-
     public async Task<DatabaseSchemaProbeResult> CheckAsync(
         string? expectedMigrationId,
         CancellationToken cancellationToken)
@@ -52,16 +57,17 @@ public sealed class DatabaseReadinessProbe(IdentityDbContext dbContext) : IDatab
         {
             if (string.IsNullOrWhiteSpace(expectedMigrationId))
             {
-                var ok = await dbContext.Database
-                    .SqlQueryRaw<bool>(ConnectivityOnlySql)
-                    .SingleAsync(cancellationToken);
-                return new DatabaseSchemaProbeResult(Connected: ok, ExpectedMigrationPresent: ok);
+                return new DatabaseSchemaProbeResult(Connected: true, ExpectedMigrationPresent: false);
             }
 
             var present = await dbContext.Database
                 .SqlQueryRaw<bool>(MigrationPresentSql, expectedMigrationId.Trim())
                 .SingleAsync(cancellationToken);
             return new DatabaseSchemaProbeResult(Connected: true, ExpectedMigrationPresent: present);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
+        {
+            return new DatabaseSchemaProbeResult(Connected: true, ExpectedMigrationPresent: false);
         }
         catch (NpgsqlException)
         {

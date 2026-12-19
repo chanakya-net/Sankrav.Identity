@@ -147,6 +147,7 @@ public static class Program
     {
         await dbContext.Database.ExecuteSqlRawAsync("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
         await dbContext.Database.MigrateAsync();
+        await DatabaseOperations.ApplyGrantsAsync(dbContext);
         return await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets);
     }
 
@@ -154,7 +155,8 @@ public static class Program
     {
         var seeder = new PlatformSeeder(dbContext, TimeProvider.System);
         await seeder.SeedVolumeUsersAsync(count, CancellationToken.None);
-        Console.WriteLine($"Volume seed applied for {count} synthetic accounts.");
+        await seeder.SeedVolumeQueuesAsync(count, CancellationToken.None);
+        Console.WriteLine($"Volume seed applied for {count} accounts, {3L * count} authorization rows and {10L * count} deliveries.");
         return 0;
     }
 

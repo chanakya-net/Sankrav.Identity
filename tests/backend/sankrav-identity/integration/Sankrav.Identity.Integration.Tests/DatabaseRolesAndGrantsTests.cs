@@ -1,4 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Sankrav.Identity.Domain.Entities;
+using Sankrav.Identity.Infrastructure.Persistence;
 
 namespace Sankrav.Identity.Integration.Tests;
 
@@ -68,6 +71,69 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
             await deleteKeys.ExecuteNonQueryAsync();
         });
         Assert.Equal("42501", keyDeleteEx.SqlState);
+    }
+
+    [Fact]
+    public async Task ExpiredLease_CannotOverwriteAnotherWorkersDelivery()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync();
+        var now = DateTimeOffset.UtcNow;
+        var row = DeliveryMessage.CreateEmail("local@sankrav.test", "test", "test", "test", now).Value;
+        await using (var host = new IdentityDbContext(new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseNpgsql(db.HostRuntimeConnectionString).Options))
+        {
+            host.DeliveryMessages.Add(row);
+            await host.SaveChangesAsync();
+        }
+
+        var options = new DbContextOptionsBuilder<IdentityDbContext>().UseNpgsql(db.WorkerRuntimeConnectionString).Options;
+        await using var first = new IdentityDbContext(options);
+        var expired = await first.DeliveryMessages.SingleAsync();
+        Assert.True(expired.TryMarkInProgress(now.AddMinutes(2)));
+        await first.SaveChangesAsync();
+        await using var second = new IdentityDbContext(options);
+        var current = await second.DeliveryMessages.SingleAsync();
+        Assert.True(current.TryMarkInProgress(now.AddMinutes(5)));
+        await second.SaveChangesAsync();
+        current.MarkDelivered(now.AddMinutes(3));
+        await second.SaveChangesAsync();
+
+        expired.RecordAttemptFailure(now.AddMinutes(4));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        Assert.NotNull((await second.DeliveryMessages.AsNoTracking().SingleAsync()).DeliveredAtUtc);
+    }
+
+    [Fact]
+    public async Task RuntimeAndOperationsRoles_DenyAccessOutsideExplicitGrants()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync();
+        await using var deployer = new NpgsqlConnection(db.DeployerConnectionString);
+        await deployer.OpenAsync();
+        await using var create = new NpgsqlCommand("CREATE TABLE public.new_private_data(id integer)", deployer);
+        await create.ExecuteNonQueryAsync();
+
+        await using var worker = new NpgsqlConnection(db.WorkerRuntimeConnectionString);
+        await worker.OpenAsync();
+        await AssertDeniedAsync(worker, "INSERT INTO identity_delivery_sink_messages DEFAULT VALUES");
+        await AssertDeniedAsync(worker, "DELETE FROM identity_delivery_sink_messages");
+        await AssertDeniedAsync(worker, "SELECT * FROM \"OpenIddictApplications\"");
+        await AssertDeniedAsync(worker, "SELECT * FROM \"OpenIddictAuthorizations\"");
+        await AssertDeniedAsync(worker, "SELECT * FROM \"OpenIddictTokens\"");
+
+        await using var operations = new NpgsqlConnection(db.ReadOnlyOpsConnectionString);
+        await operations.OpenAsync();
+        await AssertDeniedAsync(operations, "SELECT recipient FROM identity_delivery_sink_messages");
+        await AssertDeniedAsync(operations, "SELECT payload FROM account_delivery");
+        await using var host = new NpgsqlConnection(db.HostRuntimeConnectionString);
+        await host.OpenAsync();
+        await AssertDeniedAsync(host, "SELECT * FROM new_private_data");
+    }
+
+    private static async Task AssertDeniedAsync(NpgsqlConnection conn, string sql)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        var denied = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
     }
 
     [Fact]

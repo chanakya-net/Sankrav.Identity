@@ -114,8 +114,16 @@ public sealed class SecretStoreXmlEncryptor(
         var tag = new byte[TagBytes];
         var aad = Encoding.UTF8.GetBytes($"v1:{keyId.Trim()}");
 
-        using var aes = new AesGcm(keyBytes, TagBytes);
-        aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+        try
+        {
+            using var aes = new AesGcm(keyBytes, TagBytes);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
 
         var envelope = new XElement(
             "encryptedSecret",
@@ -141,6 +149,7 @@ public sealed class SecretStoreXmlEncryptor(
         var keyBytes = Convert.FromBase64String(result.Value);
         if (keyBytes.Length != 32)
         {
+            CryptographicOperations.ZeroMemory(keyBytes);
             throw new CryptographicException("Data protection master key must be exactly 32 bytes.");
         }
 
@@ -166,7 +175,6 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
                 throw new CryptographicException("Missing keyId attribute on protected key element.");
             }
 
-            var keyBytes = SecretStoreXmlEncryptor.LoadMasterKeyBytes(store, keyId.Trim());
             var nonceValue = encryptedElement.Element("nonce")?.Value
                 ?? throw new CryptographicException("Missing nonce in protected key element.");
             var tagValue = encryptedElement.Element("tag")?.Value
@@ -180,11 +188,19 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
             var plaintext = new byte[ciphertext.Length];
             var aad = Encoding.UTF8.GetBytes($"v1:{keyId.Trim()}");
 
-            using var aes = new AesGcm(keyBytes, TagBytes);
-            aes.Decrypt(nonce, ciphertext, tag, plaintext, aad);
-
-            healthProbe.MarkHealthy();
-            return XElement.Parse(Encoding.UTF8.GetString(plaintext));
+            var keyBytes = SecretStoreXmlEncryptor.LoadMasterKeyBytes(store, keyId.Trim());
+            try
+            {
+                using var aes = new AesGcm(keyBytes, TagBytes);
+                aes.Decrypt(nonce, ciphertext, tag, plaintext, aad);
+                healthProbe.MarkHealthy();
+                return XElement.Parse(Encoding.UTF8.GetString(plaintext));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(keyBytes);
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
         }
         catch (CryptographicException)
         {

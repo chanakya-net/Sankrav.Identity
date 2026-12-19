@@ -40,7 +40,7 @@ public static class IdentityHostExtensions
         services.AddHostedService<KeyRingWarmupHostedService>();
 
         services.AddOpenTelemetry()
-            .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation())
+            .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation(o => o.RecordException = false))
             .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation());
 
         services.AddRazorPages();

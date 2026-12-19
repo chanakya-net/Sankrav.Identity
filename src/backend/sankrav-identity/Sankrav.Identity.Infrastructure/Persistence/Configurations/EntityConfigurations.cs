@@ -34,7 +34,7 @@ internal sealed class FeatureSwitchConfiguration : IEntityTypeConfiguration<Feat
         builder.ToTable("identity_feature_switches");
         builder.HasKey(x => x.Name);
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
-        builder.Property(x => x.Enabled).HasColumnName("enabled").IsRequired();
+        builder.Property(x => x.Enabled).HasColumnName("enabled").IsRequired().IsConcurrencyToken();
         builder.Property(x => x.Description).HasColumnName("description").HasMaxLength(300).IsRequired();
         builder.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(120).IsRequired();
         builder.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
@@ -88,11 +88,12 @@ internal sealed class DeliveryMessageConfiguration : IEntityTypeConfiguration<De
         builder.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.AttemptCount).HasColumnName("attempt_count").IsRequired();
         builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
-        builder.Property(x => x.NextAttemptAtUtc).HasColumnName("next_attempt_at_utc").IsRequired();
+        builder.Property(x => x.NextAttemptAtUtc).HasColumnName("next_attempt_at_utc").IsRequired().IsConcurrencyToken();
         builder.Property(x => x.DeliveredAtUtc).HasColumnName("delivered_at_utc");
         builder.HasIndex(x => new { x.Channel, x.CreatedAtUtc })
             .HasDatabaseName("ix_identity_delivery_sink_channel_created");
-        builder.HasIndex(x => new { x.Status, x.NextAttemptAtUtc })
-            .HasDatabaseName("ix_identity_delivery_sink_status_next_attempt");
+        builder.HasIndex(x => x.NextAttemptAtUtc)
+            .HasFilter("status IN ('Pending', 'InProgress')")
+            .HasDatabaseName("ix_identity_delivery_sink_due");
     }
 }

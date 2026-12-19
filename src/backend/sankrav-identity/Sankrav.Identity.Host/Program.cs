@@ -1,3 +1,4 @@
+using Sankrav.Identity.Infrastructure.Middleware;
 using Sankrav.Identity.Infrastructure.Accounts;
 using System.Net;
 using JasperFx;
@@ -82,13 +83,11 @@ public sealed class Program
 
     private static void ConfigurePipeline(WebApplication app)
     {
-        ConfigureTransportSecurity(app);
-
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<SafeExceptionHandlingMiddleware>();
+        ConfigureTransportSecurity(app);
         app.UseCookiePolicy();
-        app.UseCors(IdentityHostExtensions.DefaultDenyCorsPolicy);
 
         // Health probes stay isolated from OpenIddict authentication middleware so /health/ready
         // cleanly reports 503 Platform.SigningKeyUnavailable when signing keys cannot be loaded.
@@ -97,9 +96,11 @@ public sealed class Program
         LimitAccountForms(app);
         app.UseStaticFiles();
         app.UseRouting();
+        app.UseCors(IdentityHostExtensions.DefaultDenyCorsPolicy);
         app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseAntiforgery();
 
         // Cached discovery document from pinned issuer (0 database round trips per Stage 2 PM10).
         app.MapGet("/.well-known/openid-configuration", (CachedDiscoveryDocumentService discovery) =>
@@ -147,6 +148,13 @@ public sealed class Program
 
                 await next();
             });
+        }
+
+        if (platformOptions.ExposeInternalEndpoints && app.Environment.IsEnvironment("Local"))
+        {
+            app.Map("/internal/diagnostics/allocated-bytes", branch =>
+                branch.Run(context => context.Response.WriteAsync(
+                    GC.GetTotalAllocatedBytes(precise: true).ToString(System.Globalization.CultureInfo.InvariantCulture))));
         }
 
         if (app.Environment.IsProduction())

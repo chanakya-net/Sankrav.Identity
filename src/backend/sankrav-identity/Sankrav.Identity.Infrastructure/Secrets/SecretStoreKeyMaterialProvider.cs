@@ -35,6 +35,11 @@ public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
         try
         {
             rsa.ImportFromPem(secretResult.Value);
+            if (rsa.KeySize < 2048)
+            {
+                return Errors.KeyCustody.KeyMaterialInvalid;
+            }
+
             return new RsaSecurityKey(rsa.ExportParameters(includePrivateParameters: true))
             {
                 KeyId = normalizedKeyId,

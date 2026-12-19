@@ -1,44 +1,23 @@
-using System.Diagnostics;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using Sankrav.Identity.Infrastructure.PublicErrors;
 using Sankrav.Identity.Infrastructure.Serialization;
 
-namespace Sankrav.Identity.Host.Middleware;
+namespace Sankrav.Identity.Infrastructure.Middleware;
 
 public sealed class CorrelationIdMiddleware(RequestDelegate next)
 {
     public const string HeaderName = "X-Correlation-Id";
-    private const int MaxHeaderLength = 64;
 
-    public Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var incoming = context.Request.Headers[HeaderName].ToString();
-        var correlationId = IsValidCorrelationId(incoming)
-            ? incoming
-            : Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
-
+        var correlationId = Guid.NewGuid().ToString("N");
         context.TraceIdentifier = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
-        return next(context);
-    }
-
-    private static bool IsValidCorrelationId(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxHeaderLength)
-        {
-            return false;
-        }
-
-        foreach (var ch in value)
-        {
-            if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_'))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        using var scope = Serilog.Context.LogContext.PushProperty("CorrelationId", correlationId);
+        await next(context);
     }
 }
 

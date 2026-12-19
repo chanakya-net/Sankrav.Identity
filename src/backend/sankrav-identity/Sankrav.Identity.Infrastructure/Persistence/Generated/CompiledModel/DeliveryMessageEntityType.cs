@@ -97,6 +97,7 @@ public partial class DeliveryMessageEntityType
             typeof(DateTimeOffset),
             propertyInfo: typeof(DeliveryMessage).GetProperty("NextAttemptAtUtc", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             fieldInfo: typeof(DeliveryMessage).GetField("<NextAttemptAtUtc>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            concurrencyToken: true,
             sentinel: new DateTimeOffset(new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)));
         nextAttemptAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         nextAttemptAtUtc.AddAnnotation("Relational:ColumnName", "next_attempt_at_utc");
@@ -135,12 +136,13 @@ public partial class DeliveryMessageEntityType
         runtimeEntityType.SetPrimaryKey(key);
 
         var index = runtimeEntityType.AddIndex(
-            new[] { channel, createdAtUtc });
-        index.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_channel_created");
+            new[] { nextAttemptAtUtc });
+        index.AddAnnotation("Relational:Filter", "status IN ('Pending', 'InProgress')");
+        index.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_due");
 
         var index0 = runtimeEntityType.AddIndex(
-            new[] { status, nextAttemptAtUtc });
-        index0.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_status_next_attempt");
+            new[] { channel, createdAtUtc });
+        index0.AddAnnotation("Relational:Name", "ix_identity_delivery_sink_channel_created");
 
         return runtimeEntityType;
     }

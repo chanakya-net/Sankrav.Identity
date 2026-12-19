@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219072742_AccountCore";
+    public override string LastMigrationId => "20261219103120_ProtectDeliveryLeases";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -422,6 +422,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("delivered_at_utc");
 
                 b.Property<DateTimeOffset>("NextAttemptAtUtc")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("next_attempt_at_utc");
 
@@ -445,11 +446,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("NextAttemptAtUtc")
+                    .HasDatabaseName("ix_identity_delivery_sink_due")
+                    .HasFilter("status IN ('Pending', 'InProgress')");
+
                 b.HasIndex("Channel", "CreatedAtUtc")
                     .HasDatabaseName("ix_identity_delivery_sink_channel_created");
-
-                b.HasIndex("Status", "NextAttemptAtUtc")
-                    .HasDatabaseName("ix_identity_delivery_sink_status_next_attempt");
 
                 b.ToTable("identity_delivery_sink_messages");
             });
@@ -468,6 +470,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("description");
 
                 b.Property<bool>("Enabled")
+                    .IsConcurrencyToken()
                     .HasColumnType("boolean")
                     .HasColumnName("enabled");
 

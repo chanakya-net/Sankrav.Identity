@@ -18,6 +18,13 @@ Local SMS requires the deployment setting, database switch and simulator allowli
 
 The development, Local and Testing environments use four illustrative hashes when no file is configured. Other environments require `Accounts__BreachFile` containing one 64-character SHA-256 digest per line, maximum 6,500,000 bytes. Missing, empty and malformed files fail startup. Protect and provision the real dataset separately. The proof HMAC key `account-proof-v1` belongs to the host. Only the separate AES-GCM delivery key `account-delivery-v1` is shared with the worker. The local seeder provisions both.
 
+## P04 review follow-up
+
+The original coverage figure below includes EF migration scaffolding. The corrected filter on these same reports
+gave 4,032/4,364 lines (92.4%) with Migrations at 354/444 (79.7%, failed). See the
+[platform review](../platform-review/README.md) for subsequent measurements including the failed Worker growth check.
+Azure resource sizes can increase independently of local benchmark limits.
+
 ## Local verification
 
 - Release build, repository rule checks, memory configuration check, allocation gate and compiled model regeneration. The migration SQL was applied twice to a fresh database. The history contained exactly the three intended migrations.

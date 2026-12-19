@@ -4,9 +4,10 @@ Single authoritative Stage 2 query budget table enforced by `QueryBudgets` in `S
 
 | Operation | Budget (DB round trips) | Measured | Mechanism |
 |---|---:|---:|---|
+| Persisted Data Protection ring refresh | 1 | 1 | Single projection for all encrypted key rows, excludes key creation |
 | Liveness probe (`/health/live`) | 0 | 0 | Process-only JSON response |
 | Discovery document (`/.well-known/openid-configuration`) | 0 | 0 | Pinned issuer JSON cached in memory (`CachedDiscoveryDocumentService`) |
-| Readiness probe, uncached (`/health/ready`) | 1 | 1 | Single SQL scalar returning connectivity + latest `__EFMigrationsHistory` ID |
+| Readiness probe, uncached (`/health/ready`) | 1 | 1 | Single SQL scalar returning connectivity + required `__EFMigrationsHistory` ID |
 | Readiness probe, cached (within 5s window) | 0 | 0 | Single-entry `ReadinessCache` with 5s TTL |
 | Delivery sink send (email / SMS) | 1 | 1 | Single EF Core insert |
 | Delivery sink list (`/internal/test-sink/messages`) | 1 | 1 | Bounded `AsNoTracking()` query |

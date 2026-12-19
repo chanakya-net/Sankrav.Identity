@@ -52,6 +52,9 @@ public sealed class Program
 
         var app = builder.Build();
         IdentityTelemetry.DeploymentMarkersCounter.Add(1);
+        app.UseMiddleware<Infrastructure.Middleware.CorrelationIdMiddleware>();
+        app.UseMiddleware<Infrastructure.Middleware.SecurityHeadersMiddleware>();
+        app.UseMiddleware<Infrastructure.Middleware.SafeExceptionHandlingMiddleware>();
         MapHealthRoutes(app);
         return app;
     }
