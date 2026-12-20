@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Sankrav.Identity.Application.Accounts;
+using Sankrav.Identity.Application.Invitations;
 using Sankrav.Identity.Infrastructure.Accounts;
 using static Sankrav.Identity.Integration.Tests.PortalMfaAndSecurityIntegrationTests;
 
@@ -57,6 +58,7 @@ public sealed class PasskeyPilotTests(SharedPostgresFixture fixture)
             var signed = await PostAsync(browser, "Finish", anon, true, assertion);
             Assert.Equal(HttpStatusCode.Redirect, signed.StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/Account/Security")).StatusCode);
+            await CheckInvitedPasskeyAsync(app, db, device);
             cmd.CommandText = "SELECT id FROM identity_passkey WHERE revoked IS NULL";
             var id = (Guid)(await cmd.ExecuteScalarAsync())!;
             await ManageAsync(owner, csrf, id, false);
@@ -83,6 +85,40 @@ public sealed class PasskeyPilotTests(SharedPostgresFixture fixture)
                 device.Kill(entireProcessTree: true);
             }
         }
+    }
+
+    private static async Task CheckInvitedPasskeyAsync(
+        WebApplicationFactory<Host.Program> app,
+        ProvisionedDatabase db,
+        Process device)
+    {
+        using var scope = app.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IProductInvitationService>();
+        var input = new Contracts.RegisterInvitation(
+            new(Guid.NewGuid(), 1, "local:Simulated:"), Email, DateTimeOffset.UtcNow.AddHours(1), "join");
+        var invitation = await service.RegisterAsync("messages-sim", "messages-sim-web-local", input, default);
+        Assert.NotNull(invitation);
+        await using var connection = new NpgsqlConnection(db.HostRuntimeConnectionString);
+        await connection.OpenAsync();
+        await using var cmd = new NpgsqlCommand("SELECT payload FROM account_delivery WHERE actor=@id", connection);
+        cmd.Parameters.AddWithValue("id", invitation.ChallengeId);
+        var bytes = Assert.IsType<byte[]>(await cmd.ExecuteScalarAsync());
+        var message = scope.ServiceProvider.GetRequiredService<AccountSecrets>().Open(bytes);
+        var ticket = message.Body.Split("/Account/Invitation#")[1][..80];
+        using var client = OidcProtocolIntegrationTests.CreateBrowserClient(app);
+        var form = await InvitationJourneyTests.OpenAsync(client, ticket);
+        Assert.True(form.Contains("/Account/Passkeys?login=true", StringComparison.Ordinal));
+        const string page = "/Account/Invitation";
+        const string query = "&returnUrl=%2FAccount%2FInvitation";
+        var login = await client.GetStringAsync(Route + "?login=true" + query);
+        var fields = new Dictionary<string, string> { ["login"] = "true" };
+        using var options = await InvitationJourneyTests.PostAsync(client, Route + "?handler=Options" + query, login, fields);
+        fields.Add("credential", await CeremonyAsync(device, options));
+        using var response = await InvitationJourneyTests.PostAsync(client, Route + "?handler=Finish" + query, login, fields);
+        Assert.Equal(page, response.Headers.Location?.OriginalString);
+        var ready = await client.GetStringAsync(page);
+        Assert.True(ready.Contains("Set up authenticator app", StringComparison.Ordinal));
+        Assert.False(ready.Contains("invitation-continue", StringComparison.Ordinal));
     }
 
     [Fact]

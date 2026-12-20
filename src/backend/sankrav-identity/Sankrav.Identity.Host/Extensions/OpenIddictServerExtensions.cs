@@ -24,6 +24,9 @@ public static class OpenIddictServerExtensions
         ArgumentNullException.ThrowIfNull(oidcOptions);
 
         AddAspNetIdentityAndAuth(services);
+        services.AddOptions<ProductServiceAuthenticationOptions>(ProductServiceAuthenticationHandler.SchemeName)
+            .Configure<IConfiguration>((options, config) =>
+                options.InvitationClients = config.GetSection("Invitations:Clients").Get<string[]>() ?? []);
         services.AddScoped<IUserStore<IdentityApplicationUser>, PasskeyLookup>();
         services.AddScoped<IPasskeyHandler<IdentityApplicationUser>, PasskeyHandler<IdentityApplicationUser>>();
         services.Configure<IdentityPasskeyOptions>(options =>

@@ -254,6 +254,21 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             });
     }
 
+    protected RedirectToPageResult ChallengeInvitedAccount(Application.Accounts.Authentication auth, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(auth);
+        PortalProtectedTokens.SetPendingMfaSignIn(
+            HttpContext,
+            new PendingMfaSignIn(
+                auth.Actor,
+                auth.Revision,
+                auth.Method,
+                SessionModes.Browser,
+                InvitationModel.PagePath,
+                now.AddMinutes(10)));
+        return RedirectToPage("/Account/VerifyAdditional");
+    }
+
     protected async Task<IActionResult> CompleteAsync(
         Application.Accounts.Authentication auth,
         string sessionMode = SessionModes.Browser)

@@ -13,6 +13,7 @@ namespace Sankrav.Identity.Infrastructure.Invitations;
 public sealed record InvitationPageInfo(string ProductName, string MaskedEmail, bool RequiresMfa, string Email, Guid? Owner)
 {
     public required string ReturnOrigin { get; init; }
+    public required DateTimeOffset Expires { get; init; }
     public bool RegistrationComplete { get; init; }
     public override string ToString() => nameof(InvitationPageInfo);
 }
@@ -37,6 +38,7 @@ public sealed class InvitationJourney(InvitationRepository repository, Invitatio
             row.Target.Original, owner?.Actor)
         {
             ReturnOrigin = client.PrimaryOrigin()!,
+            Expires = row.Expires,
             RegistrationComplete = row.Code == null && row.Actor != null
         };
     }

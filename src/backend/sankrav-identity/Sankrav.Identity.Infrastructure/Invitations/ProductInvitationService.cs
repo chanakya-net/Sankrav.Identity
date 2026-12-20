@@ -2,7 +2,6 @@ using Npgsql;
 using NpgsqlTypes;
 using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Invitations;
-using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Infrastructure.Portal;
 
@@ -21,10 +20,7 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         await using var connection = await repository.Database.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
         var offer = input.Offer;
-        await using var guard = connection.CreateCommand();
-        guard.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@key, 42))";
-        guard.Parameters.AddWithValue("key", $"{clientId}/{offer.Workspace}/{offer.InvitationId:D}");
-        await guard.ExecuteNonQueryAsync(ct);
+        await LockOfferAsync(connection, clientId, offer, ct);
         var now = clock.GetUtcNow();
         var expires = input.Expires.ToUniversalTime();
         // Preserve the product deadline. Only the upper bound for issuing an offer tolerates clock drift.
@@ -39,10 +35,20 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
                 && prior.Expires.ToUnixTimeMilliseconds() == expires.ToUnixTimeMilliseconds()
                 ? prior.Status : null;
         }
+        await using var cancelled = connection.CreateCommand();
+        cancelled.CommandText = """
+            SELECT EXISTS(SELECT FROM identity_invitation_cancellation
+                WHERE product=@product AND client=@client AND workspace=@workspace AND offer=@offer AND version=@version)
+            """;
+        InvitationRepository.Bind(cancelled, product, clientId, offer);
+        if (await cancelled.ExecuteScalarAsync(ct) is true)
+        {
+            return new InvitationStatus(offer, offer.InvitationId, "Cancelled");
+        }
         var resolution = await repository.Limits.ResolveAsync(target, new RequestOrigin(clientId, product), now, false, ct);
         if (!resolution.Allowed)
         {
-            return null;
+            throw new InvitationThrottledException();
         }
         var row = new InvitationRow
         {
@@ -58,12 +64,24 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         };
         if (!await repository.ReserveSendAsync(connection, target, row.Id, now, ct))
         {
-            return null;
+            throw new InvitationThrottledException();
         }
         await InsertAsync(connection, row, ct);
         await repository.QueueAsync(connection, row, client.DisplayName, now, ct);
         await tx.CommitAsync(ct);
         return row.Status;
+    }
+
+    private static async Task LockOfferAsync(
+        NpgsqlConnection connection,
+        string clientId,
+        InvitationReference offer,
+        CancellationToken ct)
+    {
+        await using var guard = connection.CreateCommand();
+        guard.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@key, 42))";
+        guard.Parameters.AddWithValue("key", $"{clientId}/{offer.Workspace}/{offer.InvitationId:D}");
+        await guard.ExecuteNonQueryAsync(ct);
     }
 
     private async Task InsertAsync(NpgsqlConnection connection, InvitationRow row, CancellationToken ct)
@@ -99,6 +117,41 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         {
             return null;
         }
+        await CancelKnownAsync(connection, row, ct);
+        await tx.CommitAsync(ct);
+        return row.Status with { Delivery = "Cancelled" };
+    }
+
+    public async Task<InvitationStatus?> CancelOfferAsync(
+        string product,
+        string clientId,
+        InvitationReference offer,
+        CancellationToken ct)
+    {
+        await using var connection = await repository.Database.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await LockOfferAsync(connection, clientId, offer, ct);
+        var row = await repository.FindAsync(connection, product, clientId, offer, ct);
+        if (row != null)
+        {
+            await CancelKnownAsync(connection, row, ct);
+        }
+        // The registration response may have been lost, or a delayed request may not have arrived yet.
+        // Retain a scoped denial beyond the maximum offer lifetime and allowed clock drift.
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO identity_invitation_cancellation(product,client,workspace,offer,version,expires)
+            VALUES (@product,@client,@workspace,@offer,@version,@expires) ON CONFLICT DO NOTHING
+            """;
+        InvitationRepository.Bind(cmd, product, clientId, offer);
+        cmd.Parameters.AddWithValue("expires", clock.GetUtcNow().AddHours(25));
+        await cmd.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+        return new InvitationStatus(offer, row?.Id ?? offer.InvitationId, "Cancelled");
+    }
+
+    private static async Task CancelKnownAsync(NpgsqlConnection connection, InvitationRow row, CancellationToken ct)
+    {
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = """
             UPDATE identity_invitation SET cancelled=true,link_digest=NULL,code_digest=NULL,handoff_digest=NULL,sid=NULL WHERE id=@id;
@@ -107,8 +160,6 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         cmd.Parameters.AddWithValue("id", row.Id);
         cmd.Parameters.AddWithValue("mail", row.Mail);
         await cmd.ExecuteNonQueryAsync(ct);
-        await tx.CommitAsync(ct);
-        return row.Status with { Delivery = "Cancelled" };
     }
 
     public async Task<InvitationEvidence?> ResolveAsync(string product, string clientId, ResolveInvitation input, CancellationToken ct)

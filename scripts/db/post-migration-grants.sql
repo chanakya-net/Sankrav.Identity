@@ -69,7 +69,7 @@ REVOKE DELETE, TRUNCATE ON "AspNetUsers", account_contact, account_factor, accou
     identity_event_outbox, identity_session_tombstones, identity_event_key_references,
     identity_delivery_controls FROM identity_host_runtime;
 GRANT SELECT, UPDATE, DELETE ON account_delivery TO identity_worker_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON identity_invitation, identity_invitation_mail TO identity_host_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON identity_invitation_cancellation, identity_invitation, identity_invitation_mail TO identity_host_runtime;
 GRANT SELECT (id), UPDATE (outcome) ON identity_invitation_mail TO identity_worker_runtime;
 
 -- The worker can reserve SMS attempts (including retries and notices) but cannot inspect login limits.

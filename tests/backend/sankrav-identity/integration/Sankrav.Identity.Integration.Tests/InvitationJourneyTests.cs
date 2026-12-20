@@ -409,7 +409,7 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         await CheckReturnAsync(client, recovery);
     }
 
-    private static async Task CheckReturnAsync(HttpClient client, string page)
+    internal static async Task CheckReturnAsync(HttpClient client, string page)
     {
         using var finish = await PostAsync(client, Page + "?handler=Continue", page, []);
         Assert.Equal(HttpStatusCode.Redirect, finish.StatusCode);
@@ -440,7 +440,7 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         return (message.Body.Split("/Account/Invitation#")[1][..80], message.Body.Split("Invitation code: ")[1][..8]);
     }
 
-    private static async Task<string> OpenAsync(HttpClient client, string ticket)
+    internal static async Task<string> OpenAsync(HttpClient client, string ticket)
     {
         var landing = await client.GetStringAsync(Page);
         using var start = await PostAsync(client, Page + "?handler=Open", landing, new() { ["ticket"] = ticket });
@@ -448,7 +448,7 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         return await client.GetStringAsync(start.Headers.Location);
     }
 
-    private static Dictionary<string, string> Input(string code, string password) => new()
+    internal static Dictionary<string, string> Input(string code, string password) => new()
     {
         ["name"] = "Ravi",
         ["language"] = "en-IN",
@@ -457,7 +457,7 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         ["code"] = code,
     };
 
-    private static async Task<HttpResponseMessage> PostAsync(
+    internal static async Task<HttpResponseMessage> PostAsync(
         HttpClient client,
         string path,
         string html,

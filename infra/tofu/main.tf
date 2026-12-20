@@ -592,6 +592,13 @@ resource "azurerm_container_app" "host" {
         }
       }
       dynamic "env" {
+        for_each = { for i, product in local.messaging_products : tostring(i) => product }
+        content {
+          name  = "Invitations__Clients__${env.key}"
+          value = "${env.value}-web-${var.environment}"
+        }
+      }
+      dynamic "env" {
         for_each = local.runtime_env.host
         content {
           name  = env.key

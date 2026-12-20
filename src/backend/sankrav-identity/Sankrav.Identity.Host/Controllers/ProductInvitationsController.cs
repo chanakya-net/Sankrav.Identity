@@ -19,6 +19,10 @@ public sealed class ProductInvitationsController(IProductInvitationService invit
     public Task<IActionResult> Register(CancellationToken ct) =>
         ProcessAsync(ContractJson.Default.RegisterInvitation, ContractJson.Default.InvitationStatus, invitations.RegisterAsync, ct);
 
+    [HttpPost("cancel-offer")]
+    public Task<IActionResult> CancelOffer(CancellationToken ct) =>
+        ProcessAsync(ContractJson.Default.InvitationReference, ContractJson.Default.InvitationStatus, invitations.CancelOfferAsync, ct);
+
     [HttpPost("cancel")]
     public Task<IActionResult> Cancel(CancellationToken ct) =>
         ProcessAsync(ContractJson.Default.InvitationLookup, ContractJson.Default.InvitationStatus, invitations.CancelAsync, ct);
@@ -63,8 +67,23 @@ public sealed class ProductInvitationsController(IProductInvitationService invit
         {
             return BadRequest();
         }
-        var result = await operation(product, client, request, ct);
+        TResponse? result;
         Response.ContentType = "application/json; charset=utf-8";
+        try
+        {
+            result = await operation(product, client, request, ct);
+        }
+        catch (InvitationThrottledException)
+        {
+            Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            Response.Headers.RetryAfter = "60";
+            await JsonSerializer.SerializeAsync(
+                Response.Body,
+                new Problem("unavailable", HttpContext.TraceIdentifier),
+                ContractJson.Default.Problem,
+                ct);
+            return new EmptyResult();
+        }
         if (result == null)
         {
             Response.StatusCode = StatusCodes.Status409Conflict;
@@ -85,6 +104,7 @@ public sealed class ProductInvitationsController(IProductInvitationService invit
     {
         RegisterInvitation input => input.Offer.IsValid() && input.ReturnKey == "join"
             && input.Email.Length is > 0 and <= 254 && !input.Email.Any(char.IsControl),
+        InvitationReference input => input.IsValid(),
         InvitationLookup input => input.IsValid(),
         ResolveInvitation input => input.Handoff.IsValid() && input.SecurityRevision > 0
             && input.Subject.Length is > 0 and <= 128 && input.Sid.Length is > 0 and <= 128

@@ -39,6 +39,10 @@
         {
             <form method="post" asp-page-handler="Finish" asp-route-returnUrl="@Model.ReturnUrl" data-passkey class="auth-form">
                 <input type="hidden" name="login" value="@(Model.Login ? "true" : "false")" />
+                @if (Model.InvitationCorrelation.HasValue)
+                {
+                    <input type="hidden" name="correlation" value="@Model.InvitationCorrelation" />
+                }
                 <input type="hidden" name="credential" />
                 @if (!Model.Login)
                 {
@@ -55,7 +59,8 @@
         }
     </div>
     <div class="@(Model.Login ? "auth-footer" : "panel-footer")">
-        <a asp-page="@(Model.Login ? "/Account/SignIn" : "/Account/Security")" asp-route-returnUrl="@Model.ReturnUrl">
+        <a asp-page="@(Model.InvitationCorrelation.HasValue ? InvitationModel.PagePath : Model.Login ? "/Account/SignIn" : "/Account/Security")"
+           asp-route-returnUrl="@(Model.InvitationCorrelation.HasValue ? null : Model.ReturnUrl)">
             @Model.T("continue.cancel")
         </a>
     </div>

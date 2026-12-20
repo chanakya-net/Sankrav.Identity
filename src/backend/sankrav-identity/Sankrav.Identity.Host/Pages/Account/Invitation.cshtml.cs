@@ -37,6 +37,12 @@ public sealed class InvitationModel(
     public bool Matching => ValidatedSession is { } active && Matches(active);
     public bool NeedsSetup => ValidatedSession is { TwoFactorEnabled: false } && Matching;
     public bool ShowSignIn { get; private set; }
+    public bool ResetSent { get; private set; }
+    public bool ShowPasskey { get; private set; }
+    public bool Reconfirm => ValidatedSession is { } active && active.AccountId == Offer?.Owner
+        && active.SessionMode != SessionModes.Shared && active.EmailVerified && !Matching;
+
+    private DateTimeOffset Deadline(DateTimeOffset until) => until < Offer!.Expires ? until : Offer.Expires;
 
     public async Task<IActionResult> OnGetAsync()
     {
@@ -63,16 +69,17 @@ public sealed class InvitationModel(
         {
             return BadRequest();
         }
-        if (ticket is not { Length: 80 } || await invitations.InspectAsync(ticket, Abort) == null)
+        if (ticket is not { Length: 80 } || await invitations.InspectAsync(ticket, Abort) is not { } offer)
         {
             InvitationInteraction.Clear(HttpContext);
             return Page();
         }
 
+        Offer = offer;
         var prior = InvitationInteraction.Read(HttpContext, _now);
         var interaction = prior?.Ticket == ticket
             ? prior with { Correlation = Guid.NewGuid() }
-            : new InvitationInteraction(ticket, _now.AddMinutes(15));
+            : new InvitationInteraction(ticket, Deadline(_now.AddMinutes(15)));
         interaction.Save(HttpContext);
         return RedirectToPage(PagePath);
     }
@@ -136,16 +143,32 @@ public sealed class InvitationModel(
         {
             return BeginSetup(result.Value.Actor, result.Value.Revision);
         }
-        PortalProtectedTokens.SetPendingMfaSignIn(
-            HttpContext,
-            new PendingMfaSignIn(
-                result.Value.Actor,
-                result.Value.Revision,
-                result.Value.Method,
-                SessionModes.Browser,
-                PagePath,
-                _now.AddMinutes(10)));
-        return RedirectToPage("/Account/VerifyAdditional");
+        (_interaction with { Until = Deadline(_now.AddMinutes(15)), PreferLogin = true }).Save(HttpContext);
+        return ChallengeInvitedAccount(result.Value, _now);
+    }
+
+    public async Task<IActionResult> OnPostForgotAsync()
+    {
+        if (!Fields() || !await LoadAsync() || SignedIn || _interaction!.Key != null)
+        {
+            return BadRequest();
+        }
+        ShowSignIn = true;
+        var request = new ProofRequest(ProofPurpose.Reset, Offer!.Email, Origin);
+        var recovery = await Accounts.RequestAsync(request, Abort);
+        if (recovery.IsError)
+        {
+            return Failure(recovery.FirstError);
+        }
+        var resume = new InvitationInteraction(_interaction.Ticket, Deadline(_now.AddMinutes(Options.ResetMinutes)))
+        {
+            PreferLogin = true,
+        };
+        resume.Save(HttpContext);
+        resume.RememberReset(HttpContext, recovery.Value);
+        _interaction = resume;
+        ResetSent = true;
+        return Page();
     }
 
     public async Task<IActionResult> OnPostBeginAsync()
@@ -160,10 +183,13 @@ public sealed class InvitationModel(
     private RedirectToPageResult BeginSetup(Guid actor, long revision, string? session = null)
     {
         var challenge = mfa.BeginEnrollment(Offer!.MaskedEmail, PortalSettings.AuthenticatorIssuer);
-        var until = _now.AddMinutes(5);
+        var policy = FreshProofPolicy.ForOperation(SensitiveOperation.EnrollAuthenticator, PortalSettings.RecentAuthenticationSeconds);
+        var proofTime = ValidatedSession?.AuthTimeUtc ?? _now;
+        var until = proofTime + policy.MaxAge;
+        var limit = _now.AddMinutes(15);
         var state = new InvitationInteraction(
             _interaction!.Ticket,
-            until < _interaction.Until ? until : _interaction.Until,
+            Deadline(until < limit ? until : limit),
             actor,
             revision,
             challenge.SharedKeyBase32,
@@ -219,7 +245,7 @@ public sealed class InvitationModel(
 
         RecoveryCodes = result.Value.RecoveryCodes;
         var revision = result.Value.NewSecurityRevision;
-        _interaction = new InvitationInteraction(setup.Ticket, _now.AddMinutes(5));
+        _interaction = new InvitationInteraction(setup.Ticket, Deadline(_now.AddMinutes(15))) { PreferLogin = true };
         _interaction.Save(HttpContext);
         if (ValidatedSession is { } active)
         {
@@ -283,7 +309,8 @@ public sealed class InvitationModel(
         PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
         PortalProtectedTokens.ClearResendState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
-        new InvitationInteraction(_interaction!.Ticket, _interaction.Until).Save(HttpContext);
+        var next = new InvitationInteraction(_interaction!.Ticket, Deadline(_now.AddMinutes(15))) { PreferLogin = Reconfirm };
+        next.Save(HttpContext);
         return RedirectToPage(PagePath);
     }
 
@@ -335,6 +362,11 @@ public sealed class InvitationModel(
             return false;
         }
         Offer = await invitations.InspectAsync(_interaction.Ticket, Abort);
+        if (Offer != null && !SignedIn)
+        {
+            ShowSignIn = _interaction.PreferLogin || Offer.RegistrationComplete;
+            ShowPasskey = await PasskeysModel.LoginAvailableAsync(HttpContext);
+        }
         if (Offer != null && Matching && !NeedsSetup)
         {
             // Browsers check redirects against the policy of the page containing the submitted form.

@@ -11,7 +11,10 @@ using Sankrav.Identity.Domain.Enums;
 
 namespace Sankrav.Identity.Host.Authentication;
 
-public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions;
+public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions
+{
+    public string[] InvitationClients { get; set; } = [];
+}
 
 public sealed class ProductServiceAuthenticationHandler(
     IOptionsMonitor<ProductServiceAuthenticationOptions> options,
@@ -109,28 +112,35 @@ public sealed class ProductServiceAuthenticationHandler(
             return AuthenticateResult.Fail(denied);
         }
 
-        // Look up credentials only for known active confidential clients. Never allow the caller to select
-        // an arbitrary vault path, or accept a credential shared by two invitation clients.
-        var token = Encoding.UTF8.GetBytes(header[7..]);
-        var ct = Context.RequestAborted;
-        var matches = 0;
-        string? matched = null;
-        foreach (var candidate in await registry.GetActiveClientsAsync(ct))
-        {
-            if (!candidate.IsConfidential || candidate.Platform != "web")
-            {
-                continue;
-            }
-            var expected = await credentialCache.GetCredentialAsync(ServiceCredentialPurpose.ProductInvitation, candidate.ClientId, ct);
-            if (!expected.IsError && CryptographicOperations.FixedTimeEquals(token, Encoding.UTF8.GetBytes(expected.Value)))
-            {
-                matches++;
-                matched = candidate.ClientId;
-            }
-        }
-        if (matches != 1 || matched != clientId)
+        if (!Options.InvitationClients.Contains(clientId, StringComparer.Ordinal))
         {
             return AuthenticateResult.Fail(denied);
+        }
+
+        var ct = Context.RequestAborted;
+        var active = await registry.GetActiveClientsAsync(ct);
+        var enabled = active.Where(client => client is { IsConfidential: true, Disabled: false, Platform: "web" }
+            && Options.InvitationClients.Contains(client.ClientId, StringComparer.Ordinal))
+            .Select(client => client.ClientId)
+            .ToArray();
+        if (!enabled.Contains(clientId, StringComparer.Ordinal))
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+
+        // A bad credential can cause at most a lookup for the selected, registered invitation client.
+        // Only compare other enabled credentials after proving possession of the selected key.
+        var token = Encoding.UTF8.GetBytes(header[7..]);
+        if (!await MatchesInvitationAsync(clientId, token, ct))
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+        foreach (var candidate in enabled)
+        {
+            if (candidate != clientId && await MatchesInvitationAsync(candidate, token, ct))
+            {
+                return AuthenticateResult.Fail(denied);
+            }
         }
         var admission = await registry.FindForAdmissionAsync(clientId, ct);
         if (admission is not { EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true, Platform: "web" } client }
@@ -143,6 +153,12 @@ public sealed class ProductServiceAuthenticationHandler(
         identity.AddClaim(new Claim(InvitationClientClaim, client.ClientId));
         identity.AddClaim(new Claim(PurposeClaimType, InvitationPurposeValue));
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
+    }
+
+    private async Task<bool> MatchesInvitationAsync(string client, byte[] token, CancellationToken ct)
+    {
+        var expected = await credentialCache.GetCredentialAsync(ServiceCredentialPurpose.ProductInvitation, client, ct);
+        return !expected.IsError && CryptographicOperations.FixedTimeEquals(token, Encoding.UTF8.GetBytes(expected.Value));
     }
 
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)

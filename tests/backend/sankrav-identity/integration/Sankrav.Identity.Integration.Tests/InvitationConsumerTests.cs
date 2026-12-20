@@ -66,6 +66,36 @@ public sealed class InvitationConsumerTests(SharedPostgresFixture fixture) : IDi
         Assert.Equal(second, await b.StatusAsync(other.Handoff.Invitation, default));
     }
 
+    [Fact]
+    public async Task CancellingBeforeRegistrationFencesLateOffersAndThrottlingRetainsRetryAfter()
+    {
+        var file = Path.Combine(_dir, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: file);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, file, db.LatestMigrationId, new QueryCountInterceptor());
+        using var messages = CreateSut(host, Messages);
+        var client = messages.GetRequiredService<IInvitationClient>();
+        var offer = new InvitationReference(Guid.NewGuid(), 1, "local:Simulated:");
+        var request = new RegisterInvitation(offer, Email, DateTimeOffset.UtcNow.AddHours(1), "join");
+        var cancelled = await client.CancelOfferAsync(offer, default);
+        Assert.Equal(new InvitationStatus(offer, offer.InvitationId, "Cancelled"), cancelled);
+        Assert.Equal(cancelled, await client.CancelOfferAsync(offer, default));
+        Assert.Equal(cancelled, await client.RegisterAsync(request, default));
+        for (var i = 0; i < 5; i++)
+        {
+            request = request with { Offer = offer with { InvitationId = Guid.NewGuid() } };
+            var known = await client.RegisterAsync(request, default);
+            Assert.Equal("Queued", known.Delivery);
+            var receipt = await client.CancelOfferAsync(request.Offer, default);
+            Assert.Equal(known.ChallengeId, receipt.ChallengeId);
+            Assert.Equal("Cancelled", receipt.Delivery);
+        }
+        request = request with { Offer = offer with { InvitationId = Guid.NewGuid() } };
+        var error = await Assert.ThrowsAsync<IdentityClientException>(() => client.RegisterAsync(request, default));
+        Assert.Equal(429, error.StatusCode);
+        Assert.Equal(60, error.RetryAfterSeconds);
+    }
+
     private static async Task<ResolveInvitation> FinishAsync(
         IdentityHostFactory host,
         string connection,

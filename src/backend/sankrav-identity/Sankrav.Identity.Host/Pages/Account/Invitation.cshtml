@@ -77,13 +77,19 @@ else
                 <button type="submit">@Model.T("security.mfa.begin")</button>
             </form>
         }
+        else if (Model.Reconfirm)
+        {
+            <p class="notice">@Model.T("invitation.recheck")</p>
+        }
         else if (!Model.Matching)
         {
             <p class="notice notice-warn">@Model.T("invitation.switch")</p>
         }
         <form method="post" class="auth-form" asp-page-handler="Switch">
             <input type="hidden" name="correlation" value="@Model.Correlation" />
-            <button type="submit" class="btn-secondary">@Model.T("invitation.switch_button")</button>
+            <button type="submit" class="@(Model.Reconfirm ? "" : "btn-secondary")">
+                @Model.T(Model.Reconfirm ? "invitation.confirm" : "invitation.switch_button")
+            </button>
         </form>
     }
     else
@@ -92,6 +98,10 @@ else
             <div class="auth-body">
                 <details open="@(Model.ShowSignIn || offer.RegistrationComplete)">
                     <summary>@Model.T("invitation.existing")</summary>
+                    @if (Model.ResetSent)
+                    {
+                        <p class="notice" role="status">@Model.T("forgot.sent")</p>
+                    }
                     <form id="invitation-login" method="post" asp-page-handler="Login" class="auth-form">
                         <input type="hidden" name="correlation" value="@Model.Correlation" />
                         <div class="field">
@@ -99,6 +109,15 @@ else
                             <input id="signin-password" name="password" type="password" autocomplete="current-password" required />
                         </div>
                         <button type="submit">@Model.T("invitation.login")</button>
+                    </form>
+                    @if (Model.ShowPasskey)
+                    {
+                        <a class="btn-link btn-secondary" asp-page="/Account/Passkeys" asp-route-login="true"
+                           asp-route-returnUrl="@InvitationModel.PagePath">@Model.T("passkey.login")</a>
+                    }
+                    <form method="post" asp-page-handler="Forgot" class="auth-form">
+                        <input type="hidden" name="correlation" value="@Model.Correlation" />
+                        <button class="btn-secondary" type="submit">@Model.T("signin.forgot")</button>
                     </form>
                 </details>
                 @if (!offer.RegistrationComplete)
