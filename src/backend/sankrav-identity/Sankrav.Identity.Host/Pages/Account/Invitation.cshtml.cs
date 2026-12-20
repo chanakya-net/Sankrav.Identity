@@ -77,9 +77,15 @@ public sealed class InvitationModel(
 
         Offer = offer;
         var prior = InvitationInteraction.Read(HttpContext, _now);
+        var formUntil = Deadline(_now.AddMinutes(15));
         var interaction = prior?.Ticket == ticket
-            ? prior with { Correlation = Guid.NewGuid() }
-            : new InvitationInteraction(ticket, Deadline(_now.AddMinutes(15)));
+            ? prior with
+            {
+                Correlation = Guid.NewGuid(),
+                // Reopening the email renews a form, never the proof authorizing MFA enrollment.
+                Until = prior.Key == null ? formUntil : prior.Until,
+            }
+            : new InvitationInteraction(ticket, formUntil);
         interaction.Save(HttpContext);
         return RedirectToPage(PagePath);
     }

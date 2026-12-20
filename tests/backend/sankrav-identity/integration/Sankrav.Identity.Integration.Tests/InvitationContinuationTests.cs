@@ -86,6 +86,26 @@ public sealed class InvitationContinuationTests(SharedPostgresFixture fixture) :
     }
 
     [Fact]
+    public async Task ReopeningRenewsTheFormButDoesNotExtendAuthenticatorSetup()
+    {
+        using var client = CreateBrowserClient(_app);
+        var (ticket, code) = await InviteAsync(3600);
+        await OpenAsync(client, ticket);
+        _clock.Advance(890);
+        var reopened = await OpenAsync(client, ticket);
+        _clock.Advance(20);
+        using var submit = await PostAsync(client, Page + "?handler=Register", reopened, Input(code, Password));
+        Assert.Equal(HttpStatusCode.Redirect, submit.StatusCode);
+        _clock.Advance(290);
+        var setup = await OpenAsync(client, ticket);
+        Assert.True(setup.Contains("data-mfa-key", StringComparison.Ordinal));
+        _clock.Advance(20);
+        var expired = await client.GetStringAsync(Page);
+        Assert.False(expired.Contains("data-mfa-key", StringComparison.Ordinal));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM account_factor"));
+    }
+
+    [Fact]
     public async Task SetupNeverExtendsTheOfferLifetime()
     {
         using var client = CreateBrowserClient(_app);
