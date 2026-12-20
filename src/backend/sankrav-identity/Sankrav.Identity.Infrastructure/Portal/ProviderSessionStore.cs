@@ -4,10 +4,12 @@ using ErrorOr;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NpgsqlTypes;
+using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Domain.Common.Errors;
 using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Infrastructure.Events;
 
 namespace Sankrav.Identity.Infrastructure.Portal;
 
@@ -19,8 +21,17 @@ internal sealed record BoundClientRowDto(
     DateTimeOffset LastIssuedAtUtc,
     bool Revoked);
 
+internal sealed record ProductLinkRowDto(
+    string Product,
+    string State,
+    DateTimeOffset LinkedAtUtc,
+    bool ProtectedHistory,
+    int PendingDeliveries,
+    string? DisplayName);
+
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(BoundClientRowDto[]))]
+[JsonSerializable(typeof(ProductLinkRowDto[]))]
 internal sealed partial class SessionStoreJsonContext : JsonSerializerContext;
 
 internal sealed class ProviderSessionStore(
@@ -28,8 +39,11 @@ internal sealed class ProviderSessionStore(
     CredentialWriter credentials,
     IClientRegistryReader registry,
     IOptions<PortalOptions> portalOptions,
-    TimeProvider clock) : ISessionService
+    TimeProvider clock,
+    IOptions<SessionsEventsOptions>? eventsOptions = null) : ISessionService
 {
+    private TimeSpan TombstoneRetention =>
+        (eventsOptions?.Value ?? new SessionsEventsOptions()).TombstoneRetention;
     internal const string CreateSessionSql = """
         WITH saved AS (
           INSERT INTO public.identity_provider_sessions
@@ -79,7 +93,25 @@ internal sealed class ProviderSessionStore(
             FROM public.identity_session_client_bindings b
             LEFT JOIN public.identity_client_registrations cr ON cr.client_id = b.client_id
             WHERE b.subject = ps.actor AND b.session_id = ps.session_id
-          ), '[]'::json)::text AS bindings_json
+          ), '[]'::json)::text AS bindings_json,
+          COALESCE((
+            SELECT json_agg(json_build_object(
+              'product', l.product,
+              'state', l.state,
+              'linkedAtUtc', l.linked_at_utc,
+              'protectedHistory', l.protected_history,
+              'displayName', COALESCE(
+                (SELECT cr.display_name FROM public.identity_client_registrations cr
+                 WHERE cr.product = l.product ORDER BY cr.client_id LIMIT 1),
+                l.product),
+              'pendingDeliveries', (
+                SELECT count(*)::int FROM public.identity_event_outbox o
+                WHERE o.actor = l.actor AND o.product = l.product AND o.status IN ('pending', 'in_progress')
+              )
+            ) ORDER BY l.product)
+            FROM public.identity_product_links l
+            WHERE l.actor = @actor AND l.state = 'active'
+          ), '[]'::json)::text AS links_json
         FROM public.identity_provider_sessions ps
         WHERE ps.actor = @actor
           AND ps.revoked_at_utc IS NULL
@@ -91,16 +123,63 @@ internal sealed class ProviderSessionStore(
         """;
 
     internal const string SignOutOneSessionSql = """
-        WITH revoked_session AS (
-          UPDATE public.identity_provider_sessions
+        WITH subject_lock AS (
+          SELECT u."Id" AS actor
+          FROM public."AspNetUsers" u
+          WHERE u."Id" = @actor
+          FOR UPDATE OF u
+        ), revoked_session AS (
+          UPDATE public.identity_provider_sessions ps
           SET revoked_at_utc = @now, revocation_reason = @reason
-          WHERE session_id = @sid AND actor = @actor AND revoked_at_utc IS NULL
-          RETURNING session_id, actor, security_revision
+          FROM subject_lock sl
+          WHERE ps.session_id = @sid AND ps.actor = sl.actor AND ps.revoked_at_utc IS NULL
+          RETURNING ps.session_id, ps.actor, ps.security_revision
+        ), tombstone AS (
+          INSERT INTO public.identity_session_tombstones (session_id, actor, revoked_at_utc, retain_until_utc)
+          SELECT rs.session_id, rs.actor, @now, @retain_until
+          FROM revoked_session rs
+          ON CONFLICT (session_id) DO NOTHING
         ), revoked_bindings AS (
           UPDATE public.identity_session_client_bindings b
           SET revoked_at_utc = COALESCE(b.revoked_at_utc, @now)
           FROM revoked_session rs
           WHERE b.subject = rs.actor AND b.session_id = rs.session_id AND b.revoked_at_utc IS NULL
+          RETURNING b.product, b.client_id, b.logout_delivery_needed
+        ), affected_products AS MATERIALIZED (
+          SELECT DISTINCT rb.product
+          FROM revoked_bindings rb
+          WHERE rb.product <> ''
+          ORDER BY rb.product
+        ), bumped_counters AS (
+          INSERT INTO public.identity_product_stream_counters (product, last_position, updated_at_utc)
+          SELECT ap.product, 1, @now
+          FROM affected_products ap
+          ON CONFLICT (product) DO UPDATE
+          SET last_position = public.identity_product_stream_counters.last_position + 1,
+              updated_at_utc = EXCLUDED.updated_at_utc
+          RETURNING product, last_position
+        ), outbox_rows AS (
+          INSERT INTO public.identity_event_outbox
+            (id, product, stream_position, actor, event_type, occurred_at_utc, payload_version,
+             payload_json, priority, origin_product, logout_scope, logout_sid, logout_client_ids,
+             status, attempts, next_attempt_at_utc, event_delivered_at_utc, delivered_at_utc, last_error_code)
+          SELECT
+            gen_random_uuid(), bc.product, bc.last_position, rs.actor, 'SessionRevoked', @now, 1,
+            json_build_object('sid', rs.session_id)::text, 1, @origin_product,
+            CASE WHEN @origin_product IS NOT NULL AND bc.product = @origin_product THEN NULL ELSE 'session' END,
+            rs.session_id,
+            CASE WHEN @origin_product IS NOT NULL AND bc.product = @origin_product THEN NULL ELSE COALESCE(
+              (SELECT array_agg(DISTINCT rb.client_id) FROM revoked_bindings rb
+               WHERE rb.product = bc.product AND rb.logout_delivery_needed),
+              ARRAY[]::text[]) END,
+            CASE WHEN @origin_product IS NOT NULL AND bc.product = @origin_product THEN 'delivered' ELSE 'pending' END,
+            0, @now,
+            CASE WHEN @origin_product IS NOT NULL AND bc.product = @origin_product THEN @now ELSE NULL END,
+            CASE WHEN @origin_product IS NOT NULL AND bc.product = @origin_product THEN @now ELSE NULL END,
+            CASE WHEN @origin_product IS NOT NULL AND bc.product = @origin_product THEN 'origin_excluded' ELSE NULL END
+          FROM revoked_session rs
+          CROSS JOIN bumped_counters bc
+          RETURNING id, status
         ), ev AS (
           INSERT INTO public.account_event (actor, event_type, revision, recorded)
           SELECT actor, 'SessionRevoked', security_revision, @now FROM revoked_session
@@ -109,6 +188,11 @@ internal sealed class ProviderSessionStore(
           SELECT actor, 'session', @reason, @now FROM revoked_session
         )
         SELECT EXISTS(SELECT 1 FROM revoked_session)
+        FROM (SELECT 1) _anchor
+        LEFT JOIN LATERAL (
+          SELECT pg_notify('identity_event_outbox_ready', '1')
+          WHERE EXISTS (SELECT 1 FROM outbox_rows WHERE status = 'pending')
+        ) _notify ON true
         """;
 
     public async Task<ErrorOr<ProviderSessionRecord>> CreateSessionAsync(CreateSessionCommand command, CancellationToken ct)
@@ -196,9 +280,15 @@ internal sealed class ProviderSessionStore(
             cmd.Parameters.AddWithValue("page_limit", pageSize + 1);
 
             var rows = new List<DeviceSessionItem>(pageSize + 1);
+            IReadOnlyList<ProductLinkSummary> productLinks = [];
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
+                if (rows.Count == 0)
+                {
+                    productLinks = ParseProductLinks(reader.GetString(9));
+                }
+
                 rows.Add(ReadDeviceSession(reader, currentSessionId));
             }
 
@@ -206,7 +296,7 @@ internal sealed class ProviderSessionStore(
             var page = hasMore ? rows.Take(pageSize).ToArray() : rows.ToArray();
             var nextTime = hasMore && page.Length > 0 ? page[^1].LastSeenAtUtc : (DateTimeOffset?)null;
             var nextSid = hasMore && page.Length > 0 ? page[^1].SessionId : null;
-            return new DevicesSnapshot(page, nextTime, nextSid);
+            return new DevicesSnapshot(page, nextTime, nextSid, productLinks);
         }
         catch (NpgsqlException)
         {
@@ -218,16 +308,29 @@ internal sealed class ProviderSessionStore(
         Guid accountId,
         string targetSessionId,
         string reason,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? originProduct = null)
     {
+        var now = clock.GetUtcNow();
         try
         {
-            await using var cmd = database.CreateCommand(SignOutOneSessionSql);
-            cmd.Parameters.AddWithValue("sid", targetSessionId);
-            cmd.Parameters.AddWithValue("actor", accountId);
-            cmd.Parameters.AddWithValue("now", clock.GetUtcNow());
-            cmd.Parameters.AddWithValue("reason", Truncate(reason, 64));
-            return await cmd.ExecuteScalarAsync(ct) is true ? Result.Success : Errors.Portal.SessionNotFound;
+            var revoked = await EventOutboxSql.ExecuteWithDeadlockRetryAsync(
+                async () =>
+                {
+                    await using var cmd = database.CreateCommand(SignOutOneSessionSql);
+                    cmd.Parameters.AddWithValue("sid", targetSessionId);
+                    cmd.Parameters.AddWithValue("actor", accountId);
+                    cmd.Parameters.AddWithValue("now", now);
+                    cmd.Parameters.AddWithValue("retain_until", now.Add(TombstoneRetention));
+                    cmd.Parameters.AddWithValue("reason", Truncate(reason, 64));
+                    cmd.Parameters.AddWithValue(
+                        "origin_product",
+                        NpgsqlDbType.Varchar,
+                        string.IsNullOrWhiteSpace(originProduct) ? DBNull.Value : originProduct.Trim().ToLowerInvariant());
+                    return await cmd.ExecuteScalarAsync(ct) is true;
+                },
+                ct);
+            return revoked ? Result.Success : Errors.Portal.SessionNotFound;
         }
         catch (NpgsqlException)
         {
@@ -300,6 +403,18 @@ internal sealed class ProviderSessionStore(
             reader.GetFieldValue<string[]>(7),
             string.Equals(sid, currentSessionId, StringComparison.Ordinal),
             products);
+    }
+
+    private static ProductLinkSummary[] ParseProductLinks(string json)
+    {
+        var raw = JsonSerializer.Deserialize(json, SessionStoreJsonContext.Default.ProductLinkRowDtoArray) ?? [];
+        return raw.Select(r => new ProductLinkSummary(
+            r.Product,
+            r.State,
+            r.LinkedAtUtc,
+            r.ProtectedHistory,
+            r.PendingDeliveries,
+            r.DisplayName)).ToArray();
     }
 
     private static string? ExtractOrigin(string? redirectUri) =>

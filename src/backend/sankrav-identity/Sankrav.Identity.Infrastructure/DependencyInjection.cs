@@ -1,6 +1,7 @@
 using Sankrav.Identity.Application;
 using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Infrastructure.Events;
 using Sankrav.Identity.Infrastructure.Oidc;
 using Sankrav.Identity.Infrastructure.Portal;
 using Sankrav.Identity.Application.Accounts;
@@ -62,6 +63,8 @@ public static class DependencyInjection
             services.AddScoped<ISessionService, ProviderSessionStore>();
             services.AddOidcInfrastructure(configuration);
         }
+
+        services.AddEventsInfrastructure(configuration, roleKind);
         RegisterSecretsAndDataProtection(services, environment, roleKind);
         RegisterDeliveryAndObservability(services, environment, platformOptions);
 

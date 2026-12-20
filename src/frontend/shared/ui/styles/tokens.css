@@ -1,0 +1,346 @@
+/*
+ * Sankrav Retail Design System Tokens — Direction A: Bazaar Ledger (Palette A5: Slate & Terracotta)
+ * Light mode is the root baseline; Dark mode activates via [data-theme="dark"] set synchronously
+ * before first paint from localStorage ("intelibill.theme.v1") or OS prefers-color-scheme.
+ * Legacy --app-* tokens alias the A5 palette so unmigrated screens inherit the new surface/ink system
+ * until each feature area is redesigned.
+ */
+:root {
+  --identity-band: #10191e;
+  --identity-light: #ffffff;
+  color-scheme: light;
+
+  /* Core Bazaar Ledger A5 semantic tokens (Light) */
+  --ib-bg: #f7f7f5;
+  --ib-surface: #ffffff;
+  --ib-surface-2: #f0efea;
+  --ib-surface-3: #e7e5de;
+  --ib-rail: #ffffff;
+  --ib-border: #e4e2dc;
+  --ib-border-strong: #cdc9bf;
+
+  --ib-ink: #18181b;
+  --ib-ink-2: #3f3f46;
+  --ib-muted: #5c5c66;
+  --ib-muted-on-surface-2: var(--ib-muted);
+
+  --ib-primary: #c2410c;
+  --ib-primary-hover: #9a3412;
+  --ib-primary-active: #7c2d12;
+  --ib-primary-soft: #fff1e8;
+  --ib-primary-border: #f3bfa3;
+  --ib-primary-ink: #9a3412;
+  --ib-primary-fg: #ffffff;
+  --ib-ring: rgba(194, 65, 12, 0.28);
+  --ib-nav-active-indicator: #c2410c;
+
+  /* Semantic status tones (WCAG 2.2 AA verified) */
+  --ib-success: #047857;
+  --ib-success-bg: #ecfdf5;
+  --ib-success-border: #a7f3d0;
+  --ib-success-fg: #065f46;
+
+  --ib-warn: #b45309;
+  --ib-warn-bg: #fffbeb;
+  --ib-warn-border: #fde68a;
+  --ib-warn-fg: #92400e;
+
+  --ib-danger: #be123c;
+  --ib-danger-hover: #9f1239;
+  --ib-danger-on-solid: #ffffff;
+  --ib-danger-bg: #fff1f2;
+  --ib-danger-border: #fecdd3;
+  --ib-danger-fg: #9f1239;
+
+  --ib-info: #1d4ed8;
+  --ib-info-bg: #eff6ff;
+  --ib-info-border: #bfdbfe;
+  --ib-info-fg: #1e40af;
+
+  /* Typography */
+  --ib-font-display: 'Plus Jakarta Sans', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --ib-font-body: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --ib-font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+
+  /* Radii */
+  --ib-radius-xs: 0.375rem;
+  --ib-radius-sm: 0.5rem;
+  --ib-radius-md: 0.625rem;
+  --ib-radius-lg: 0.875rem;
+  --ib-radius-xl: 1.125rem;
+  --ib-radius-pill: 9999px;
+
+  /* Elevation */
+  --ib-shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.05);
+  --ib-shadow-sm: 0 1px 3px rgba(24, 24, 27, 0.07), 0 4px 12px rgba(24, 24, 27, 0.04);
+  --ib-shadow-md: 0 4px 12px rgba(24, 24, 27, 0.08), 0 12px 28px rgba(24, 24, 27, 0.06);
+  --ib-shadow-overlay: 0 20px 48px rgba(24, 24, 27, 0.22);
+  --ib-backdrop: rgba(15, 17, 21, 0.48);
+
+  /* Layout & touch invariants */
+  --ib-touch-min: 2.75rem;
+  --ib-sidebar-w: 15.25rem;
+  --ib-sidebar-collapsed-w: 4.25rem;
+  --ib-topbar-h: 3.375rem;
+
+  /* Backward-compatible --app-* tokens (mapped to A5 Light) */
+  --app-orange-50: #fff1e8;
+  --app-orange-100: #ffe4d1;
+  --app-orange-200: #f3bfa3;
+  --app-orange-300: #ee9270;
+  --app-orange-400: #e57a54;
+  --app-orange-500: #d95626;
+  --app-orange-600: #c2410c;
+  --app-orange-700: #9a3412;
+  --app-orange-800: #7c2d12;
+  --app-orange-900: #5c1f0a;
+  --app-orange-950: #431407;
+  --app-button-primary-text: var(--ib-primary-fg);
+
+  --app-sand-50: var(--ib-surface);
+  --app-sand-100: var(--ib-bg);
+  --app-sand-200: var(--ib-surface-2);
+  --app-sand-300: var(--ib-border);
+  --app-sand-400: var(--ib-border-strong);
+  --app-brown-500: var(--ib-muted);
+  --app-brown-600: var(--ib-muted);
+  --app-brown-700: var(--ib-ink-2);
+  --app-brown-800: var(--ib-ink);
+  --app-brown-900: var(--ib-ink);
+  --app-bronze-600: var(--ib-primary-ink);
+
+  --app-stone-50: var(--ib-bg);
+  --app-stone-200: var(--ib-border);
+  --app-stone-300: var(--ib-border-strong);
+  --app-stone-500: var(--ib-muted);
+  --app-stone-600: var(--ib-ink-2);
+  --app-stone-700: var(--ib-ink-2);
+  --app-stone-800: var(--ib-ink);
+  --app-stone-900: var(--ib-ink);
+
+  --app-slate-50: var(--ib-bg);
+  --app-slate-100: var(--ib-surface-2);
+  --app-slate-200: var(--ib-border);
+  --app-slate-300: var(--ib-border-strong);
+  --app-slate-400: var(--ib-muted);
+  --app-slate-500: var(--ib-muted);
+  --app-slate-600: var(--ib-ink-2);
+  --app-slate-700: var(--ib-ink-2);
+  --app-slate-800: var(--ib-ink);
+  --app-slate-900: var(--ib-ink);
+
+  --app-red-50: var(--ib-danger-bg);
+  --app-red-100: var(--ib-danger-bg);
+  --app-red-200: var(--ib-danger-border);
+  --app-red-500: var(--ib-danger);
+  --app-red-600: var(--ib-danger);
+  --app-red-700: var(--ib-danger-fg);
+  --app-red-800: var(--ib-danger-fg);
+
+  --app-amber-50: var(--ib-warn-bg);
+  --app-amber-100: var(--ib-warn-bg);
+  --app-amber-200: var(--ib-warn-border);
+  --app-amber-300: var(--ib-warn-border);
+  --app-amber-500: var(--ib-warn);
+  --app-amber-600: var(--ib-warn);
+  --app-amber-700: var(--ib-warn-fg);
+  --app-amber-800: var(--ib-warn-fg);
+  --app-amber-900: var(--ib-warn-fg);
+
+  --app-radius-md: var(--ib-radius-md);
+  --app-radius-lg: var(--ib-radius-lg);
+  --app-radius-pill: var(--ib-radius-pill);
+
+  --app-shadow-card: var(--ib-shadow-sm);
+  --app-shadow-panel: var(--ib-shadow-md);
+  --app-shadow-overlay: var(--ib-shadow-overlay);
+
+  --app-font-body: var(--ib-font-body);
+  --app-font-display: var(--ib-font-display);
+  --app-font-heading: var(--ib-font-display);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ib-bg: #0f1115;
+  --ib-surface: #16191f;
+  --ib-surface-2: #1e232b;
+  --ib-surface-3: #262c36;
+  --ib-rail: #12151a;
+  --ib-border: #262c36;
+  --ib-border-strong: #37404f;
+
+  --ib-ink: #f3f4f6;
+  --ib-ink-2: #d1d5db;
+  --ib-muted: #9ca3af;
+
+  --ib-primary: #e57a54;
+  --ib-primary-hover: #ee9270;
+  --ib-primary-active: #f4a282;
+  --ib-primary-soft: rgba(229, 122, 84, 0.14);
+  --ib-primary-border: rgba(229, 122, 84, 0.36);
+  --ib-primary-ink: #f4a282;
+  --ib-primary-fg: #180e0a;
+  --ib-ring: rgba(229, 122, 84, 0.35);
+  --ib-nav-active-indicator: #e57a54;
+
+  --ib-success: #10b981;
+  --ib-success-bg: rgba(16, 185, 129, 0.14);
+  --ib-success-border: rgba(16, 185, 129, 0.32);
+  --ib-success-fg: #6ee7b7;
+
+  --ib-warn: #f59e0b;
+  --ib-warn-bg: rgba(245, 158, 11, 0.14);
+  --ib-warn-border: rgba(245, 158, 11, 0.32);
+  --ib-warn-fg: #fcd34d;
+
+  --ib-danger: #f43f5e;
+  --ib-danger-hover: #fb7185;
+  --ib-danger-on-solid: #120609;
+  --ib-danger-bg: rgba(244, 63, 94, 0.14);
+  --ib-danger-border: rgba(244, 63, 94, 0.32);
+  --ib-danger-fg: #fda4af;
+
+  --ib-info: #60a5fa;
+  --ib-info-bg: rgba(59, 130, 246, 0.14);
+  --ib-info-border: rgba(96, 165, 250, 0.32);
+  --ib-info-fg: #93c5fd;
+
+  --ib-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --ib-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.32);
+  --ib-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44);
+  --ib-shadow-overlay: 0 24px 56px rgba(0, 0, 0, 0.65);
+  --ib-backdrop: rgba(4, 6, 10, 0.72);
+
+  --app-orange-50: rgba(229, 122, 84, 0.14);
+  --app-orange-100: rgba(229, 122, 84, 0.22);
+  --app-orange-200: rgba(229, 122, 84, 0.36);
+  --app-orange-600: #e57a54;
+  --app-orange-700: #ee9270;
+  --app-orange-800: #f4a282;
+}
+
+@media screen {
+  :root[data-palette='indigo-ink'],
+  :root[data-palette='cobalt'],
+  :root[data-palette='graphite'],
+  :root[data-palette='lagoon'] {
+    --ib-surface-2: color-mix(in srgb, var(--ib-ink) 4%, var(--ib-bg));
+    --ib-surface-3: color-mix(in srgb, var(--ib-ink) 10%, var(--ib-bg));
+    --ib-border: color-mix(in srgb, var(--ib-ink) 16%, var(--ib-surface));
+    --ib-border-strong: color-mix(in srgb, var(--ib-ink) 32%, var(--ib-surface));
+    --ib-ink-2: color-mix(in srgb, var(--ib-ink) 86%, var(--ib-surface));
+    --ib-muted: color-mix(in srgb, var(--ib-ink) 72%, var(--ib-surface));
+    --ib-primary-hover: color-mix(in srgb, var(--ib-primary) 86%, var(--ib-ink));
+    --ib-primary-active: color-mix(in srgb, var(--ib-primary) 74%, var(--ib-ink));
+    --ib-primary-soft: color-mix(in srgb, var(--ib-primary) 9%, var(--ib-surface));
+    --ib-primary-border: color-mix(in srgb, var(--ib-primary) 38%, var(--ib-surface));
+    --ib-primary-ink: color-mix(in srgb, var(--ib-primary) 84%, var(--ib-ink));
+    --ib-primary-fg: #ffffff;
+    --ib-ring: color-mix(in srgb, var(--ib-primary) 28%, transparent);
+  }
+
+  :root[data-palette='indigo-ink'][data-theme='dark'],
+  :root[data-palette='cobalt'][data-theme='dark'],
+  :root[data-palette='graphite'][data-theme='dark'],
+  :root[data-palette='lagoon'][data-theme='dark'] {
+    --ib-primary-hover: color-mix(in srgb, var(--ib-primary) 88%, var(--ib-ink));
+    --ib-primary-active: color-mix(in srgb, var(--ib-primary) 76%, var(--ib-ink));
+    --ib-primary-soft: color-mix(in srgb, var(--ib-primary) 18%, var(--ib-surface));
+    --ib-primary-border: color-mix(in srgb, var(--ib-primary) 38%, var(--ib-surface));
+    --ib-primary-ink: color-mix(in srgb, var(--ib-primary) 90%, var(--ib-ink));
+    --ib-primary-fg: var(--ib-bg);
+    --ib-ring: color-mix(in srgb, var(--ib-primary) 35%, transparent);
+  }
+
+  :root[data-palette='indigo-ink'] {
+    --ib-bg: #f1f2f7;
+    --ib-surface: #ffffff;
+    --ib-rail: #e9ebf3;
+    --ib-ink: #27283b;
+    --ib-primary: #504c8c;
+  }
+
+  :root[data-palette='indigo-ink'][data-theme='dark'] {
+    --ib-bg: #1a1b29;
+    --ib-surface: #242638;
+    --ib-rail: #1c1e30;
+    --ib-ink: #f1f0f9;
+    --ib-primary: #b7b1ed;
+  }
+
+  :root[data-palette='cobalt'] {
+    --ib-bg: #edf2fc;
+    --ib-surface: #ffffff;
+    --ib-rail: #f5f8ff;
+    --ib-ink: #162748;
+    --ib-primary: #2452b5;
+  }
+
+  :root[data-palette='cobalt'][data-theme='dark'] {
+    --ib-bg: #10192b;
+    --ib-surface: #182239;
+    --ib-rail: #131e33;
+    --ib-ink: #ecf1ff;
+    --ib-primary: #93b4ff;
+  }
+
+  :root[data-palette='graphite'] {
+    --ib-bg: #eaecef;
+    --ib-surface: #ffffff;
+    --ib-rail: #f3f4f5;
+    --ib-ink: #1c2026;
+    --ib-primary: #353a43;
+  }
+
+  :root[data-palette='graphite'][data-theme='dark'] {
+    --ib-bg: #121315;
+    --ib-surface: #212326;
+    --ib-rail: #18191c;
+    --ib-ink: #f5f5f3;
+    --ib-primary: #e2e3e5;
+  }
+
+  :root[data-palette='lagoon'] {
+    --ib-bg: #e4f2f1;
+    --ib-surface: #f9fefd;
+    --ib-rail: #edf8f7;
+    --ib-ink: #12373c;
+    --ib-primary: #006a75;
+    --ib-muted-on-surface-2: color-mix(in srgb, var(--ib-ink) 78%, var(--ib-surface));
+  }
+
+  :root[data-palette='lagoon'][data-theme='dark'] {
+    --ib-bg: #0c2024;
+    --ib-surface: #142d33;
+    --ib-rail: #10272b;
+    --ib-ink: #e4f5f6;
+    --ib-primary: #6ad0d5;
+    --ib-muted-on-surface-2: var(--ib-muted);
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --ib-bg: #ffffff;
+    --ib-surface: #ffffff;
+    --ib-surface-2: #f4f4f5;
+    --ib-surface-3: #e4e4e7;
+    --ib-rail: #ffffff;
+    --ib-border: #d4d4d8;
+    --ib-border-strong: #a1a1aa;
+    --ib-ink: #18181b;
+    --ib-ink-2: #27272a;
+    --ib-muted: #52525b;
+    --ib-primary: #c2410c;
+    --ib-primary-ink: #9a3412;
+    --ib-primary-fg: #ffffff;
+    --ib-shadow-xs: none;
+    --ib-shadow-sm: none;
+    --ib-shadow-md: none;
+    --ib-shadow-overlay: none;
+  }
+}

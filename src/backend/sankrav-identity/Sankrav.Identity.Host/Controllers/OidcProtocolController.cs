@@ -190,10 +190,12 @@ public sealed class OidcProtocolController(
         storeContext.PendingBinding = new PendingSessionBinding(
             session.SessionId,
             client.ClientId,
+            client.Product,
             snapshot.AccountId,
             session.AuthTimeUtc,
             string.Join(' ', session.Amr),
-            snapshot.SecurityRevision);
+            snapshot.SecurityRevision,
+            !string.IsNullOrWhiteSpace(client.BackchannelLogoutUri));
 
         var identityPrincipal = CreateIdentityTokenPrincipal(codePrincipal, claimsResult.Value, client);
         return SignIn(identityPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -203,14 +205,30 @@ public sealed class OidcProtocolController(
     [HttpPost("/connect/logout")]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
+        var request = HttpContext.GetOpenIddictServerRequest();
+        var originProduct = HttpContext.Items.TryGetValue(OidcHttpContextKeys.LogoutOriginProduct, out var rawOrigin)
+            ? rawOrigin as string
+            : null;
         if (HttpContext.Items.TryGetValue(AccountCookie.ValidatedStateKey, out var rawCookie)
             && rawCookie is AuthenticatedCookieState active)
         {
-            _ = await sessionService.SignOutSessionAsync(active.AccountId, active.SessionId, "oidc_logout", cancellationToken);
+            var signOut = await sessionService.SignOutSessionAsync(
+                active.AccountId,
+                active.SessionId,
+                "sign_out_here",
+                cancellationToken,
+                originProduct);
+            if (signOut.IsError && signOut.FirstError != Domain.Common.Errors.Errors.Portal.SessionNotFound)
+            {
+                Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                var html = ApplyAuthorizeErrorPageHandler.BuildErrorHtml(
+                    ProtocolErrorMapper.Unavailable,
+                    HttpContext.TraceIdentifier);
+                return Content(html, "text/html; charset=utf-8");
+            }
         }
 
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
-        var request = HttpContext.GetOpenIddictServerRequest();
         if (request is not null && !string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
         {
             return SignOut(

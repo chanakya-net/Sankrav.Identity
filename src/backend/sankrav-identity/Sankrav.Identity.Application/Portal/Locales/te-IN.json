@@ -142,7 +142,7 @@
   "review.close_product.body": "మీ సంక్రవ్ ఖాతాను ఉంచుతూ ఒక ఉత్పత్తి సంబంధాన్ని మూసివేయండి.",
   "review.whole_account.title": "పూర్తి ఖాతా సమీక్ష & తొలగింపు",
   "review.whole_account.body": "అన్ని ఉత్పత్తులలో పూర్తి ఖాతా తొలగింపును అభ్యర్థించండి.",
-  "review.whole_account.note": "పూర్తి కేసు సమర్పణ దశ 7 లో అందుబాటులో ఉంటుంది.",
+  "review.whole_account.note": "పూర్తి ఖాతా అభ్యర్థనలు ఇంకా అందుబాటులో లేవు.",
   "mail.enrollment.code": "సంక్రవ్ ధృవీకరణ కోడ్: {0}",
   "mail.enrollment.link": "లేదా నమోదును నిర్ధారించండి: {0}",
   "sms.otp": "సంక్రవ్ కోడ్: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "సెషన్ వివరాలు తాత్కాలికంగా అందుబాటులో లేవు. దయచేసి కొద్దిసేపటి తర్వాత ప్రయత్నించండి.",
   "err.Portal.EmailCannotBeAdded": "ఈ ఇమెయిల్ చిరునామాను ఈ ఖాతాకు జోడించలేము.",
   "err.Portal.PasskeysDisabled": "పాస్‌కీలు ప్రారంభించబడలేదు.",
-  "err.Portal.MfaLockedOutUntil": "చాలా తప్పు ధృవీకరణ కోడ్‌లు నమోదు చేయబడ్డాయి. {0} తర్వాత మళ్లీ ప్రయత్నించండి."
+  "err.Portal.MfaLockedOutUntil": "చాలా తప్పు ధృవీకరణ కోడ్‌లు నమోదు చేయబడ్డాయి. {0} తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "devices.linked_products": "కనెక్ట్ అయిన ఉత్పత్తులు",
+  "devices.pending_deliveries": "{0} పెండింగ్‌లో ఉన్నాయి",
+  "theme.appearance": "రూపం",
+  "theme.light": "లేత",
+  "theme.dark": "ముదురు",
+  "theme.system": "సిస్టమ్",
+  "theme.palette": "రంగు",
+  "home.personal": "పేరు, భాష మరియు సంప్రదింపు వివరాలను మార్చండి.",
+  "home.security": "పాస్‌వర్డ్, రెండు దశల ధృవీకరణను నిర్వహించండి.",
+  "home.devices": "సైన్ ఇన్ చేసిన పరికరాలను చూసి సెషన్లను ముగించండి.",
+  "home.review": "వ్యాపారం నుండి వైదొలగడం లేదా ఖాతా మూసివేత ఎంపికలను చూడండి.",
+  "audit.generic": "ఖాతా కార్యకలాపం",
+  "audit.recorded": "నమోదైంది"
 }

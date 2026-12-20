@@ -142,7 +142,7 @@
   "review.close_product.body": "ನಿಮ್ಮ ಸಂಕ್ರವ್ ಖಾತೆಯನ್ನು ಉಳಿಸಿಕೊಂಡು ಒಂದು ಉತ್ಪನ್ನ ಸಂಬಂಧವನ್ನು ಮುಚ್ಚಿ.",
   "review.whole_account.title": "ಸಂಪೂರ್ಣ ಖಾತೆ ಪರಿಶೀಲನೆ & ಅಳಿಸುವಿಕೆ",
   "review.whole_account.body": "ಎಲ್ಲಾ ಉತ್ಪನ್ನಗಳಲ್ಲಿ ಸಂಪೂರ್ಣ ಖಾತೆ ಅಳಿಸುವಿಕೆಗೆ ವಿನಂತಿಸಿ.",
-  "review.whole_account.note": "ಪೂರ್ಣ ಪ್ರಕರಣ ಸಲ್ಲಿಕೆ ಹಂತ 7 ರಲ್ಲಿ ತೆರೆಯುತ್ತದೆ.",
+  "review.whole_account.note": "ಸಂಪೂರ್ಣ ಖಾತೆಯ ವಿನಂತಿಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.",
   "mail.enrollment.code": "ಸಂಕ್ರವ್ ಪರಿಶೀಲನಾ ಕೋಡ್: {0}",
   "mail.enrollment.link": "ಅಥವಾ ನೋಂದಣಿ ದೃಢೀಕರಿಸಿ: {0}",
   "sms.otp": "ಸಂಕ್ರವ್ ಕೋಡ್: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "ಸೆಷನ್ ವಿವರಗಳು ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
   "err.Portal.EmailCannotBeAdded": "ಈ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ಈ ಖಾತೆಗೆ ಸೇರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
   "err.Portal.PasskeysDisabled": "ಪಾಸ್‌ಕೀಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿಲ್ಲ.",
-  "err.Portal.MfaLockedOutUntil": "ಹಲವು ತಪ್ಪು ಪರಿಶೀಲನಾ ಕೋಡ್‌ಗಳನ್ನು ನಮೂದಿಸಲಾಗಿದೆ. {0} ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+  "err.Portal.MfaLockedOutUntil": "ಹಲವು ತಪ್ಪು ಪರಿಶೀಲನಾ ಕೋಡ್‌ಗಳನ್ನು ನಮೂದಿಸಲಾಗಿದೆ. {0} ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  "devices.linked_products": "ಸಂಪರ್ಕಿತ ಉತ್ಪನ್ನಗಳು",
+  "devices.pending_deliveries": "{0} ಬಾಕಿ ಇವೆ",
+  "theme.appearance": "ಗೋಚರತೆ",
+  "theme.light": "ತಿಳಿ",
+  "theme.dark": "ಗಾಢ",
+  "theme.system": "ಸಿಸ್ಟಂ",
+  "theme.palette": "ಬಣ್ಣ",
+  "home.personal": "ಹೆಸರು, ಭಾಷೆ ಮತ್ತು ಸಂಪರ್ಕ ವಿವರಗಳನ್ನು ಬದಲಿಸಿ.",
+  "home.security": "ಪಾಸ್‌ವರ್ಡ್ ಮತ್ತು ಎರಡು ಹಂತದ ಪರಿಶೀಲನೆ ನಿರ್ವಹಿಸಿ.",
+  "home.devices": "ಸೈನ್ ಇನ್ ಮಾಡಿದ ಸಾಧನಗಳನ್ನು ನೋಡಿ ಮತ್ತು ಸೆಷನ್‌ಗಳನ್ನು ಮುಗಿಸಿ.",
+  "home.review": "ವ್ಯವಹಾರ ತೊರೆಯುವ ಅಥವಾ ಖಾತೆ ಮುಚ್ಚುವ ಆಯ್ಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.",
+  "audit.generic": "ಖಾತೆ ಚಟುವಟಿಕೆ",
+  "audit.recorded": "ದಾಖಲಾಗಿದೆ"
 }

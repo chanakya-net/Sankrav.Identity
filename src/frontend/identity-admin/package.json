@@ -1,0 +1,37 @@
+{
+  "name": "sankrav.identity.admin",
+  "private": true,
+  "scripts": {
+    "build": "ng build",
+    "test": "ng test --watch=false",
+    "start": "ng serve"
+  },
+  "dependencies": {
+    "@angular/animations": "22.3.0",
+    "@angular/aria": "22.3.0",
+    "@angular/cdk": "22.3.0",
+    "@angular/common": "22.3.0",
+    "@angular/compiler": "22.3.0",
+    "@angular/core": "22.3.0",
+    "@angular/forms": "22.3.0",
+    "@angular/platform-browser": "22.3.0",
+    "@angular/router": "22.3.0",
+    "@identity/ui": "workspace:*",
+    "@jsverse/transloco": "8.4.0",
+    "@lucide/angular": "1.84.0",
+    "@lucide/icons": "1.84.0",
+    "@ngrx/signals": "22.0.1",
+    "@spartan-ng/brain": "1.11.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  },
+  "devDependencies": {
+    "@angular/cli": "22.3.0",
+    "@angular/build": "22.3.0",
+    "@angular/compiler-cli": "22.3.0",
+    "typescript": "6.0.3",
+    "@playwright/test": "1.62.0",
+    "vitest": "4.0.8",
+    "jsdom": "28.0.0"
+  }
+}

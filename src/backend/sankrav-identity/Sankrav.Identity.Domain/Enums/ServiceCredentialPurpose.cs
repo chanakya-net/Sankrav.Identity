@@ -7,4 +7,5 @@ public enum ServiceCredentialPurpose
     StatusQuery = 2,
     PlatformAdmin = 3,
     TestSink = 4,
+    ProductSignal = 5,
 }

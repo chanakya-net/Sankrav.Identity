@@ -109,6 +109,16 @@ public sealed class SharedPostgresFixture : IAsyncLifetime
             }
         }
 
+        await BootstrapLocalSecretsAsync(dbOptions, seedFixtures, hostSecretsPath, workerSecretsPath);
+        return new ProvisionedDatabase(dbName, deployerCs, hostCs, workerCs, opsCs, latestMigration);
+    }
+
+    private static async Task BootstrapLocalSecretsAsync(
+        DbContextOptions<IdentityDbContext> dbOptions,
+        bool seedFixtures,
+        string? hostSecretsPath,
+        string? workerSecretsPath)
+    {
         if (!string.IsNullOrWhiteSpace(hostSecretsPath))
         {
             var hostOpts = new SecretStoreOptions
@@ -131,13 +141,17 @@ public sealed class SharedPostgresFixture : IAsyncLifetime
                 LocalStorePath = workerSecretsPath,
             };
             var workerStore = new LocalFileSecretStore(Options.Create(workerOpts));
-            await PlatformSeeder.BootstrapWorkerLocalSecretsAsync(
+            var eventPublicJwk = await PlatformSeeder.BootstrapWorkerLocalSecretsAsync(
                 workerStore,
                 workerOpts.HealthProbeSecretName,
                 CancellationToken.None);
+            if (seedFixtures)
+            {
+                await using var dbContext = new IdentityDbContext(dbOptions);
+                var seeder = new PlatformSeeder(dbContext, TimeProvider.System);
+                await seeder.SeedEventKeyReferenceAsync("ekid-local-2026-01", eventPublicJwk, CancellationToken.None);
+            }
         }
-
-        return new ProvisionedDatabase(dbName, deployerCs, hostCs, workerCs, opsCs, latestMigration);
     }
 
     private string BuildRoleConnectionString(string dbName, string username, string password)

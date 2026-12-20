@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219172045_Stage5PortalAndMfa";
+    public override string LastMigrationId => "20261219192243_Stage6SessionsEventsLogout";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -741,6 +741,20 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_issued_at_utc");
 
+                b.Property<bool>("LogoutDeliveryNeeded")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("logout_delivery_needed");
+
+                b.Property<string>("Product")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasDefaultValue("")
+                    .HasColumnName("product");
+
                 b.Property<DateTimeOffset?>("RevokedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("revoked_at_utc");
@@ -773,6 +787,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ConcurrencyStamp")
                     .IsConcurrencyToken()
                     .HasColumnType("text");
+
+                b.Property<long>("ContactVersion")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("contact_version");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")

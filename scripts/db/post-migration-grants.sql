@@ -30,6 +30,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     "OpenIddictScopes", "OpenIddictAuthorizations", "OpenIddictTokens",
     identity_delivery_sink_messages, identity_feature_switches, identity_feature_switch_audits,
     identity_key_references, identity_session_client_bindings, identity_provider_sessions,
+    identity_product_links, identity_signal_receipts, identity_product_stream_counters,
+    identity_event_outbox, identity_session_tombstones, identity_event_key_references,
+    identity_delivery_controls,
     account_contact, account_quarantine, account_challenge, account_delivery,
     account_limit, account_audit, account_event, account_factor, account_recovery_code TO identity_host_runtime;
 GRANT USAGE, SELECT ON SEQUENCE "DataProtectionKeys_Id_seq", "AspNetRoleClaims_Id_seq",
@@ -44,18 +47,26 @@ REVOKE DELETE, TRUNCATE ON public.identity_key_references FROM identity_host_run
 GRANT SELECT ON public.identity_client_registrations TO identity_host_runtime;
 GRANT UPDATE (disabled, updated_by, updated_at_utc) ON public.identity_client_registrations TO identity_host_runtime;
 
--- Worker runtime: delivery/outbox tables + read-only switches & migration history. Zero access to credentials/users.
+-- Worker runtime: delivery/outbox tables + read-only switches, clients, controls, event keys & migration history. Zero access to credentials/users.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_worker_runtime;
 GRANT SELECT ON public.identity_feature_switches TO identity_worker_runtime;
+GRANT SELECT ON public.identity_client_registrations TO identity_worker_runtime;
+GRANT SELECT ON public.identity_delivery_controls TO identity_worker_runtime;
+GRANT SELECT ON public.identity_event_key_references TO identity_worker_runtime;
 GRANT SELECT, UPDATE ON public.identity_delivery_sink_messages TO identity_worker_runtime;
+GRANT SELECT, UPDATE, DELETE ON public.identity_event_outbox TO identity_worker_runtime;
+GRANT SELECT, DELETE ON public.identity_session_tombstones TO identity_worker_runtime;
 
 -- Read-only ops: PII-free aggregate view and migration history only.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_readonly_ops;
 GRANT SELECT ON public.identity_ops_health_summary TO identity_readonly_ops;
 
 -- Security evidence and subject identifiers survive normal runtime operations.
-REVOKE UPDATE, DELETE, TRUNCATE ON account_audit, account_event, account_quarantine FROM identity_host_runtime;
-REVOKE DELETE, TRUNCATE ON "AspNetUsers", account_contact, account_factor, account_recovery_code, identity_provider_sessions FROM identity_host_runtime;
+REVOKE UPDATE, DELETE, TRUNCATE ON account_audit, account_event, account_quarantine, identity_signal_receipts FROM identity_host_runtime;
+REVOKE DELETE, TRUNCATE ON "AspNetUsers", account_contact, account_factor, account_recovery_code,
+    identity_provider_sessions, identity_product_links, identity_product_stream_counters,
+    identity_event_outbox, identity_session_tombstones, identity_event_key_references,
+    identity_delivery_controls FROM identity_host_runtime;
 GRANT SELECT, UPDATE, DELETE ON account_delivery TO identity_worker_runtime;
 
 -- The worker can reserve SMS attempts (including retries and notices) but cannot inspect login limits.

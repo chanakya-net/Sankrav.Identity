@@ -17,6 +17,7 @@ internal static class OidcHttpContextKeys
     public const string RedirectVerified = "Sankrav.Identity.Oidc.RedirectVerified";
     public const string ProtocolErrorCode = "Sankrav.Identity.Oidc.ProtocolErrorCode";
     public const string RedemptionStartedTicks = "Sankrav.Identity.Oidc.RedemptionStartedTicks";
+    public const string LogoutOriginProduct = "Sankrav.Identity.Oidc.LogoutOriginProduct";
 }
 
 internal sealed class ValidateAuthorizeRequestHandler(IClientRegistryReader registry)
@@ -203,30 +204,112 @@ internal sealed class ValidateEndSessionHandler(IClientRegistryReader registry)
 
     public async ValueTask HandleAsync(ValidateEndSessionRequestContext context)
     {
+        var http = context.Transaction.GetHttpRequest()?.HttpContext;
         var postLogoutUri = context.PostLogoutRedirectUri;
-        if (string.IsNullOrWhiteSpace(postLogoutUri))
+        var clientId = context.Request.GetParameter("client_id")?.ToString()?.Trim();
+        if (!string.IsNullOrWhiteSpace(postLogoutUri))
+        {
+            var allowed = await registry.IsPostLogoutRedirectAllowedAsync(
+                postLogoutUri,
+                clientId,
+                context.CancellationToken);
+            if (!allowed)
+            {
+                if (http is not null)
+                {
+                    http.Items[OidcHttpContextKeys.RedirectVerified] = false;
+                    http.Items[OidcHttpContextKeys.ProtocolErrorCode] = ProtocolErrorMapper.InvalidProof;
+                }
+
+                context.Reject(
+                    error: Errors.InvalidRequest,
+                    description: "The post_logout_redirect_uri is not registered.");
+            }
+        }
+    }
+}
+
+internal sealed class ResolveEndSessionOriginHandler(IClientRegistryReader registry)
+    : IOpenIddictServerHandler<ValidateEndSessionRequestContext>
+{
+    public static OpenIddictServerHandlerDescriptor Descriptor { get; } =
+        OpenIddictServerHandlerDescriptor.CreateBuilder<ValidateEndSessionRequestContext>()
+            .UseScopedHandler<ResolveEndSessionOriginHandler>()
+            .SetOrder(int.MaxValue - 1000)
+            .Build();
+
+    public async ValueTask HandleAsync(ValidateEndSessionRequestContext context)
+    {
+        var http = context.Transaction.GetHttpRequest()?.HttpContext;
+        if (http is null)
         {
             return;
         }
 
-        var clientId = context.Request.GetParameter("client_id")?.ToString();
-        var allowed = await registry.IsPostLogoutRedirectAllowedAsync(
-            postLogoutUri,
-            clientId,
-            context.CancellationToken);
-        if (!allowed)
+        var postLogoutUri = context.PostLogoutRedirectUri;
+        var verifiedClientId = ResolveVerifiedHintClientId(context);
+        if (!string.IsNullOrWhiteSpace(verifiedClientId) && !string.IsNullOrWhiteSpace(postLogoutUri))
         {
-            var http = context.Transaction.GetHttpRequest()?.HttpContext;
-            if (http is not null)
+            var allowedForHint = await registry.IsPostLogoutRedirectAllowedAsync(
+                postLogoutUri,
+                verifiedClientId,
+                context.CancellationToken);
+            if (!allowedForHint)
             {
                 http.Items[OidcHttpContextKeys.RedirectVerified] = false;
                 http.Items[OidcHttpContextKeys.ProtocolErrorCode] = ProtocolErrorMapper.InvalidProof;
+                context.Reject(
+                    error: Errors.InvalidRequest,
+                    description: "The post_logout_redirect_uri does not belong to the id_token_hint client.");
+                return;
             }
-
-            context.Reject(
-                error: Errors.InvalidRequest,
-                description: "The post_logout_redirect_uri is not registered.");
         }
+
+        var origin = await ResolveTrustedOriginProductAsync(verifiedClientId, postLogoutUri, context.CancellationToken);
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            http.Items[OidcHttpContextKeys.LogoutOriginProduct] = origin;
+        }
+    }
+
+    private static string? ResolveVerifiedHintClientId(ValidateEndSessionRequestContext context)
+    {
+        var principal = context.IdentityTokenHintPrincipal;
+        if (principal is null)
+        {
+            return null;
+        }
+
+        var audiences = principal.GetAudiences();
+        return audiences.Length == 1 ? audiences[0] : principal.GetClaim(Claims.AuthorizedParty);
+    }
+
+    private async Task<string?> ResolveTrustedOriginProductAsync(
+        string? verifiedHintClientId,
+        string? postLogoutUri,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(verifiedHintClientId))
+        {
+            var byId = await registry.FindByClientIdAsync(verifiedHintClientId, cancellationToken);
+            return byId?.Product;
+        }
+
+        if (!string.IsNullOrWhiteSpace(postLogoutUri))
+        {
+            var active = await registry.GetActiveClientsAsync(cancellationToken);
+            var matchedProducts = active
+                .Where(c => c.HasLogoutUri(postLogoutUri))
+                .Select(c => c.Product)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (matchedProducts.Length == 1)
+            {
+                return matchedProducts[0];
+            }
+        }
+
+        return null;
     }
 }
 

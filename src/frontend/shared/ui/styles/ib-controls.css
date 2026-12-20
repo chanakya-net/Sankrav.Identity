@@ -1,0 +1,353 @@
+/*
+ * Core Bazaar Ledger interactive controls: buttons, inputs, tags, KPI strip, segmented controls,
+ * filter bars, kbd hints, empty states, skeletons and spinners.
+ */
+@layer ib-kit {
+  .ib-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: var(--ib-touch-min);
+    padding: 0 0.95rem;
+    border-radius: var(--ib-radius-md);
+    border: 1px solid transparent;
+    font-family: var(--ib-font-display);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .ib-btn:disabled,
+  .ib-btn[aria-disabled='true'] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  .ib-btn--primary {
+    background: var(--ib-primary);
+    color: var(--ib-primary-fg);
+    border-color: var(--ib-primary);
+  }
+
+  .ib-btn--primary:hover {
+    background: var(--ib-primary-hover);
+    border-color: var(--ib-primary-hover);
+    color: var(--ib-primary-fg);
+    text-decoration: none;
+  }
+
+  .ib-btn--primary:active {
+    background: var(--ib-primary-active);
+    border-color: var(--ib-primary-active);
+    color: var(--ib-primary-fg);
+    text-decoration: none;
+  }
+
+  .ib-btn--secondary,
+  .ib-btn--outline {
+    background: var(--ib-surface);
+    color: var(--ib-ink);
+    border-color: var(--ib-border-strong);
+  }
+
+  .ib-btn--secondary:hover,
+  .ib-btn--outline:hover {
+    background: var(--ib-surface-2);
+    color: var(--ib-ink);
+    text-decoration: none;
+  }
+
+  .ib-btn--ghost {
+    background: transparent;
+    color: var(--ib-ink-2);
+    border-color: transparent;
+  }
+
+  .ib-btn--ghost:hover {
+    background: var(--ib-surface-2);
+    color: var(--ib-ink);
+    text-decoration: none;
+  }
+
+  .ib-btn--danger {
+    background: var(--ib-danger);
+    color: var(--ib-danger-on-solid);
+    border-color: var(--ib-danger);
+  }
+
+  .ib-btn--danger:hover {
+    background: var(--ib-danger-hover);
+    border-color: var(--ib-danger-hover);
+    color: var(--ib-danger-on-solid);
+    text-decoration: none;
+  }
+
+  .ib-btn--danger-soft {
+    background: var(--ib-danger-bg);
+    color: var(--ib-danger-fg);
+    border-color: var(--ib-danger-border);
+  }
+
+  .ib-btn--sm {
+    min-height: 2.25rem;
+    padding: 0 0.7rem;
+    font-size: 0.8125rem;
+  }
+
+  .ib-btn--lg {
+    min-height: 3rem;
+    padding: 0 1.25rem;
+    font-size: 0.9375rem;
+  }
+
+  .ib-btn--icon {
+    width: var(--ib-touch-min);
+    min-width: var(--ib-touch-min);
+    height: var(--ib-touch-min);
+    padding: 0;
+  }
+
+  .ib-input,
+  .ib-select,
+  .ib-textarea {
+    width: 100%;
+    min-height: var(--ib-touch-min);
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--ib-border-strong);
+    border-radius: var(--ib-radius-md);
+    background: var(--ib-surface);
+    color: var(--ib-ink);
+    font-family: var(--ib-font-body);
+    font-size: 0.9rem;
+    line-height: 1.4;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .ib-textarea {
+    min-height: 5.5rem;
+    resize: vertical;
+  }
+
+  /*
+   * The native arrow sits on the box edge and the value runs under it. Draw the chevron from two
+   * token-coloured diagonal strokes so it follows the palette, and reserve room for it.
+   */
+  .ib-select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-inline-end: 2rem;
+    background-image:
+      linear-gradient(
+        45deg,
+        transparent calc(50% - 0.75px),
+        var(--ib-ink-2) calc(50% - 0.75px) calc(50% + 0.75px),
+        transparent calc(50% + 0.75px)
+      ),
+      linear-gradient(
+        -45deg,
+        transparent calc(50% - 0.75px),
+        var(--ib-ink-2) calc(50% - 0.75px) calc(50% + 0.75px),
+        transparent calc(50% + 0.75px)
+      );
+    background-position:
+      right 1.15rem center,
+      right 0.75rem center;
+    background-size: 0.4rem 0.4rem;
+    background-repeat: no-repeat;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .ib-select:disabled {
+    cursor: not-allowed;
+  }
+
+  @media (forced-colors: active) {
+    .ib-select {
+      appearance: auto;
+      -webkit-appearance: auto;
+      padding-inline-end: 0.75rem;
+      background-image: none;
+    }
+  }
+
+  .ib-input::placeholder,
+  .ib-textarea::placeholder {
+    color: var(--ib-muted);
+  }
+
+  .ib-input:focus,
+  .ib-select:focus,
+  .ib-textarea:focus {
+    outline: none;
+    border-color: var(--ib-primary);
+    box-shadow: 0 0 0 3px var(--ib-ring);
+  }
+
+  .ib-input[aria-invalid='true'],
+  .ib-select[aria-invalid='true'],
+  .ib-textarea[aria-invalid='true'] {
+    border-color: var(--ib-danger);
+  }
+
+  .ib-kbd-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    flex-shrink: 0;
+  }
+
+  .ib-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    padding: 0 0.35rem;
+    border: 1px solid var(--ib-border-strong);
+    border-bottom-width: 2px;
+    border-radius: var(--ib-radius-xs);
+    background: var(--ib-surface-2);
+    color: var(--ib-ink-2);
+    font-family: var(--ib-font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .ib-btn--primary .ib-kbd {
+    border-color: rgba(255, 255, 255, 0.32);
+    background: rgba(0, 0, 0, 0.18);
+    color: var(--ib-primary-fg);
+  }
+
+  .ib-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 1.5rem;
+    padding: 0.125rem 0.55rem;
+    border-radius: var(--ib-radius-pill);
+    border: 1px solid var(--ib-border);
+    background: var(--ib-surface-2);
+    color: var(--ib-ink-2);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .ib-tag__dot {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  .ib-tag--primary {
+    background: var(--ib-primary-soft);
+    border-color: var(--ib-primary-border);
+    color: var(--ib-primary-ink);
+  }
+
+  .ib-tag--success {
+    background: var(--ib-success-bg);
+    border-color: var(--ib-success-border);
+    color: var(--ib-success-fg);
+  }
+
+  .ib-tag--warn {
+    background: var(--ib-warn-bg);
+    border-color: var(--ib-warn-border);
+    color: var(--ib-warn-fg);
+  }
+
+  .ib-tag--danger {
+    background: var(--ib-danger-bg);
+    border-color: var(--ib-danger-border);
+    color: var(--ib-danger-fg);
+  }
+
+  .ib-tag--info {
+    background: var(--ib-info-bg);
+    border-color: var(--ib-info-border);
+    color: var(--ib-info-fg);
+  }
+
+  .ib-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .ib-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--ib-border);
+    border-radius: var(--ib-radius-lg);
+    background: var(--ib-surface);
+    box-shadow: var(--ib-shadow-xs);
+  }
+
+  .ib-kpi__label {
+    color: var(--ib-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .ib-kpi__value {
+    color: var(--ib-ink);
+    font-family: var(--ib-font-display);
+    font-size: clamp(1.25rem, 1.8vw, 1.6rem);
+    font-weight: 700;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ib-kpi__meta {
+    color: var(--ib-muted);
+    font-size: 0.78rem;
+    line-height: 1.35;
+  }
+
+  .ib-kpi--success .ib-kpi__value {
+    color: var(--ib-success-fg);
+  }
+
+  .ib-kpi--warn .ib-kpi__value {
+    color: var(--ib-warn-fg);
+  }
+
+  .ib-kpi--danger .ib-kpi__value {
+    color: var(--ib-danger-fg);
+  }
+
+  .ib-kpi--primary {
+    border-color: var(--ib-primary-border);
+    background: var(--ib-primary-soft);
+  }
+
+  .ib-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .ib-input-icon {
+    position: absolute;
+    left: 0.75rem;
+    color: var(--ib-muted);
+    pointer-events: none;
+  }
+}

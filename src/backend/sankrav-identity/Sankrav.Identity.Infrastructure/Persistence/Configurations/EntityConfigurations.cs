@@ -18,6 +18,10 @@ internal sealed class IdentityApplicationUserConfiguration : IEntityTypeConfigur
             .HasColumnName("security_revision")
             .HasDefaultValue(1L)
             .IsRequired();
+        builder.Property(x => x.ContactVersion)
+            .HasColumnName("contact_version")
+            .HasDefaultValue(0L)
+            .IsRequired();
         builder.Property(x => x.DisplayName)
             .HasColumnName("display_name")
             .HasMaxLength(200);
@@ -126,10 +130,12 @@ internal sealed class SessionClientBindingConfiguration : IEntityTypeConfigurati
         builder.HasKey(x => new { x.SessionId, x.ClientId });
         builder.Property(x => x.SessionId).HasColumnName("session_id").HasMaxLength(128).IsRequired();
         builder.Property(x => x.ClientId).HasColumnName("client_id").HasMaxLength(128).IsRequired();
+        builder.Property(x => x.Product).HasColumnName("product").HasMaxLength(128).HasDefaultValue(string.Empty).IsRequired();
         builder.Property(x => x.Subject).HasColumnName("subject").IsRequired();
         builder.Property(x => x.AuthTimeUtc).HasColumnName("auth_time_utc").IsRequired();
         builder.Property(x => x.Amr).HasColumnName("amr").HasMaxLength(256).IsRequired();
         builder.Property(x => x.SecurityRevision).HasColumnName("security_revision").IsRequired();
+        builder.Property(x => x.LogoutDeliveryNeeded).HasColumnName("logout_delivery_needed").HasDefaultValue(true).IsRequired();
         builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
         builder.Property(x => x.LastIssuedAtUtc).HasColumnName("last_issued_at_utc").IsRequired();
         builder.Property(x => x.RevokedAtUtc).HasColumnName("revoked_at_utc");

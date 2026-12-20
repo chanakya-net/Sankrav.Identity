@@ -54,6 +54,32 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             "Status" = EXCLUDED."Status";
         """;
 
+    public const string SeedEventKeyReferenceSql = """
+        INSERT INTO public.identity_event_key_references
+            (key_id, algorithm, state, public_jwk, created_at_utc, state_changed_at_utc, activated_at_utc)
+        VALUES
+            (@keyId, 'RS256', 'Current', @publicJwk, @now, @now, @now)
+        ON CONFLICT (key_id) DO UPDATE
+        SET public_jwk = EXCLUDED.public_jwk;
+        """;
+
+    public async Task SeedEventKeyReferenceAsync(
+        string keyId,
+        string publicJwkJson,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(publicJwkJson);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            SeedEventKeyReferenceSql,
+            [
+                new NpgsqlParameter("keyId", keyId.Trim()),
+                new NpgsqlParameter("publicJwk", publicJwkJson.Trim()),
+                new NpgsqlParameter("now", clock.GetUtcNow()),
+            ],
+            cancellationToken);
+    }
+
     public async Task SeedFixturesAsync(
         string signingKeyId,
         CancellationToken cancellationToken,
@@ -213,6 +239,10 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             (ServiceCredentialPurpose.CodeRedemption, "garage-web-local"),
             (ServiceCredentialPurpose.StatusQuery, "retail"),
             (ServiceCredentialPurpose.StatusQuery, "garage"),
+            (ServiceCredentialPurpose.StatusQuery, "stub"),
+            (ServiceCredentialPurpose.ProductSignal, "retail"),
+            (ServiceCredentialPurpose.ProductSignal, "garage"),
+            (ServiceCredentialPurpose.ProductSignal, "stub"),
             (ServiceCredentialPurpose.PlatformAdmin, "host"),
             (ServiceCredentialPurpose.TestSink, "host"),
         };
@@ -244,10 +274,11 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
     }
 
     // No issuer, proof or data protection keys go to the worker.
-    public static async Task BootstrapWorkerLocalSecretsAsync(
+    public static async Task<string> BootstrapWorkerLocalSecretsAsync(
         ISecretStore workerSecretStore,
         string healthProbeSecretName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string eventKeyId = "ekid-local-2026-01")
     {
         ArgumentNullException.ThrowIfNull(workerSecretStore);
 
@@ -261,6 +292,7 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         {
             (ServiceCredentialPurpose.EventDelivery, "retail"),
             (ServiceCredentialPurpose.EventDelivery, "garage"),
+            (ServiceCredentialPurpose.EventDelivery, "stub"),
         };
 
         foreach (var (purpose, scope) in workerScopes)
@@ -275,6 +307,19 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
                     cancellationToken);
             }
         }
+
+        var eventSecretName = $"{SecretStoreKeyMaterialProvider.EventSigningKeyPrefix}{eventKeyId}";
+        var existingEventKey = await workerSecretStore.GetSecretAsync(eventSecretName, cancellationToken);
+        if (existingEventKey.IsError)
+        {
+            var (derBase64, publicJwk) = SecretStoreKeyMaterialProvider.GenerateEventSigningKeyPair(eventKeyId);
+            await workerSecretStore.SetSecretAsync(eventSecretName, derBase64, cancellationToken);
+            return publicJwk;
+        }
+
+        using var rsa = System.Security.Cryptography.RSA.Create();
+        rsa.ImportPkcs8PrivateKey(Convert.FromBase64String(existingEventKey.Value.Trim()), out _);
+        return SecretStoreKeyMaterialProvider.BuildPublicJwkJson(eventKeyId, rsa);
     }
 
     private static async Task EnsureSecretAsync(

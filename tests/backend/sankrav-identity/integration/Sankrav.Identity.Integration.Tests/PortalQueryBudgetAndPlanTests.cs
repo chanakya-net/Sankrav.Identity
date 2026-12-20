@@ -16,6 +16,7 @@ public sealed class PortalQueryBudgetAndPlanTests(SharedPostgresFixture fixture)
     private readonly string _tempDir = Directory.CreateTempSubdirectory().FullName;
 
     private static readonly string[] RevisionEventArray = ["SecurityRevisionChanged"];
+    private static readonly string[] ActiveStatusArray = ["active"];
     private static readonly HashSet<string> GrowingTables =
     [
         with(StringComparer.OrdinalIgnoreCase),
@@ -186,6 +187,7 @@ public sealed class PortalQueryBudgetAndPlanTests(SharedPostgresFixture fixture)
             cmd.Parameters.AddWithValue("stamp", "STAMP-PLAN-1");
             cmd.Parameters.AddWithValue("rotate", true);
             cmd.Parameters.AddWithValue("noticeUntil", now.AddHours(1));
+            cmd.Parameters.AddWithValue("retainUntil", now.AddDays(37));
             cmd.Parameters.Add(new NpgsqlParameter("events", NpgsqlDbType.Array | NpgsqlDbType.Text)
             {
                 Value = RevisionEventArray,
@@ -203,15 +205,13 @@ public sealed class PortalQueryBudgetAndPlanTests(SharedPostgresFixture fixture)
             {
                 Value = Array.Empty<byte[]>(),
             });
+            cmd.Parameters.AddWithValue("excludeNoticeContactId", NpgsqlDbType.Uuid, DBNull.Value);
         });
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(removePlan, GrowingTables));
 
         var signOutAllPlan = await ExplainAsync(conn, tx, "portal-signout-everywhere", CredentialWriter.SignOutEverywhereSql, cmd =>
         {
-            cmd.Parameters.AddWithValue("now", now);
-            cmd.Parameters.AddWithValue("owner", actor);
-            cmd.Parameters.AddWithValue("rev", 3L);
-            cmd.Parameters.AddWithValue("stamp", "STAMP-PLAN-2");
+            BindSignOutEverywherePlanParams(cmd, actor, now);
         });
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(signOutAllPlan, GrowingTables));
 
@@ -238,6 +238,28 @@ public sealed class PortalQueryBudgetAndPlanTests(SharedPostgresFixture fixture)
             cmd.Parameters.AddWithValue("smsKey", NpgsqlDbType.Text, DBNull.Value);
         });
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(recoveryPlan, GrowingTables));
+    }
+
+    private static void BindSignOutEverywherePlanParams(NpgsqlCommand cmd, Guid actor, DateTimeOffset now)
+    {
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("retainUntil", now.AddDays(37));
+        cmd.Parameters.AddWithValue("owner", actor);
+        cmd.Parameters.AddWithValue("rev", 3L);
+        cmd.Parameters.Add(new NpgsqlParameter("allowed_statuses", NpgsqlDbType.Array | NpgsqlDbType.Text)
+        {
+            Value = ActiveStatusArray,
+        });
+        cmd.Parameters.AddWithValue("next_status", NpgsqlDbType.Text, DBNull.Value);
+        cmd.Parameters.AddWithValue("stamp", "STAMP-PLAN-2");
+        cmd.Parameters.AddWithValue("revoke_sessions", true);
+        cmd.Parameters.AddWithValue("disconnect_links", false);
+        cmd.Parameters.AddWithValue("revoke_reason", "sign_out_everywhere");
+        cmd.Parameters.AddWithValue("event_type", "SecurityRevisionChanged");
+        cmd.Parameters.AddWithValue("priority", (short)1);
+        cmd.Parameters.AddWithValue("logout_scope", "subject");
+        cmd.Parameters.AddWithValue("audit_method", "session");
+        cmd.Parameters.AddWithValue("audit_outcome", "sign_out_everywhere");
     }
 
     private async Task<string> ExplainAsync(

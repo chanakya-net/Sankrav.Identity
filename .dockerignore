@@ -12,3 +12,12 @@ coverage/
 *.user
 *.suo
 .DS_Store
+**/node_modules/
+**/.angular/
+**/dist/
+**/out-tsc/
+**/playwright-report/
+**/test-results/
+docs/UI enhancement/
+docs/whatsapp-identity-integration/
+docs/Identity Platform Completion/

@@ -84,6 +84,7 @@ run "scale" {
   variables {
     runtime_cpu           = { host = 2, worker = 1 }
     approved_egress_cidrs = ["192.0.2.0/24"]
+    product_egress_cidrs  = ["198.51.100.0/24"]
   }
   assert {
     condition = (
@@ -95,15 +96,28 @@ run "scale" {
       azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].severity == 1 &&
       azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].skip_query_validation &&
       azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].scopes[0] == azurerm_log_analytics_workspace.identity.id &&
-      strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].criteria[0].query, "Signing key unavailable:")
+      strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].criteria[0].query, "Signing key unavailable:") &&
+      length(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded) == 1 &&
+      strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded[0].criteria[0].query, "Event outbox quarantine alert") &&
+      contains(local.worker_secret_names, "identity--event-key--ekid-prod-2026-01") &&
+      contains(local.worker_secret_names, "identity--event-delivery--retail") &&
+      contains(local.worker_secret_names, "identity--event-delivery--garage") &&
+      anytrue([for e in azurerm_container_app.worker.template[0].container[0].env : e.name == "IdentityPlatform__IssuerUri" && e.value == local.issuer]) &&
+      length(distinct([for e in azurerm_container_app.host.template[0].container[0].env : e.name])) == length(azurerm_container_app.host.template[0].container[0].env) &&
+      length(distinct([for e in azurerm_container_app.worker.template[0].container[0].env : e.name])) == length(azurerm_container_app.worker.template[0].container[0].env)
     )
-    error_message = "Consumption sizing, GC policy, or signing-key alert drifted."
+    error_message = "Consumption sizing, GC policy, signing-key alert, duplicate env vars, or worker event delivery config drifted."
   }
   assert {
-    condition = length([for r in azurerm_network_security_group.apps_egress.security_rule :
-      r.name if startswith(r.name, "AllowApprovedProvider") && r.source_address_prefix == local.worker_subnet &&
-    r.destination_address_prefix == "192.0.2.0/24"]) == 1
-    error_message = "Provider destinations must be restricted to the worker."
+    condition = (
+      length([for r in azurerm_network_security_group.apps_egress.security_rule :
+        r.name if startswith(r.name, "AllowApprovedProvider") && r.source_address_prefix == local.worker_subnet &&
+      r.destination_address_prefix == "192.0.2.0/24"]) == 1 &&
+      length([for r in azurerm_network_security_group.apps_egress.security_rule :
+        r.name if startswith(r.name, "AllowProductReceiver") && r.source_address_prefix == local.worker_subnet &&
+      r.destination_address_prefix == "198.51.100.0/24"]) == 1
+    )
+    error_message = "Provider and product receiver destinations must be restricted to the worker."
   }
 }
 

@@ -54,3 +54,22 @@ Authoritative Stage 5 query budgets enforced by `QueryBudgets` and `CommandMonit
 | `POST /Account/Verify` (confirm added email) | 2 | 2 | 1 cookie validation + 1 Stage 3 contact verify transaction |
 | `POST /Account/Devices` (Sign out here / device / everywhere) | 2 | 2 | 1 cookie validation + 1 single-statement session/everywhere revocation CTE |
 | Fresh-proof check on sensitive operations | 0 extra | 0 | Evaluated in-memory by `FreshProofPolicy` from already-validated session cookie state |
+
+## Stage 6 Sessions, Status, Events & Logout Query Budgets (Spec §13.4 / PM1)
+
+Authoritative Stage 6 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `Stage6QueryBudgetAndPlanTests`, `Stage6StatusAndSignalsIntegrationTests`, `Stage6SessionsEventsLogoutIntegrationTests`, and `Stage6LifecycleAndKeyDrillTests`. Exceeding any budget fails tests and CI.
+
+| Operation | Budget (DB round trips) | Measured | Mechanism |
+|---|---:|---:|---|
+| Event JWKS document (`GET /.well-known/event-jwks`) | 0 | 0 | Pre-serialized RSA public JWKS bytes in `EventJwksCache` (invalidated on key changes) |
+| Product Status API (`POST /api/v1/status`, 1, 10, 50 items) | 1 (0 writes) | 1 | Single set-based `UNNEST` read joining `identity_session_client_bindings`, `identity_provider_sessions`, `AspNetUsers`, `identity_product_links`; auth derived in-memory with 0 DB trips |
+| Product Signals API (`POST /api/v1/signals`, new or duplicate) | 1 | 1 | Single CTE checking `identity_signal_receipts`, upserting `identity_product_links`, and appending `account_audit` |
+| Backend Session Termination (`POST /api/v1/sessions/terminate`) | 1 | 1 | Single caller-scoped CTE verifying `product`, revoking session + bindings, writing tombstone, emitting `SessionRevoked` excluding origin product + `pg_notify` |
+| Sign out here / another device (`ISessionService.SignOutSessionAsync`) | 1 | 1 | Single CTE revoking target session + bindings, writing tombstone, advancing per-product stream counters, inserting outbox + `pg_notify` |
+| Sign out everywhere (`ISessionService.SignOutEverywhereAsync`, 1, 10, 100 sessions) | 1 | 1 | Single locked `CredentialWriter.SignOutEverywhereSql` CTE bumping `security_revision` + `SecurityStamp`, revoking all active sessions, writing tombstones, emitting subject-wide `SecurityRevisionChanged` + `pg_notify` |
+| Account disable / enable / close (`IAccountLifecycleService`) | 1 | 1 | Single locked `CredentialWriter.ExecuteRevisionTransitionAsync` CTE enforcing status/protection, revoking sessions, writing tombstones, emitting lifecycle events + `pg_notify` |
+| Reconciliation Snapshot page (`GET /api/v1/snapshot`, up to 500 rows) | 1 | 1 | Single keyset-paginated read on `ux_identity_event_outbox_product_position`, streamed directly via `Utf8JsonWriter` to `IBufferWriter<byte>` |
+| Worker lifecycle delivery cycle (`LifecycleEventDeliveryProcessor.ProcessBatchAsync`, 1–100 rows across products) | 2 | 2 | Trip 1 `SKIP LOCKED` priority-first claim via partial index `ix_identity_event_outbox_pending_claim` (all HTTP dispatch outside any DB tx); Trip 2 single set-based `UNNEST` result update |
+| Operator outbox replay (`IEventOutboxAdminService.ReplayAsync`) | 1 | 1 | Single range update on `ux_identity_event_outbox_product_position` + audit + `pg_notify` |
+| Outbox & tombstone cleanup chunk (`LifecycleEventDeliveryProcessor.CleanupExpiredAsync`, `<= 500` rows) | 1 | 1 | Single `ctid = ANY(ARRAY(...))` chunked delete via `ix_identity_session_tombstones_retain_until` and partial `ix_identity_event_outbox_delivered_cleanup` (never deletes `SessionRevoked` rows while their tombstone exists) |
+| Session expiry sweep chunk (`ISessionExpirySweeper.ExpireDueSessionsAsync`, `<= 100` rows) | 1 | 1 | Single `FOR UPDATE SKIP LOCKED` + `ctid` CTE via partial `ix_identity_provider_sessions_active_expiry` emitting tombstones and `SessionRevoked` with bound `logout_client_ids` |

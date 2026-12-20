@@ -3,6 +3,7 @@ using Azure.Security.KeyVault.Secrets;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Sankrav.Identity.Application.Features.FeatureSwitches.Commands.UpdateFeatureSwitch;
+using Sankrav.Identity.Infrastructure.Events;
 using Sankrav.Identity.Infrastructure.Persistence;
 using Sankrav.Identity.Infrastructure.Secrets;
 
@@ -377,5 +378,63 @@ public static class DatabaseOperations
         }
 
         throw new FileNotFoundException("Could not locate post-migration-grants.sql.");
+    }
+
+    public static async Task<int> ReplayEventsAsync(
+        IdentityDbContext dbContext,
+        string product,
+        long fromPosition,
+        long? toPosition)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        var actor = await ResolveAuthenticatedCliActorAsync(dbContext);
+        await using var dataSource = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        var store = new EventOutboxAdminStore(dataSource, TimeProvider.System);
+        var result = await store.ReplayAsync(product, fromPosition, toPosition, actor, CancellationToken.None);
+        if (result.IsError)
+        {
+            Console.Error.WriteLine($"Replay failed: {result.FirstError.Code} - {result.FirstError.Description}");
+            return 1;
+        }
+
+        Console.WriteLine(
+            $"Requeued {result.Value.RequeuedCount} outbox events for '{result.Value.Product}' from position {result.Value.FromPosition}.");
+        return 0;
+    }
+
+    public static async Task<int> SetDeliveryControlAsync(
+        IdentityDbContext dbContext,
+        string scopeKind,
+        string scopeKey,
+        bool enabled,
+        string reason)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            Console.Error.WriteLine("A non-empty --reason is required.");
+            return 2;
+        }
+
+        var actor = await ResolveAuthenticatedCliActorAsync(dbContext);
+        await using var dataSource = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        var store = new EventOutboxAdminStore(dataSource, TimeProvider.System);
+        var result = await store.SetDeliveryControlAsync(
+            scopeKind,
+            scopeKey,
+            enabled,
+            actor,
+            reason,
+            CancellationToken.None);
+        if (result.IsError)
+        {
+            Console.Error.WriteLine($"Delivery control update failed: {result.FirstError.Code} - {result.FirstError.Description}");
+            return 1;
+        }
+
+        var control = result.Value;
+        Console.WriteLine(
+            $"Delivery control {control.ScopeKind}:{control.ScopeKey} set to {control.Enabled} by {control.UpdatedBy}.");
+        return 0;
     }
 }

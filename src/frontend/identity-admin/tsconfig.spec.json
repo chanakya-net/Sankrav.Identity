@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "types": [
+      "vitest/globals"
+    ]
+  },
+  "files": [],
+  "include": [
+    "src/**/*.spec.ts",
+    "../shared/ui/src/**/*.spec.ts"
+  ]
+}

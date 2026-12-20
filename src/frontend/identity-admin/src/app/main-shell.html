@@ -1,0 +1,97 @@
+<div class="layout">
+  <aside>
+    <div class="brand">
+      <img class="day" src="/brand/logo.svg" alt="Sankrav Identity" /><img
+        class="night"
+        src="/brand/logo-on-dark.svg"
+        alt="Sankrav Identity"
+      />
+    </div>
+    @if (session.current()) {
+      <nav aria-label="Operator navigation">
+        @for (item of nav(); track item.key) {
+          <a [href]="'#/' + item.key" [attr.aria-current]="area()?.key === item.key ? 'page' : null">
+            <svg [lucideIcon]="item.icon" [size]="18" aria-hidden="true" />{{ item.label }}</a
+          >
+        }
+        @if (portal(); as href) {
+          <a class="portal" [href]="href" rel="noopener noreferrer" target="_blank">
+            <svg lucideCircleUserRound [size]="18" aria-hidden="true" />Account portal</a
+          >
+        }
+      </nav>
+    }
+    <section class="appearance">
+      <h2>Appearance</h2>
+      <ib-theme-toggle
+        mode="segmented"
+        [appearanceLabel]="'appearance' | transloco"
+        ariaLabel="Brightness"
+        [modeLabel]="'mode' | transloco"
+        [paletteLabel]="'palette' | transloco"
+        [lightLabel]="'light' | transloco"
+        [darkLabel]="'dark' | transloco"
+        [systemLabel]="'system' | transloco"
+      />
+    </section>
+  </aside>
+  <main>
+    @if (!session.ready()) {
+      <p role="status">Checking your operator session…</p>
+    } @else if (session.current(); as operator) {
+      <header>
+        <h1>{{ area()?.title ?? 'Operator access' }}</h1>
+        <div class="tools">
+          <span>{{ operator.environment }}</span
+          ><strong>{{ operator.name }}</strong>
+          <button ibButton variant="outline" size="sm" (click)="session.logout()">Sign out</button>
+        </div>
+      </header>
+      @if (area()) {
+        @if (feature.error()) {
+          <button ibButton (click)="feature.reload()">Retry workspace</button>
+        } @else if (feature.value(); as component) {
+          <ng-container *ngComponentOutlet="component; inputs: arguments()" />
+        } @else {
+          <p role="status">Loading workspace…</p>
+        }
+      } @else {
+        <p role="alert">You have no active operator permissions. Contact your administrator.</p>
+      }
+    } @else {
+      <div class="entry">
+        <h1>Operator sign-in</h1>
+        @if (session.error()) {
+          <p role="alert">{{ session.error() }}</p>
+        }
+        @if (session.retryLogout()) {
+          <button ibButton (click)="session.logout()" [disabled]="session.busy()">Retry sign-out</button>
+        } @else {
+          <form (submit)="submit($event, name, password, code)">
+            <label>Operator ID<input #name name="operator" required autocomplete="username" maxlength="128" /></label>
+            <label
+              >Password<input
+                #password
+                name="password"
+                required
+                type="password"
+                autocomplete="current-password"
+                maxlength="256"
+            /></label>
+            <label
+              >Authenticator code<input
+                #code
+                name="code"
+                required
+                inputmode="numeric"
+                pattern="[0-9]{6}"
+                maxlength="6"
+                autocomplete="one-time-code"
+            /></label>
+            <button ibButton variant="primary" [disabled]="session.busy()">Sign in</button>
+          </form>
+        }
+      </div>
+    }
+  </main>
+</div>

@@ -210,4 +210,34 @@ public sealed class WorkerIntegrationTests(SharedPostgresFixture fixture) : IDis
 
         Assert.Equal(2L, retriedCount);
     }
+
+    [Fact]
+    public async Task EventDeliveryWorker_ListensToNotifyChannelsAndWakesWithoutError()
+    {
+        var workerSecretsPath = Path.Combine(_tempDir, "worker-events.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, workerSecretsPath: workerSecretsPath);
+        await using var factory = new IdentityWorkerFactory(
+            db.WorkerRuntimeConnectionString,
+            workerSecretsPath,
+            db.LatestMigrationId);
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+
+        await Task.Delay(150);
+        await using (var conn = new NpgsqlConnection(db.HostRuntimeConnectionString))
+        {
+            await conn.OpenAsync();
+            const string notifySql = """
+                SELECT pg_notify('identity_event_key_registry_changed', '1'),
+                       pg_notify('identity_client_registry_changed', '1'),
+                       pg_notify('identity_event_outbox_ready', '1');
+                """;
+            await using var cmd = new NpgsqlCommand(notifySql, conn);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        await Task.Delay(250);
+        var eventWorker = factory.Services.GetRequiredService<EventDeliveryWorkerService>();
+        Assert.Equal(0, await eventWorker.RunSingleCycleAsync(CancellationToken.None));
+    }
 }

@@ -43,6 +43,16 @@ public static class QueryBudgets
     public const int PortalAddEmailStartPost = 2; // validation + 1 Stage 3 contact challenge batch
     public const int PortalAddEmailConfirmPost = 2; // validation + 1 Stage 3 contact verify transaction
     public const int PortalSignOutActionPost = 2; // validation + 1 session/everywhere command
+    public const int Stage6StatusQuery = 1; // 1 compiled projected read, 0 writes (batch 1..200)
+    public const int Stage6SessionValidate = 1; // 1 statement with conditional touch
+    public const int Stage6SignOutHere = 1; // 1 atomic revoke + tombstone + outbox + audit
+    public const int Stage6SignOutEverywhere = 1; // 1 set-based revoke + tombstones + outbox + audit
+    public const int Stage6BackendTerminate = 1; // 1 caller-scoped revoke + tombstone + outbox + audit
+    public const int Stage6Signal = 1; // 1 link check + idempotent receipt + mutation + audit
+    public const int Stage6SnapshotPage = 1; // 1 keyset page streamed to response
+    public const int Stage6WorkerDeliveryCycle = 2; // 1 SKIP LOCKED claim + 1 set-based result update
+    public const int Stage6Replay = 1; // 1 set-based requeue update
+    public const int Stage6CleanupChunk = 1; // 1 bounded chunk delete for tombstones & delivered outbox
 
     public static void AssertWithinBudget(string operationName, int actualCount, int maxBudget)
     {

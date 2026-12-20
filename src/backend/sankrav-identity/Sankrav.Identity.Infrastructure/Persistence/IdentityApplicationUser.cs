@@ -6,6 +6,7 @@ public sealed class IdentityApplicationUser : IdentityUser<Guid>
 {
     public long SecurityRevision { get; private set; } = 1;
     public long ProfileVersion { get; private set; } = 1;
+    public long ContactVersion { get; private set; }
     public string Status { get; private set; } = "pending";
     public string Language { get; private set; } = "en";
     public bool ProtectedRecovery { get; private set; }

@@ -53,6 +53,36 @@ internal sealed class PortalStore(
               "UpdatedAtUtc" = @now
           WHERE "Id" = @actor AND "Status" = 'active'
           RETURNING "Id" AS actor, "ProfileVersion" AS version, security_revision AS revision
+        ), affected_products AS MATERIALIZED (
+          SELECT DISTINCT product
+          FROM (
+            SELECT l.product FROM public.identity_product_links l
+            JOIN updated u ON l.actor = u.actor
+            WHERE l.state = 'active'
+            UNION
+            SELECT b.product FROM public.identity_session_client_bindings b
+            JOIN updated u ON b.subject = u.actor
+            WHERE b.product <> '' AND b.revoked_at_utc IS NULL
+          ) src
+          ORDER BY product
+        ), bumped_counters AS (
+          INSERT INTO public.identity_product_stream_counters (product, last_position, updated_at_utc)
+          SELECT ap.product, 1, @now
+          FROM affected_products ap
+          ON CONFLICT (product) DO UPDATE
+          SET last_position = public.identity_product_stream_counters.last_position + 1,
+              updated_at_utc = EXCLUDED.updated_at_utc
+          RETURNING product, last_position
+        ), outbox_rows AS (
+          INSERT INTO public.identity_event_outbox
+            (id, product, stream_position, actor, event_type, occurred_at_utc, payload_version,
+             payload_json, priority, origin_product, logout_scope, logout_sid, status, attempts, next_attempt_at_utc)
+          SELECT
+            gen_random_uuid(), bc.product, bc.last_position, u.actor, 'ProfileChanged', @now, 1,
+            json_build_object('profileVersion', u.version)::text, 10, NULL, NULL, NULL, 'pending', 0, @now
+          FROM updated u
+          CROSS JOIN bumped_counters bc
+          RETURNING id
         ), ev AS (
           INSERT INTO public.account_event (actor, event_type, revision, recorded)
           SELECT actor, 'ProfileChanged', revision, @now FROM updated
@@ -60,7 +90,12 @@ internal sealed class PortalStore(
           INSERT INTO public.account_audit (actor, method, outcome, recorded)
           SELECT actor, 'profile', 'updated', @now FROM updated
         )
-        SELECT version FROM updated
+        SELECT version
+        FROM updated
+        LEFT JOIN LATERAL (
+          SELECT pg_notify('identity_event_outbox_ready', '1')
+          WHERE EXISTS (SELECT 1 FROM outbox_rows)
+        ) _notify ON true
         """;
 
     internal const string SecurityOverviewSql = """

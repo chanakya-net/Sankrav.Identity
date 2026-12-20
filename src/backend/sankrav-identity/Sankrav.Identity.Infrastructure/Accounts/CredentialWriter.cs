@@ -3,7 +3,9 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using NpgsqlTypes;
 using Sankrav.Identity.Application.Accounts;
+using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Application.Portal;
+using Sankrav.Identity.Infrastructure.Events;
 
 namespace Sankrav.Identity.Infrastructure.Accounts;
 
@@ -13,44 +15,14 @@ internal sealed class CredentialWriter(
     NpgsqlDataSource database,
     AccountLimits limits,
     AccountSecrets secrets,
-    IOptions<AccountOptions> options)
+    IOptions<AccountOptions> options,
+    IOptions<SessionsEventsOptions>? eventsOptions = null)
 {
-    private const string Consume = """
-        WITH target AS MATERIALIZED (
-          SELECT actor,pending_hash FROM account_challenge WHERE id=@id AND purpose=@purpose
-        ),
-        """ + AccountLimits.Counters + """
-        , subject AS MATERIALIZED (
-          SELECT u."Id" AS actor,u.security_revision,u."Status",u."ProtectedRecovery",u."TwoFactorEnabled"
-          FROM "AspNetUsers" u
-          JOIN target t ON u."Id"=t.actor CROSS JOIN gate
-          WHERE allowed AND u."Status" IN ('pending','active')
-            AND (@purpose<>'Change' OR (u."Id"=@owner AND u.security_revision=@rev))
-          FOR UPDATE OF u
-        ), attempted AS (
-          UPDATE account_challenge h SET attempts=attempts+1,
-            pending_hash=CASE WHEN attempts+1<@max AND NOT(
-              (code_until>@now AND digest=@digest) OR coalesce(link_digest=@digest,false)) THEN h.pending_hash END,
-            consumed=CASE WHEN attempts+1>=@max OR
-            ((@purpose<>'Reset' AND code_until>@now AND digest=@digest) OR link_digest=@digest) THEN @now END
-          FROM subject s,account_contact c
-          WHERE h.id=@id AND h.actor=s.actor AND h.revision=s.security_revision AND h.contact=c.id AND c.actor=s.actor
-            AND h.consumed IS NULL AND h.expires>@now AND h.attempts<@max AND c.purpose='login'
-            AND ((s."Status"='pending' AND c.state='pending' AND @purpose IN ('Phone','Enrollment'))
-              OR (s."Status"='active' AND ((c.state='verified' AND @purpose IN ('Phone','Reset'))
-                OR (c.state='pending' AND @purpose='Change'))))
-            AND (c.kind<>'phone' OR (@smsOn AND EXISTS(
-              SELECT FROM identity_feature_switches WHERE name='sms_delivery' AND enabled)))
-            AND NOT EXISTS(SELECT FROM account_quarantine q WHERE q.kind=c.kind AND q.normalized=c.normalized)
-          RETURNING h.actor,h.contact,(SELECT pending_hash FROM target) AS pending_hash,h.revision,h.consumed,
-            c.kind,s."Status",s."ProtectedRecovery",s."TwoFactorEnabled",
-            ((@purpose<>'Reset' AND code_until>@now AND digest=@digest) OR coalesce(link_digest=@digest,false)) AS valid
-        ), accepted AS (
-          SELECT * FROM attempted WHERE valid AND NOT ("ProtectedRecovery" AND "Status"='pending')
-        ), purge AS (
-          DELETE FROM account_delivery WHERE challenge=@id AND EXISTS(SELECT FROM attempted WHERE consumed IS NOT NULL)
-        ),
-        """;
+    private TimeSpan TombstoneRetention =>
+        (eventsOptions?.Value ?? new SessionsEventsOptions()).TombstoneRetention;
+    private const string Consume = CredentialWriterFragments.Consume;
+    private const string Consequences = CredentialWriterFragments.Consequences;
+    private const string VerificationResult = CredentialWriterFragments.VerificationResult;
 
     private const string Confirm = """
         retired AS (
@@ -67,10 +39,11 @@ internal sealed class CredentialWriter(
             "PasswordHash"=coalesce(a.pending_hash,u."PasswordHash"),
             "PasswordEnrolledAtUtc"=CASE WHEN a.pending_hash IS NOT NULL THEN @now ELSE u."PasswordEnrolledAtUtc" END,
             "ProfileVersion"="ProfileVersion"+CASE WHEN @purpose='Change' THEN 1 ELSE 0 END,
+            contact_version=contact_version+CASE WHEN @purpose IN ('Change','Enrollment') THEN 1 ELSE 0 END,
             "SecurityStamp"=CASE WHEN @rotate THEN @stamp ELSE "SecurityStamp" END,
             security_revision=security_revision+CASE WHEN @rotate THEN 1 ELSE 0 END
           FROM accepted a JOIN verified v ON v.id=a.contact WHERE u."Id"=a.actor
-          RETURNING u."Id" AS actor,u.security_revision AS revision
+          RETURNING u."Id" AS actor,u.security_revision AS revision,u."ProfileVersion" AS profile_version,u.contact_version
         ),
         """;
 
@@ -81,58 +54,8 @@ internal sealed class CredentialWriter(
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now,
             "LockoutLevel"=0,"LockoutEnd"=NULL,"AccessFailedCount"=0
           WHERE "Id"=@owner AND security_revision=@rev AND "Status"='active'
-          RETURNING "Id" AS actor,security_revision AS revision
+          RETURNING "Id" AS actor,security_revision AS revision,"ProfileVersion" AS profile_version,contact_version
         ),
-        """;
-
-    private const string Consequences = """
-        invalidated AS (
-          UPDATE account_challenge h SET consumed=@now,pending_hash=NULL FROM changed ch
-          WHERE h.actor=ch.actor AND h.id<>@id AND h.consumed IS NULL AND @rotate
-        ), removed AS (
-          DELETE FROM account_delivery d USING changed ch
-          WHERE d.actor=ch.actor AND d.challenge IS NOT NULL AND d.challenge<>@id AND @rotate
-        ), notices AS (
-          INSERT INTO account_delivery(id,actor,sms,payload,due,expires)
-          SELECT gen_random_uuid(),ch.actor,n.sms,n.payload,@now,@noticeUntil
-          FROM changed ch CROSS JOIN unnest(@noticeSms::bool[],@noticePayloads::bytea[]) AS n(sms,payload)
-          WHERE @rotate AND cardinality(@noticePayloads)>0
-          UNION ALL
-          SELECT gen_random_uuid(),c.actor,c.kind='phone',c.notice,@now,@noticeUntil
-          FROM account_contact c JOIN changed USING(actor)
-          WHERE c.state='verified' AND c.purpose='login' AND @rotate AND cardinality(@noticePayloads)=0
-        ), keep_session AS (
-          UPDATE identity_provider_sessions ps
-          SET security_revision=ch.revision, last_seen_at_utc=@now,
-            amr=CASE WHEN cardinality(@addAmr)>0
-              THEN ARRAY(SELECT DISTINCT m FROM unnest(ps.amr || @addAmr) AS m)
-              ELSE ps.amr END
-          FROM changed ch
-          WHERE @rotate AND @currentSid IS NOT NULL AND ps.session_id=@currentSid AND ps.actor=ch.actor AND ps.revoked_at_utc IS NULL
-        ), revoke_other_sessions AS (
-          UPDATE identity_provider_sessions ps
-          SET revoked_at_utc=@now, revocation_reason='revision_changed'
-          FROM changed ch
-          WHERE @rotate AND ps.actor=ch.actor AND ps.revoked_at_utc IS NULL
-            AND (@currentSid IS NULL OR ps.session_id<>@currentSid)
-        ), events AS (
-          INSERT INTO account_event(actor,event_type,revision,recorded)
-          SELECT actor,kind,revision,@now FROM changed CROSS JOIN unnest(@events) AS kind
-        )
-        """;
-
-    private const string VerificationResult = """
-        , enrolled AS (
-          INSERT INTO account_event(actor,event_type,revision,recorded)
-          SELECT a.actor,'ContactVerified',a.revision,@now FROM accepted a WHERE @purpose='Phone' AND a."Status"='pending'
-        ), audit AS (
-          INSERT INTO account_audit(actor,method,outcome,recorded)
-          SELECT (SELECT actor FROM attempted),@purpose,CASE WHEN EXISTS(SELECT FROM accepted) THEN 'confirmed' ELSE 'rejected' END,@now
-        )
-        SELECT coalesce(ch.actor,a.actor),coalesce(ch.revision,a.revision),
-          EXISTS(SELECT FROM attempted WHERE valid AND "ProtectedRecovery" AND "Status"='pending'),gate.allowed,
-          coalesce(a."TwoFactorEnabled",false)
-        FROM gate LEFT JOIN accepted a ON true LEFT JOIN changed ch ON true
         """;
 
     internal const string ConfirmMfaSql = """
@@ -158,7 +81,7 @@ internal sealed class CredentialWriter(
             mfa_failed_count=0,mfa_lockout_end_utc=NULL,mfa_lockout_level=0,
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now
           FROM factor f WHERE u."Id"=f.actor
-          RETURNING u."Id" AS actor,u.security_revision AS revision
+          RETURNING u."Id" AS actor,u.security_revision AS revision,u."ProfileVersion" AS profile_version,u.contact_version
         ),
         """ + Consequences + """
         , audit AS (
@@ -167,7 +90,7 @@ internal sealed class CredentialWriter(
         SELECT (SELECT revision FROM changed),
           EXISTS(SELECT 1 FROM identity_feature_switches WHERE name='mfa_enrollment_available' AND enabled),
           EXISTS(SELECT 1 FROM account_factor WHERE actor=@owner AND method='totp' AND state='active')
-        """;
+        """ + EventOutboxSql.NotifyOutboxFromClause;
 
     internal const string RegenerateRecoveryCodesSql = """
         WITH subject AS (
@@ -185,14 +108,14 @@ internal sealed class CredentialWriter(
           UPDATE "AspNetUsers" u SET
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now
           FROM subject s WHERE u."Id"=s.actor
-          RETURNING u."Id" AS actor,u.security_revision AS revision
+          RETURNING u."Id" AS actor,u.security_revision AS revision,u."ProfileVersion" AS profile_version,u.contact_version
         ),
         """ + Consequences + """
         , audit AS (
           INSERT INTO account_audit(actor,method,outcome,recorded) SELECT actor,'recovery_codes','regenerated',@now FROM changed
         )
         SELECT revision FROM changed
-        """;
+        """ + EventOutboxSql.NotifyOutboxLateralJoin;
 
     internal const string RemoveAuthenticatorSql = """
         WITH subject AS (
@@ -211,14 +134,14 @@ internal sealed class CredentialWriter(
             mfa_failed_count=0,mfa_lockout_end_utc=NULL,mfa_lockout_level=0,
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now
           FROM revoked rv WHERE u."Id"=rv.actor
-          RETURNING u."Id" AS actor,u.security_revision AS revision
+          RETURNING u."Id" AS actor,u.security_revision AS revision,u."ProfileVersion" AS profile_version,u.contact_version
         ),
         """ + Consequences + """
         , audit AS (
           INSERT INTO account_audit(actor,method,outcome,recorded) SELECT actor,'totp','removed',@now FROM changed
         )
         SELECT revision FROM changed
-        """;
+        """ + EventOutboxSql.NotifyOutboxLateralJoin;
 
     // Last-method guard (Sequence diagram 4): check and removal execute in one locked statement.
     internal const string RemoveSignInMethodSql = """
@@ -251,47 +174,98 @@ internal sealed class CredentialWriter(
           UPDATE "AspNetUsers" u SET
             "PasswordHash"=CASE WHEN @method='password' THEN NULL ELSE u."PasswordHash" END,
             "PasswordRevokedAtUtc"=CASE WHEN @method='password' THEN @now ELSE u."PasswordRevokedAtUtc" END,
+            contact_version=contact_version+CASE WHEN @method<>'password' THEN 1 ELSE 0 END,
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now
           FROM allowed a WHERE u."Id"=a.actor
-          RETURNING u."Id" AS actor,u.security_revision AS revision
+          RETURNING u."Id" AS actor,u.security_revision AS revision,u."ProfileVersion" AS profile_version,u.contact_version
         ),
         """ + Consequences + """
         , audit AS (
           INSERT INTO account_audit(actor,method,outcome,recorded) SELECT actor,@method,'removed',@now FROM changed
         )
         SELECT revision FROM changed
+        """ + EventOutboxSql.NotifyOutboxLateralJoin;
+
+    internal const string WithdrawContactVerificationSql = WithdrawalPrefix + " u.\"PasswordHash\" IS NOT NULL " + WithdrawalEffects;
+    internal const string OperatorWithdrawalSql =
+        WithdrawalPrefix + " (SELECT has_password FROM admin.login_methods WHERE id=u.\"Id\") " + WithdrawalEffects;
+    private const string WithdrawalPrefix = """
+        WITH subject AS (
+          SELECT u."Id" AS actor, u."Status" AS status,
         """;
+    private const string WithdrawalEffects = """
+        AS has_pw,
+            (SELECT count(*) FROM public.account_contact c
+             WHERE c.actor = u."Id" AND c.state = 'verified' AND c.purpose = 'login' AND c.kind = 'phone') AS phones,
+            (SELECT count(*) FROM public.account_contact c
+             WHERE c.actor = u."Id" AND c.state = 'verified' AND c.purpose = 'login' AND c.kind = 'email') AS emails
+          FROM public."AspNetUsers" u
+          WHERE u."Id" = @owner AND u."Status" IN ('active', 'disabled')
+          FOR UPDATE OF u
+        ), target_contact AS (
+          SELECT c.id, c.kind, c.purpose
+          FROM public.account_contact c
+          JOIN subject s ON c.actor = s.actor
+          WHERE c.id = @contactId AND c.state = 'verified'
+        ), allowed AS (
+          SELECT s.actor, tc.id AS contact_id,
+            (tc.kind = 'email' AND tc.purpose = 'login' AND s.emails - 1 <= 0) AS clear_email_confirmed,
+            (tc.kind = 'phone' AND tc.purpose = 'login' AND s.phones - 1 <= 0) AS clear_phone_confirmed
+          FROM subject s
+          JOIN target_contact tc ON true
+          WHERE tc.purpose <> 'login'
+             OR s.status = 'disabled'
+             OR (tc.kind = 'email' AND ((s.emails - 1 >= 1 AND s.has_pw) OR s.phones >= 1))
+             OR (tc.kind = 'phone' AND ((s.phones - 1 >= 1) OR (s.has_pw AND s.emails >= 1)))
+        ), retired AS (
+          UPDATE public.account_contact c
+          SET state = 'retired', revision = c.revision + 1
+          FROM allowed a
+          WHERE c.id = a.contact_id AND c.actor = a.actor
+          RETURNING c.actor
+        ), changed AS (
+          UPDATE public."AspNetUsers" u
+          SET contact_version = u.contact_version + 1,
+              security_revision = u.security_revision + 1,
+              "SecurityStamp" = @stamp,
+              "EmailConfirmed" = CASE WHEN a.clear_email_confirmed THEN false ELSE u."EmailConfirmed" END,
+              "PhoneNumberConfirmed" = CASE WHEN a.clear_phone_confirmed THEN false ELSE u."PhoneNumberConfirmed" END,
+              "UpdatedAtUtc" = @now
+          FROM allowed a
+          JOIN retired r ON r.actor = a.actor
+          WHERE u."Id" = a.actor
+          RETURNING u."Id" AS actor, u.security_revision AS revision, u."ProfileVersion" AS profile_version, u.contact_version
+        ),
+        """ + Consequences + """
+        , audit AS (
+          INSERT INTO public.account_audit (actor, method, outcome, recorded)
+          SELECT actor, 'contact', @auditOutcome, @now FROM changed
+        )
+        SELECT contact_version FROM changed
+        """ + EventOutboxSql.NotifyOutboxLateralJoin;
 
     internal const string SignOutEverywhereSql = """
         WITH subject AS (
-          SELECT u."Id" AS actor FROM "AspNetUsers" u
-          WHERE u."Id"=@owner AND u.security_revision=@rev AND u."Status"='active'
+          SELECT u."Id" AS actor,
+            (u."EmailConfirmed" OR u."PhoneNumberConfirmed" OR EXISTS (
+              SELECT 1 FROM public.account_contact c
+              WHERE c.actor = u."Id" AND c.state = 'verified' AND c.purpose = 'login'
+            )) AS has_verified_contact
+          FROM public."AspNetUsers" u
+          WHERE u."Id"=@owner AND (@rev IS NULL OR u.security_revision=@rev)
+            AND u."Status"=ANY(@allowed_statuses::text[])
           FOR UPDATE OF u
         ), changed AS (
-          UPDATE "AspNetUsers" u SET
+          UPDATE public."AspNetUsers" u SET
+            "Status"=CASE
+              WHEN @next_status = 'active' AND NOT s.has_verified_contact THEN 'pending'
+              ELSE COALESCE(@next_status,u."Status")
+            END,
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now
           FROM subject s WHERE u."Id"=s.actor
-          RETURNING u."Id" AS actor,u.security_revision AS revision
-        ), revoked_sessions AS (
-          UPDATE identity_provider_sessions ps SET revoked_at_utc=@now,revocation_reason='sign_out_everywhere'
-          FROM changed ch WHERE ps.actor=ch.actor AND ps.revoked_at_utc IS NULL
-          RETURNING ps.session_id
-        ), revoked_bindings AS (
-          UPDATE identity_session_client_bindings b SET revoked_at_utc=COALESCE(b.revoked_at_utc,@now)
-          FROM changed ch WHERE b.subject=ch.actor AND b.revoked_at_utc IS NULL
-          RETURNING b.client_id
-        ), events AS (
-          INSERT INTO account_event(actor,event_type,revision,recorded)
-          SELECT actor,'SecurityRevisionChanged',revision,@now FROM changed
-        ), audit AS (
-          INSERT INTO account_audit(actor,method,outcome,recorded)
-          SELECT actor,'session','sign_out_everywhere',@now FROM changed
+          RETURNING u."Id" AS actor,u."Status" AS status,u.security_revision AS revision
         )
-        SELECT ch.revision,
-          (SELECT count(*)::int FROM revoked_sessions),
-          COALESCE((SELECT array_agg(DISTINCT client_id) FROM revoked_bindings), ARRAY[]::text[])
-        FROM changed ch
-        """;
+        """ + EventOutboxSql.RevisionTransitionConsequencesFragment;
 
     internal async Task<(Authentication? Result, bool Review, bool Limited)> ConsumeAsync(
         Proof proof,
@@ -333,7 +307,7 @@ internal sealed class CredentialWriter(
               INSERT INTO account_audit(actor,method,outcome,recorded) SELECT actor,'password','changed',@now FROM changed
             )
             SELECT EXISTS(SELECT FROM changed)
-            """;
+            """ + EventOutboxSql.NotifyOutboxFromClause;
         await using var cmd = database.CreateCommand(sql);
         var p = cmd.Parameters;
         p.AddWithValue("now", now);
@@ -434,32 +408,73 @@ internal sealed class CredentialWriter(
         DateTimeOffset now,
         CancellationToken token)
     {
-        await using var cmd = database.CreateCommand(SignOutEverywhereSql);
+        var req = new RevisionTransitionWrite(
+            actor, expectedRevision, ["active"], null, RevokeSessions: true, DisconnectLinks: false,
+            "sign_out_everywhere", "SecurityRevisionChanged", 1, "subject", "session", "sign_out_everywhere");
+        var res = await ExecuteRevisionTransitionAsync(req, now, token);
+        return res is null ? null : (res.Value.Revision, res.Value.RevokedSessions, res.Value.ClientIds);
+    }
+
+    internal Task<long?> WithdrawContactVerificationAsync(
+        Guid actor,
+        Guid contactId,
+        string auditOutcome,
+        DateTimeOffset now,
+        CancellationToken token) =>
+        EventOutboxSql.ExecuteWithDeadlockRetryAsync(
+            async () =>
+            {
+                await using var cmd = database.CreateCommand(WithdrawContactVerificationSql);
+                BindWithdrawal(cmd, actor, contactId, auditOutcome, now, TombstoneRetention);
+                var scalar = await cmd.ExecuteScalarAsync(token);
+                return scalar is long version ? version : (long?)null;
+            },
+            token);
+
+    internal Task<(long Revision, int RevokedSessions, string[] ClientIds, string Status)?> ExecuteRevisionTransitionAsync(
+        RevisionTransitionWrite req,
+        DateTimeOffset now,
+        CancellationToken token) =>
+        EventOutboxSql.ExecuteWithDeadlockRetryAsync(
+            async () =>
+            {
+                await using var cmd = database.CreateCommand(SignOutEverywhereSql);
+                LifecycleCommand.BindTransition(cmd, req, now, TombstoneRetention);
+                await using var reader = await cmd.ExecuteReaderAsync(token);
+                return await reader.ReadAsync(token)
+                    ? (reader.GetInt64(0), reader.GetInt32(1), reader.GetFieldValue<string[]>(2), reader.GetString(3))
+                    : ((long, int, string[], string)?)null;
+            },
+            token);
+
+    internal static void BindWithdrawal(
+        NpgsqlCommand cmd, Guid actor, Guid contactId, string auditOutcome, DateTimeOffset now, TimeSpan retention)
+    {
         var p = cmd.Parameters;
         p.AddWithValue("now", now);
         p.AddWithValue("owner", actor);
-        p.AddWithValue("rev", expectedRevision);
-        p.AddWithValue("stamp", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
-        await using var reader = await cmd.ExecuteReaderAsync(token);
-        if (!await reader.ReadAsync(token))
-        {
-            return null;
-        }
-
-        return (reader.GetInt64(0), reader.GetInt32(1), reader.GetFieldValue<string[]>(2));
+        p.AddWithValue("contactId", contactId);
+        p.AddWithValue("auditOutcome", auditOutcome);
+        BindChanges(p, new(
+            Guid.Empty, now, true, ["VerificationWithdrawn", "SecurityRevisionChanged"],
+            ExcludeNoticeContactId: contactId), retention);
     }
 
-    private static void BindChanges(NpgsqlParameterCollection p, ChangeBinding b)
+    private void BindChanges(NpgsqlParameterCollection p, ChangeBinding b) => BindChanges(p, b, TombstoneRetention);
+
+    private static void BindChanges(NpgsqlParameterCollection p, ChangeBinding b, TimeSpan retention)
     {
         p.AddWithValue("id", b.Id);
         p.AddWithValue("stamp", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
         p.AddWithValue("rotate", b.Rotate);
         p.AddWithValue("noticeUntil", b.Now.AddHours(1));
+        p.AddWithValue("retainUntil", b.Now.Add(retention));
         p.AddWithValue("events", NpgsqlDbType.Array | NpgsqlDbType.Text, b.Events);
         p.AddWithValue("currentSid", NpgsqlDbType.Varchar, (object?)b.CurrentSessionId ?? DBNull.Value);
         p.AddWithValue("addAmr", NpgsqlDbType.Array | NpgsqlDbType.Text, b.AddAmr ?? []);
         p.AddWithValue("noticeSms", NpgsqlDbType.Array | NpgsqlDbType.Boolean, b.NoticeSms ?? []);
         p.AddWithValue("noticePayloads", NpgsqlDbType.Array | NpgsqlDbType.Bytea, b.NoticePayloads ?? []);
+        p.AddWithValue("excludeNoticeContactId", NpgsqlDbType.Uuid, (object?)b.ExcludeNoticeContactId ?? DBNull.Value);
     }
 
     private readonly record struct ChangeBinding(
@@ -470,13 +485,6 @@ internal sealed class CredentialWriter(
         string? CurrentSessionId = null,
         string[]? AddAmr = null,
         bool[]? NoticeSms = null,
-        byte[][]? NoticePayloads = null);
+        byte[][]? NoticePayloads = null,
+        Guid? ExcludeNoticeContactId = null);
 }
-
-internal sealed record MfaEnrollWriteParams(
-    long MatchedStep,
-    byte[][] RecoveryDigests,
-    DateTimeOffset Now,
-    string? CurrentSessionId = null,
-    bool[]? NoticeSms = null,
-    byte[][]? NoticePayloads = null);

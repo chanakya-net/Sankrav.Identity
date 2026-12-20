@@ -80,3 +80,35 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "signing_key_degraded"
     action_groups = [var.monitor_action_group_id]
   }
 }
+
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "event_delivery_degraded" {
+  count                 = var.enable_signing_key_log_alert ? 1 : 0
+  name                  = "identity-${var.environment}-worker-event-delivery-degraded"
+  resource_group_name   = azurerm_resource_group.identity.name
+  location              = azurerm_resource_group.identity.location
+  scopes                = [azurerm_log_analytics_workspace.identity.id]
+  description           = "Alerts when Worker reports event outbox lag, quarantined events, repeated failure escalation, or missing signing/issuer config."
+  severity              = 1
+  evaluation_frequency  = "PT1M"
+  window_duration       = "PT5M"
+  skip_query_validation = true
+
+  criteria {
+    query                   = <<-KQL
+      ContainerAppConsoleLogs_CL
+      | where ContainerAppName_s == "${azurerm_container_app.worker.name}"
+      | where Log_s has_any ("Event outbox lag alert", "Event outbox quarantine alert", "Event delivery escalated", "signing_key_unavailable", "issuer_unconfigured")
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  action {
+    action_groups = [var.monitor_action_group_id]
+  }
+}

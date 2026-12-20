@@ -1,5 +1,6 @@
 using ErrorOr;
 using Sankrav.Identity.Application.Accounts;
+using Sankrav.Identity.Application.Events;
 
 namespace Sankrav.Identity.Application.Portal;
 
@@ -97,7 +98,8 @@ public sealed record DeviceSessionItem(
 public sealed record DevicesSnapshot(
     IReadOnlyList<DeviceSessionItem> Sessions,
     DateTimeOffset? NextCursorLastSeen,
-    string? NextCursorSessionId);
+    string? NextCursorSessionId,
+    IReadOnlyList<ProductLinkSummary>? ProductLinks = null);
 
 public sealed record UpdateProfileCommand(
     Guid AccountId,
@@ -228,7 +230,8 @@ public interface ISessionService
         Guid accountId,
         string targetSessionId,
         string reason,
-        CancellationToken ct);
+        CancellationToken ct,
+        string? originProduct = null);
     Task<ErrorOr<SignOutEverywhereResult>> SignOutEverywhereAsync(
         Guid accountId,
         long expectedRevision,

@@ -49,7 +49,9 @@ internal sealed class AccountCookie(
           u."EmailConfirmed" OR ec.original IS NOT NULL AS email_verified,
           CASE WHEN @client_id IS NOT NULL THEN EXISTS(
             SELECT 1 FROM public.identity_session_client_bindings b
+            LEFT JOIN public.identity_product_links l ON l.product = b.product AND l.actor = b.subject
             WHERE b.session_id = @sid AND b.client_id = @client_id AND b.revoked_at_utc IS NOT NULL
+              AND (l.state IS NULL OR l.state <> 'active' OR l.updated_at_utc < b.revoked_at_utc)
           ) ELSE false END AS binding_revoked,
           CASE WHEN @client_id IS NOT NULL THEN EXISTS(
             SELECT 1 FROM public.identity_session_client_bindings b
@@ -96,7 +98,8 @@ internal sealed class AccountCookie(
     {
         ArgumentNullException.ThrowIfNull(context);
         if (context.Request.Path.StartsWithSegments("/connect/token", StringComparison.OrdinalIgnoreCase)
-            || context.Request.Path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase))
+            || context.Request.Path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase))
         {
             context.RejectPrincipal();
             return;

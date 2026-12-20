@@ -1,28 +1,46 @@
 @page
 @model IndexModel
+@inject IPortalLocalizer Localizer
 @{
     ViewData["Title"] = Model.T("home.title");
     ViewData["WideLayout"] = true;
 }
 @if (Model.Profile is { } profile)
 {
-    <p>@Model.TF("home.welcome", string.IsNullOrWhiteSpace(profile.DisplayName) ? Model.T("brand.name") : profile.DisplayName)</p>
-    <p class="notice">@Model.T("home.shared_note")</p>
-    <div class="card">
-        <h2>@Model.T("nav.personal")</h2>
-        <p><strong>@profile.DisplayName</strong> · @profile.Language</p>
-        <a asp-page="/Account/PersonalDetails">@Model.T("nav.personal")</a>
-    </div>
-    <div class="card">
-        <h2>@Model.T("nav.security")</h2>
-        <a asp-page="/Account/Security">@Model.T("nav.security")</a>
-    </div>
-    <div class="card">
-        <h2>@Model.T("nav.devices")</h2>
-        <a asp-page="/Account/Devices">@Model.T("nav.devices")</a>
-    </div>
-    <div class="card">
-        <h2>@Model.T("nav.review")</h2>
-        <a asp-page="/Account/Review">@Model.T("nav.review")</a>
+    var name = string.IsNullOrWhiteSpace(profile.DisplayName) ? Model.T("brand.name") : profile.DisplayName;
+    var language = Localizer.SupportedLocales.FirstOrDefault(option => option.Code == profile.Language)?.NativeName ?? profile.Language;
+    <div class="home-grid">
+        <section class="account-links" aria-label="@Model.T("nav.home")">
+            @foreach (var (page, key) in new[] {
+                ("PersonalDetails", "personal"), ("Security", "security"), ("Devices", "devices"), ("Review", "review") })
+            {
+                <a asp-page="@("/Account/" + page)">
+                    <partial name="_AccountIcon" model="key" />
+                    <span><strong>@Model.T("nav." + key)</strong><small>@Model.T("home." + key)</small></span>
+                    <partial name="_AccountIcon" model="@("forward")" />
+                </a>
+            }
+        </section>
+        <section class="identity-summary" aria-label="@Model.T("nav.personal")">
+            <div class="identity-heading">
+                <svg aria-hidden="true" viewBox="0 0 230 175" fill="none" stroke="currentColor" stroke-width="1.4">
+                    @for (var n = -10; n < 24; n++)
+                    {
+                        <path d="M @(10-n*3) 200 C @(125-n*2) 100 @(28-n*3) @(32-n*4) 137 @(24-n*3) S @(175+n*3) @(178-n*3) 230 @(130-n*5)" />
+                    }
+                </svg>
+                <h2>@Model.TF("home.welcome", name)</h2>
+            </div>
+            <dl class="profile-facts">
+                @foreach (var contact in profile.Contacts)
+                {
+                    <dt>@Model.T("contact.kind." + contact.Kind)</dt>
+                    <dd>@contact.MaskedValue <small>@Model.T("contact.state." + contact.State)</small></dd>
+                }
+                <dt>@Model.T("nav.language")</dt>
+                <dd>@language</dd>
+            </dl>
+            <p>@Model.T("home.shared_note")</p>
+        </section>
     </div>
 }
