@@ -91,6 +91,10 @@ else
         </details>
     }
     <nav class="actions">
+        @if (Model.ShowPasskey)
+        {
+            <a asp-page="/Account/Passkeys" asp-route-login="true" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("passkey.login")</a>
+        }
         <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.create")</a>
         <a asp-page="/Account/ForgotPassword" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.forgot")</a>
         @if (Model.CancelRedirectUrl is not null && !string.IsNullOrWhiteSpace(Model.ProductDisplayName))

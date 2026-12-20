@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
@@ -18,46 +17,52 @@ public sealed class AdminProgram
         ConfigureBrowser(builder);
         var app = builder.Build();
         _ = app.Services.GetRequiredService<OperatorDirectory>();
-        MapRoutes(app);
+        AdminRoutes.Map(app);
         await app.RunAsync();
-    }
-
-    private static void MapRoutes(WebApplication app)
-    {
-        app.Use(ProtectAsync);
-        app.UseStaticFiles();
-        app.UseRateLimiter();
-        app.MapGet("/health/ready", ReadyAsync);
-        OperatorSessions.Map(app);
-        var api = app.MapGroup("/admin/v1").AddEndpointFilter(OperatorSessions.AuthorizeAsync);
-        OperatorSessions.MapAuthorized(api);
-        AccountDirectory.Map(api);
-        AccountCommands.Map(api);
-        OperatorAudit.Map(api);
-        WorkspaceEndpoints.Map(api);
     }
 
     private static void RegisterServices(WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
             builder.Configuration.GetConnectionString("IdentityDb") ?? throw new InvalidOperationException("Missing Admin DB.")));
+        builder.Services.AddKeyedSingleton("operator-auth", (_, _) => NpgsqlDataSource.Create(
+            builder.Configuration.GetConnectionString("OperatorAuthenticationDb")
+                ?? throw new InvalidOperationException("Missing operator authentication DB.")));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<OperatorContext>();
         builder.Services.AddSingleton<OperatorDirectory>();
         builder.Services.AddScoped<OperatorSessions>();
         builder.Services.AddScoped<AccountDirectory>();
+        builder.Services.AddScoped<CustomerSessions>();
         builder.Services.AddScoped<AccountCommands>();
         builder.Services.Configure<Sankrav.Identity.Application.Events.SessionsEventsOptions>(
             builder.Configuration.GetSection("SessionsEvents"));
     }
 
-    private static void ConfigureBrowser(WebApplicationBuilder builder)
+    private static void ConfigureDataProtection(WebApplicationBuilder builder)
     {
+        var protection = builder.Services.AddDataProtection().SetApplicationName("Sankrav.Identity.Admin");
         if (builder.Environment.IsEnvironment("Local"))
         {
-            builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo("/operator-keys"));
+            protection.PersistKeysToFileSystem(new DirectoryInfo("/operator-keys"));
+            return;
         }
-        builder.Services.AddDataProtection().SetApplicationName("Sankrav.Identity.Admin");
+        if (builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Test"))
+        {
+            return;
+        }
+        var sharedPath = builder.Configuration["OperatorDataProtection:SharedDirectory"];
+        var thumbprint = builder.Configuration["OperatorDataProtection:CertificateThumbprint"];
+        if (string.IsNullOrWhiteSpace(sharedPath) || string.IsNullOrWhiteSpace(thumbprint))
+        {
+            throw new InvalidOperationException("A shared, encrypted operator key ring is required.");
+        }
+        protection.PersistKeysToFileSystem(new DirectoryInfo(sharedPath)).ProtectKeysWithCertificate(thumbprint);
+    }
+
+    private static void ConfigureBrowser(WebApplicationBuilder builder)
+    {
+        ConfigureDataProtection(builder);
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-CSRF";
@@ -79,54 +84,10 @@ public sealed class AdminProgram
             options.AddPolicy("operator-login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+            options.AddPolicy("operator-step-up", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
         });
     }
 
-    private static async Task<IResult> ReadyAsync(NpgsqlDataSource database, CancellationToken ct)
-    {
-        await using var cmd = database.CreateCommand("SELECT 1 FROM admin.session LIMIT 1");
-        await cmd.ExecuteScalarAsync(ct);
-        return Results.Ok();
-    }
-
-    private static async Task ProtectAsync(HttpContext context, RequestDelegate next)
-    {
-        if (!context.Request.IsHttps)
-        {
-            context.Response.StatusCode = 400;
-            return;
-        }
-        var headers = context.Response.Headers;
-        headers.CacheControl = "no-store";
-        headers.XContentTypeOptions = "nosniff";
-        headers["Referrer-Policy"] = "no-referrer";
-        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
-        headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; " +
-            $"object-src 'none'; img-src 'self' data:; font-src 'self' data:; " +
-            $"style-src 'self' 'nonce-{nonce}'; script-src 'self' 'nonce-{nonce}'";
-        var path = context.Request.Path.Value ?? "/";
-        if (HttpMethods.IsGet(context.Request.Method) && !context.Request.Path.StartsWithSegments("/admin/v1")
-            && !context.Request.Path.StartsWithSegments("/health") && (!Path.HasExtension(path) || path == "/index.html"))
-        {
-            var env = context.RequestServices.GetRequiredService<IWebHostEnvironment>();
-            var index = env.WebRootFileProvider.GetFileInfo("index.html").PhysicalPath;
-            if (index is null || !File.Exists(index))
-            {
-                context.Response.StatusCode = 404;
-                return;
-            }
-            var page = await File.ReadAllTextAsync(index, context.RequestAborted);
-            context.Response.ContentType = "text/html; charset=utf-8";
-            await context.Response.WriteAsync(page.Replace("__CSP_NONCE__", nonce, StringComparison.Ordinal), context.RequestAborted);
-            return;
-        }
-        try
-        {
-            await next(context);
-        }
-        catch (Exception e) when (!context.Response.HasStarted && e is NpgsqlException or TimeoutException)
-        {
-            context.Response.StatusCode = 503;
-        }
-    }
 }

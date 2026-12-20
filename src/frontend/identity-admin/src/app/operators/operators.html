@@ -1,0 +1,155 @@
+@if (store.error()) {
+  <p role="alert">{{ store.error() }}</p>
+}
+@if (store.notice()) {
+  <p role="status">{{ store.notice() }}</p>
+}
+<button ibButton variant="outline" (click)="store.load()" [disabled]="store.busy()">
+  {{ 'operators.refresh' | transloco }}
+</button>
+@if (area().key === 'operators') {
+  <identity-operator-invite-panel />
+  <identity-operator-recovery-panel />
+  <div class="table-scroll" tabindex="0" role="region" [attr.aria-label]="area().title">
+    <table>
+      <thead>
+        <tr>
+          <th>{{ 'operators.name' | transloco }}</th>
+          <th>{{ 'operators.state' | transloco }}</th>
+          <th>{{ 'operators.grants' | transloco }}</th>
+          <th>{{ 'operators.scope' | transloco }}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of store.operators(); track row.id) {
+          <tr>
+            <td>
+              {{ row.name }}
+              @if (row.protectedOperator) {
+                ({{ 'operators.protected' | transloco }})
+              }
+            </td>
+            <td>{{ row.state }}</td>
+            <td>{{ row.grants.join(', ') }}</td>
+            <td>{{ row.productScopes.join(', ') }}</td>
+            <td>
+              @if (!row.protectedOperator && row.id !== session.current()?.id && session.can('roles.propose')) {
+                <button ibButton (click)="select(row)">{{ 'operators.propose' | transloco }}</button>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (store.next(); as cursor) {
+    <button ibButton (click)="store.load(cursor)">{{ 'operators.next' | transloco }}</button>
+  }
+} @else {
+  <div class="table-scroll" tabindex="0" role="region" [attr.aria-label]="area().title">
+    <table>
+      <thead>
+        <tr>
+          <th>{{ 'operators.target' | transloco }}</th>
+          <th>{{ 'operators.change' | transloco }}</th>
+          <th>{{ 'operators.scope' | transloco }}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of store.proposals(); track row.id) {
+          <tr>
+            <td>
+              {{ row.targetName }}
+              @if (row.stale) {
+                ({{ 'operators.stale' | transloco }})
+              }
+            </td>
+            <td>{{ row.action }} {{ row.grants.join(', ') }}</td>
+            <td>{{ row.productScopes.join(', ') }}</td>
+            <td>
+              @if (
+                row.proposer !== session.current()?.id &&
+                row.target !== session.current()?.id &&
+                session.can('roles.approve')
+              ) {
+                <button ibButton (click)="review(row)">{{ 'operators.review' | transloco }}</button>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+@if (selected() || proposal()) {
+  <form (submit)="submit($event, password, code)">
+    @if (selected(); as row) {
+      <h2>{{ row.name }}</h2>
+      <label
+        >{{ 'operators.change' | transloco }}
+        <select #change (change)="action.set(change.value)">
+          <option value="grants">{{ 'operators.grants' | transloco }}</option>
+          <option value="suspend">{{ 'operators.suspend' | transloco }}</option>
+          <option value="reinstate">{{ 'operators.reinstate' | transloco }}</option>
+          <option value="retire">{{ 'operators.retire' | transloco }}</option>
+        </select>
+      </label>
+      @if (action() === 'grants') {
+        <fieldset class="grants">
+          <legend>{{ 'operators.grants' | transloco }}</legend>
+          @for (grant of store.catalog(); track grant) {
+            <label
+              ><input
+                type="checkbox"
+                #check
+                [checked]="grants().includes(grant)"
+                (change)="toggle(grant, check.checked)"
+              />{{ grant }}</label
+            >
+          }
+        </fieldset>
+        <label
+          >{{ 'operators.scope' | transloco }}<input #scope [value]="scopes()" (input)="scopes.set(scope.value)"
+        /></label>
+        <p>{{ 'operators.added' | transloco }} {{ added().join(', ') }}</p>
+        <p>{{ 'operators.removed' | transloco }} {{ removed().join(', ') }}</p>
+      }
+      <p>{{ 'operators.impact' | transloco }}</p>
+    }
+    @if (proposal(); as row) {
+      <p>{{ 'operators.owner' | transloco }} {{ row.proposerName }}</p>
+      <p>{{ 'operators.reason' | transloco }} {{ row.reason }}</p>
+      <p>
+        {{ 'operators.previous' | transloco }} {{ row.previousGrants.join(', ') }} · {{ row.previousScopes.join(', ') }}
+      </p>
+      <p>{{ 'operators.proposed' | transloco }} {{ row.grants.join(', ') }} · {{ row.productScopes.join(', ') }}</p>
+      <p>{{ 'operators.administrators' | transloco }} {{ row.administrators }}</p>
+      <label
+        >{{ 'operators.decision' | transloco }}
+        <select #outcome (change)="decision.set(outcome.value)">
+          @if (!row.stale) {
+            <option value="approved">{{ 'operators.approve' | transloco }}</option>
+          }
+          <option value="rejected">{{ 'operators.reject' | transloco }}</option>
+        </select>
+      </label>
+    }
+    <label
+      >{{ 'operators.reason' | transloco
+      }}<input #why required minlength="4" maxlength="120" (input)="reason.set(why.value)"
+    /></label>
+    <label
+      >{{ 'operators.password' | transloco }}<input #password type="password" required autocomplete="current-password"
+    /></label>
+    <label
+      >{{ 'operators.code' | transloco
+      }}<input #code required pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code"
+    /></label>
+    <button ibButton [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
+    <button ibButton type="button" variant="outline" (click)="selected.set(null); proposal.set(null)">
+      {{ 'operators.cancel' | transloco }}
+    </button>
+  </form>
+}

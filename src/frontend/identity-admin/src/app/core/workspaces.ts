@@ -9,6 +9,9 @@ import {
 import type { Workspace } from './contracts';
 export const areas = [
   { key: 'users', label: 'Users', title: 'User access', icon: LucideUsers.icon, headers: [] },
+  { key: 'operators', label: 'Operators', title: 'Operators', icon: LucideUsers.icon, headers: [] },
+  { key: 'roles', label: 'Roles', title: 'Roles and permissions', icon: LucideKeyRound.icon, headers: [] },
+  { key: 'cases', label: 'Cases', title: 'Support cases', icon: LucideScrollText.icon, headers: [] },
   {
     key: 'applications',
     label: 'Applications',

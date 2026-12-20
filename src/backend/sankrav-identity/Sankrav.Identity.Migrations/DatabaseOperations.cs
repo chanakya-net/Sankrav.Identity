@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Sankrav.Identity.Application.Features.FeatureSwitches.Commands.UpdateFeatureSwitch;
 using Sankrav.Identity.Infrastructure.Events;
+using Sankrav.Identity.Domain.Entities;
 using Sankrav.Identity.Infrastructure.Persistence;
 using Sankrav.Identity.Infrastructure.Secrets;
 
@@ -171,6 +172,14 @@ public static class DatabaseOperations
         string reason)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(name);
+        if (enabled && name.Trim() == FeatureSwitch.MfaCustomerMandatory
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("IDENTITY_MFA_RECOVERY_EVIDENCE_REF")))
+        {
+            Console.Error.WriteLine("Mandatory MFA activation requires reviewed lost-factor recovery evidence.");
+            return 2;
+        }
+
         var derivedActor = await ResolveAuthenticatedCliActorAsync(dbContext);
         var command = new UpdateFeatureSwitchCommand(name, enabled, derivedActor, reason);
         var validation = await new UpdateFeatureSwitchCommandValidator().ValidateAsync(command);
@@ -240,8 +249,11 @@ public static class DatabaseOperations
             """
             WITH changed AS (
               UPDATE public.identity_client_registrations
-              SET disabled = @disabled, updated_by = @actor, updated_at_utc = @now
+              SET disabled = @disabled, service_retained_during_publication=false, updated_by = @actor, updated_at_utc = @now
               WHERE client_id = @client_id
+                AND (@disabled OR management_authority='seed' OR EXISTS (
+                  SELECT 1 FROM public.identity_registration_activations a
+                  WHERE a.client_id=@client_id AND a.revision=identity_client_registrations.active_revision))
               RETURNING client_id
             ), audit AS (
               INSERT INTO public.account_audit (actor, method, outcome, recorded)

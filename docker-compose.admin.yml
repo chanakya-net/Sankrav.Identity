@@ -15,7 +15,6 @@ services:
     volumes:
       - ./.local-certs/preview/admin/runtime.json:/app/appsettings.Local.json:ro
       - ./.local-certs/preview/admin/server.pfx:/run/admin/server.pfx:ro
-      - ./src/frontend/identity-admin/dist/browser:/app/wwwroot:ro
       - operator_keys:/operator-keys
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]

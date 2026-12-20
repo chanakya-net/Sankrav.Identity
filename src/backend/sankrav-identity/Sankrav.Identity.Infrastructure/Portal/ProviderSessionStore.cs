@@ -44,9 +44,9 @@ internal sealed class ProviderSessionStore(
 {
     private TimeSpan TombstoneRetention =>
         (eventsOptions?.Value ?? new SessionsEventsOptions()).TombstoneRetention;
-    internal const string CreateSessionSql = """
+    internal const string CreateSessionSql = $"""
         WITH saved AS (
-          INSERT INTO public.identity_provider_sessions
+          INSERT INTO public.identity_provider_sessions AS ps
             (session_id, actor, auth_time_utc, amr, mode, device_label, created_at_utc,
              last_seen_at_utc, idle_expires_at_utc, absolute_expires_at_utc, security_revision)
           VALUES
@@ -59,8 +59,11 @@ internal sealed class ProviderSessionStore(
               last_seen_at_utc = EXCLUDED.last_seen_at_utc,
               idle_expires_at_utc = EXCLUDED.idle_expires_at_utc,
               security_revision = EXCLUDED.security_revision
-          WHERE public.identity_provider_sessions.actor = EXCLUDED.actor
-            AND public.identity_provider_sessions.revoked_at_utc IS NULL
+          WHERE ps.actor = EXCLUDED.actor
+            AND ps.revoked_at_utc IS NULL
+            AND ps.idle_expires_at_utc > @now
+            AND ps.absolute_expires_at_utc > @now
+            AND ({SessionLifetimePolicySql.Expiry}) > @now
           RETURNING session_id
         ), audit AS (
           INSERT INTO public.account_audit (actor, method, outcome, recorded)
@@ -69,18 +72,21 @@ internal sealed class ProviderSessionStore(
         SELECT EXISTS(SELECT 1 FROM saved)
         """;
 
-    internal const string UpgradeSessionSql = """
-        UPDATE public.identity_provider_sessions
+    internal const string UpgradeSessionSql = $"""
+        UPDATE public.identity_provider_sessions ps
         SET auth_time_utc = @now,
             amr = @amr,
             security_revision = @rev,
             last_seen_at_utc = @now
-        WHERE session_id = @sid AND actor = @actor AND revoked_at_utc IS NULL AND absolute_expires_at_utc > @now
+        WHERE session_id = @sid AND actor = @actor AND revoked_at_utc IS NULL
+          AND absolute_expires_at_utc > @now AND idle_expires_at_utc > @now
+          AND ({SessionLifetimePolicySql.Expiry}) > @now
         """;
 
-    internal const string GetDevicesKeysetSql = """
+    internal const string GetDevicesKeysetSql = $"""
         SELECT ps.session_id, ps.mode, ps.device_label, ps.auth_time_utc, ps.last_seen_at_utc,
-          ps.idle_expires_at_utc, ps.absolute_expires_at_utc, ps.amr,
+          LEAST(ps.idle_expires_at_utc, ({SessionLifetimePolicySql.Expiry})),
+          LEAST(ps.absolute_expires_at_utc, ({SessionLifetimePolicySql.Expiry})), ps.amr,
           COALESCE((
             SELECT json_agg(json_build_object(
               'clientId', b.client_id,
@@ -117,6 +123,7 @@ internal sealed class ProviderSessionStore(
           AND ps.revoked_at_utc IS NULL
           AND ps.idle_expires_at_utc > @now
           AND ps.absolute_expires_at_utc > @now
+          AND ({SessionLifetimePolicySql.Expiry}) > @now
           AND (@cursor_time IS NULL OR (ps.last_seen_at_utc, ps.session_id) < (@cursor_time, @cursor_sid))
         ORDER BY ps.last_seen_at_utc DESC, ps.session_id DESC
         LIMIT @page_limit
@@ -187,7 +194,7 @@ internal sealed class ProviderSessionStore(
           INSERT INTO public.account_audit (actor, method, outcome, recorded)
           SELECT actor, 'session', @reason, @now FROM revoked_session
         )
-        SELECT EXISTS(SELECT 1 FROM revoked_session)
+        SELECT EXISTS(SELECT 1 FROM revoked_session), ARRAY(SELECT id FROM outbox_rows ORDER BY id)
         FROM (SELECT 1) _anchor
         LEFT JOIN LATERAL (
           SELECT pg_notify('identity_event_outbox_ready', '1')
@@ -318,15 +325,8 @@ internal sealed class ProviderSessionStore(
                 async () =>
                 {
                     await using var cmd = database.CreateCommand(SignOutOneSessionSql);
-                    cmd.Parameters.AddWithValue("sid", targetSessionId);
-                    cmd.Parameters.AddWithValue("actor", accountId);
-                    cmd.Parameters.AddWithValue("now", now);
                     cmd.Parameters.AddWithValue("retain_until", now.Add(TombstoneRetention));
-                    cmd.Parameters.AddWithValue("reason", Truncate(reason, 64));
-                    cmd.Parameters.AddWithValue(
-                        "origin_product",
-                        NpgsqlDbType.Varchar,
-                        string.IsNullOrWhiteSpace(originProduct) ? DBNull.Value : originProduct.Trim().ToLowerInvariant());
+                    BindRevocation(cmd, accountId, targetSessionId, reason, now, originProduct);
                     return await cmd.ExecuteScalarAsync(ct) is true;
                 },
                 ct);
@@ -336,6 +336,24 @@ internal sealed class ProviderSessionStore(
         {
             return Errors.Portal.SessionsUnavailable;
         }
+    }
+
+    internal static void BindRevocation(
+        NpgsqlCommand cmd,
+        Guid accountId,
+        string targetSessionId,
+        string reason,
+        DateTimeOffset now,
+        string? originProduct)
+    {
+        cmd.Parameters.AddWithValue("sid", targetSessionId);
+        cmd.Parameters.AddWithValue("actor", accountId);
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("reason", Truncate(reason, 64));
+        cmd.Parameters.AddWithValue(
+            "origin_product",
+            NpgsqlDbType.Varchar,
+            string.IsNullOrWhiteSpace(originProduct) ? DBNull.Value : originProduct.Trim().ToLowerInvariant());
     }
 
     public async Task<ErrorOr<SignOutEverywhereResult>> SignOutEverywhereAsync(

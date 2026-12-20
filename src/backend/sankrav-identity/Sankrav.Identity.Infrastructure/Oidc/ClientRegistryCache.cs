@@ -31,6 +31,7 @@ public sealed partial class ClientRegistryCache(
     private sealed record RegistrySnapshot(
         Dictionary<string, ClientRegistration> ByClientId,
         Dictionary<string, ClientRegistration> ByApplicationId,
+        HashSet<string> ServiceClientIds,
         DateTimeOffset ExpiresAtUtc);
 
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
@@ -49,6 +50,29 @@ public sealed partial class ClientRegistryCache(
 
         var snapshot = await GetOrLoadSnapshotAsync(cancellationToken);
         return snapshot.ByClientId.TryGetValue(clientId.Trim(), out var found) ? found : null;
+    }
+
+    public async ValueTask<ClientAdmission?> FindForAdmissionAsync(string clientId, CancellationToken cancellationToken)
+    {
+        if (await FindByClientIdAsync(clientId, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        // Keep unknown-client traffic bounded by the cache; observe committed control changes for known clients.
+        const string sql = $"""
+            SELECT {SelectColumns},
+                admission_held OR EXISTS(SELECT 1 FROM public.identity_feature_switches WHERE name='client_emergency_disable' AND enabled),
+                EXISTS(SELECT 1 FROM public.identity_feature_switches WHERE name='mfa_customer_mandatory' AND enabled)
+            FROM public.identity_client_registrations
+            WHERE client_id = @client_id
+            """;
+        await using var cmd = databaseFactory().CreateCommand(sql);
+        cmd.Parameters.AddWithValue("client_id", clientId.Trim());
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new ClientAdmission(ReadRegistration(reader), reader.GetBoolean(18), reader.GetBoolean(19))
+            : null;
     }
 
     public async ValueTask<ClientRegistration?> FindByApplicationIdAsync(
@@ -73,6 +97,13 @@ public sealed partial class ClientRegistryCache(
             .OrderBy(c => c.Product, StringComparer.Ordinal)
             .ThenBy(c => c.ClientId, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    public async ValueTask<IReadOnlyList<string>> GetServiceProductsAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = await GetOrLoadSnapshotAsync(cancellationToken);
+        return snapshot.ServiceClientIds.Select(id => snapshot.ByClientId[id].Product)
+            .Distinct(StringComparer.Ordinal).OrderBy(p => p, StringComparer.Ordinal).ToArray();
     }
 
     public async ValueTask<bool> IsPostLogoutRedirectAllowedAsync(
@@ -145,8 +176,11 @@ public sealed partial class ClientRegistryCache(
         const string sql = $"""
             WITH changed AS (
               UPDATE public.identity_client_registrations
-              SET disabled = @disabled, updated_by = @actor, updated_at_utc = @now
+              SET disabled = @disabled, service_retained_during_publication=false, updated_by = @actor, updated_at_utc = @now
               WHERE client_id = @client_id
+                AND (@disabled OR management_authority='seed' OR EXISTS (
+                  SELECT 1 FROM public.identity_registration_activations a
+                  WHERE a.client_id=@client_id AND a.revision=identity_client_registrations.active_revision))
               RETURNING {SelectColumns}
             ), audit AS (
               INSERT INTO public.account_audit (actor, method, outcome, recorded)
@@ -203,7 +237,7 @@ public sealed partial class ClientRegistryCache(
             }
 
             const string sql = $"""
-                SELECT {SelectColumns}
+                SELECT {SelectColumns}, service_retained_during_publication
                 FROM public.identity_client_registrations
                 ORDER BY environment, client_id
                 LIMIT @limit
@@ -213,6 +247,7 @@ public sealed partial class ClientRegistryCache(
             var ttlSeconds = Math.Max(1, options.Value.ClientCacheTtlSeconds);
             var byClientId = new Dictionary<string, ClientRegistration>(StringComparer.Ordinal);
             var byAppId = new Dictionary<string, ClientRegistration>(StringComparer.Ordinal);
+            var serviceClientIds = new HashSet<string>(StringComparer.Ordinal);
 
             await using var cmd = databaseFactory().CreateCommand(sql);
             cmd.Parameters.AddWithValue("limit", maxEntries + 1);
@@ -229,6 +264,10 @@ public sealed partial class ClientRegistryCache(
                 var item = ReadRegistration(reader);
                 byClientId[item.ClientId] = item;
                 byAppId[item.ApplicationId] = item;
+                if (!item.Disabled || reader.GetBoolean(18))
+                {
+                    serviceClientIds.Add(item.ClientId);
+                }
             }
 
             if (truncated)
@@ -236,7 +275,7 @@ public sealed partial class ClientRegistryCache(
                 LogRegistryCapExceeded(_logger, maxEntries);
             }
 
-            var loaded = new RegistrySnapshot(byClientId, byAppId, now.AddSeconds(ttlSeconds));
+            var loaded = new RegistrySnapshot(byClientId, byAppId, serviceClientIds, now.AddSeconds(ttlSeconds));
             _snapshot = loaded;
             return loaded;
         }
@@ -263,7 +302,16 @@ public sealed partial class ClientRegistryCache(
         {
             [updated.ApplicationId] = updated,
         };
-        _snapshot = new RegistrySnapshot(byClientId, byAppId, now.AddSeconds(ttlSeconds));
+        var serviceClientIds = new HashSet<string>(current.ServiceClientIds, StringComparer.Ordinal);
+        if (updated.Disabled)
+        {
+            serviceClientIds.Remove(updated.ClientId);
+        }
+        else
+        {
+            serviceClientIds.Add(updated.ClientId);
+        }
+        _snapshot = new RegistrySnapshot(byClientId, byAppId, serviceClientIds, now.AddSeconds(ttlSeconds));
     }
 
     private static ClientRegistration ReadRegistration(NpgsqlDataReader reader)

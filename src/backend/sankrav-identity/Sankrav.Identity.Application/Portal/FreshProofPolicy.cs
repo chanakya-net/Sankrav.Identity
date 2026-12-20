@@ -12,7 +12,7 @@ public sealed record AssuranceRequirement(
 
 public static class FreshProofPolicy
 {
-    private static readonly string[] PrimaryMethods = ["password", "phone", "otp", "enrollment"];
+    private static readonly string[] PrimaryMethods = ["password", "phone", "otp", "enrollment", "passkey"];
 
     public static IReadOnlyList<AssuranceRequirement> AssuranceMatrix(int recentSeconds = 300)
     {
@@ -27,6 +27,7 @@ public static class FreshProofPolicy
             new(SensitiveOperation.AddOrReplaceContact, window, true, PrimaryMethods),
             new(SensitiveOperation.RemoveSignInMethod, window, true, PrimaryMethods),
             new(SensitiveOperation.SignOutEverywhere, window, false, PrimaryMethods),
+            new(SensitiveOperation.WholeAccountReview, window, true, PrimaryMethods),
         ];
     }
 

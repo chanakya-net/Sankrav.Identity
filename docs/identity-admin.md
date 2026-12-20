@@ -18,30 +18,38 @@ bash scripts/dev/start-operator-admin.sh
 
 The default issuer edge uses `https://accounts.sankrav.test:8443`. Configure its local name resolution and trust in the browser. The demonstration on the original workstation also has a private, ignored Caddy override for `https://localhost:8443/Account`. Set `IDENTITY_PROJECT` when using a different Docker Compose project name. Set the Admin service’s `AccountOrigin` to the actual customer origin.
 
-Open [Identity Admin](https://localhost:8543/). The startup script provisions one synthetic operator under `.local-certs/preview/admin/`. The first two lines of the private `login.txt` are the operator identifier and password. Its third line is a sensitive authenticator seed. Keep that file local, separate from source control and build logs. To display the current code for this synthetic account only, run the following command.
+Open [Identity Admin](https://localhost:8543/). The startup script provisions two independently credentialed synthetic operators under `.local-certs/preview/admin/`. The first two lines of the private `login.txt` or `reviewer-login.txt` are the operator identifier and password. Its third line is a sensitive authenticator seed. Keep that file local, separate from source control and build logs. To display the current code for this synthetic account only, run the following command.
 
 ```sh
 python3 scripts/dev/operator-code.py
+python3 scripts/dev/operator-code.py --reviewer
 ```
 
-A code can be used once. Wait for the next 30-second interval if it was just consumed. Never copy this local MFA arrangement to a hosted deployment. Operator sessions expire after 15 minutes idle or four hours absolute. Changes require sign-in within five minutes. Sign out and authenticate again for a fresh session. A customer login cannot grant operator access.
+A code can be used once. Wait for the next 30-second interval if it was just consumed. Never copy this local MFA arrangement to a hosted deployment. Operator sessions expire after 15 minutes idle or four hours absolute. Confirm each protected change with the password and a new code. This rotates the session and binds a single-use, five-minute proof to the reviewed action. A customer login cannot grant operator access.
 
-The Admin container mounts the built Angular output read-only at `/app/wwwroot`. After rebuilding it, recreate the Admin container if the build replaced the mounted directory. The Admin image alone does not contain the web assets. Apply `scripts/db/admin.sql` then `scripts/db/admin-workspaces.sql` as the deployment owner after the Stage 6 migrations. The local startup script does this automatically and expects the existing database role topology.
+The Admin Dockerfile compiles Angular from the current sources and frozen lockfile in a pinned Node and Bun
+build stage. Only the production browser output goes into the runtime image. Local Compose uses those embedded
+assets. Rebuild the image after frontend changes. The image build checks the nonce marker before packaging.
+Apply the provider migrations and the two Admin schema scripts in the order in the
+[completion runbook](platform-completion-runbook.md). The local startup script applies the Admin scripts on the
+selected synthetic project. Use independent enrollment and restricted key custody for any hosted deployment.
 
 ## Supported actions
 
 | Section | What an operator can do |
 | --- | --- |
-| Users | Search by display name or ID prefix, filter by state, inspect masked contacts, session counts and connected products. Review disable or enable, withdraw a verified contact or request a guarded permanent closure. |
-| Applications | Inspect registered destinations and turn client sign-in on or off. Registration and endpoint changes stay in the deployment seed. |
-| Audit | Page through operator events, timestamps, affected references and reasons. The UI renders readable action names while retaining stable audit codes in storage. |
-| Settings | Change SMS delivery, lifecycle delivery and authenticator enrollment. Other seeded settings are read-only where enforcement or authority differs. |
+| Users | Search by display name or ID prefix, filter by state, inspect masked contacts, session counts and connected products. Review disable or enable, withdraw a verified contact or revoke exactly one reviewed customer session. |
+| Operators and Roles | Propose and independently review grants, suspensions, invitations and factor recovery. |
+| Cases | Claim or transfer, review evidence, decide independently and perform separately gated activation. |
+| Applications | Inspect registered destinations and turn client sign-in on or off. Manage confidential web drafts, hold new admissions or propose rollback. Verification and publication use deployment custody. |
+| Audit | Page through masked events, filter by time and attribution, and request short-lived exports with a separate grant. The UI renders readable action names while retaining stable audit codes in storage. |
+| Settings | Change SMS delivery, lifecycle delivery, authenticator enrollment and emergency admission. Propose or approve a tighter session lifetime. Other seeded settings are read-only where enforcement or authority differs. |
 | Signing keys | Inspect OIDC and event registries, stage a key, promote it after overlap, retire a previous key or deny a compromised key. Provision private key material before registration. Supply only the event public JWK. Never submit a private key. |
 | Delivery | Pause or resume product events and per-client logout. Replay 1–500 consecutive retained delivered or quarantined positions for one product. |
 
 Disable atomically revokes active central sessions and emits lifecycle notifications. A downstream acknowledgement confirms receipt only. Enable requires a new login and preserves outstanding verification requirements. Closure requires a separate grant and enabled deployment gate. It permanently closes the account and is distinct from deletion review, legal retention and data erasure.
 
-Every change uses a reason, a fresh permission check, version guard and operation identifier. Check the result or audit if a response is lost. Do not enter personal data or credentials in reasons. Independent pre-production review is needed for permission assignments, key custody, retention, abuse controls and monitoring. Operator provisioning currently uses protected deployment configuration. Change an operator’s version when grants or credentials change and restart all replicas. Use distinct origins, TLS, dedicated data protection keys and external secret storage for a deployed system.
+Every change uses a reason, a fresh permission check, version guard and operation identifier. Check the result or audit if a response is lost. Do not enter personal data or credentials in reasons. Independent pre-production review is needed for permission assignments, key custody, retention, abuse controls and monitoring. Durable actor versions invalidate affected sessions across replicas. A separate database role reads authenticators. Use distinct origins, TLS, dedicated data protection keys and external secret storage for a deployed system.
 
 ## Development and verification
 
@@ -49,5 +57,5 @@ Every change uses a reason, a fresh permission check, version guard and operatio
 - The shared UI sources in `src/frontend/shared/ui` are owned by Identity. They were adapted from Retail `c69dfd593` with local paths, storage IDs, copied controls and local font notices. The brand kit is in `src/frontend/identity-admin/public`. Keep the original attribution files.
 - Run `python3 scripts/dev/sync-account-assets.py` after changing shared tokens, startup, fonts or branding. The `--check` option compares standalone Razor assets against the owned originals. Native Razor appearance controls preserve the small customer bundle. The two origins keep independent browser preferences.
 - Use `dotnet build Sankrav.Identity.slnx -c Release` and `dotnet test --solution Sankrav.Identity.slnx`. The operator integration suite provisions isolated PostgreSQL databases. Do not exercise destructive actions against a shared account.
-- With a running local deployment, Chromium and the synthetic Demo Operator customer fixture, run `bun run test:admin-browser`. Use `CHROMIUM_PATH` to select a local Chromium executable. This check consumes one code, loads the six workspaces, exercises review without saving, checks responsive behavior and signs out its own session. Login and search create operator audit records.
+- With a running local deployment, Chromium and the synthetic Alice customer fixture, run `bun run test:admin-browser`. Use `CHROMIUM_PATH` to select a local Chromium executable. This check consumes one code, checks the operator workspaces, exercises review without saving, checks responsive behavior and signs out its own session. Login and search create operator audit records.
 - Run `docker compose -p identity-operator -f docker-compose.admin.yml stop` to stop the console independently. Retain the data, audit, credentials, key rings and provider service. Reopen only with a schema-compatible build.

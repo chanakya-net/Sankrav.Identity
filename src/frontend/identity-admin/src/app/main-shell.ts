@@ -27,12 +27,16 @@ export class MainShell {
   readonly area = computed(() => available(this.session.current()?.grants ?? [], this.route()));
   readonly feature = resource({
     params: () => this.area()?.key,
-    loader: async ({ params }): Promise<Type<unknown>> =>
-      params === 'users'
-        ? (await import('./users/user-access')).Directory
-        : (await import('./records/records')).Records,
+    loader: async ({ params }): Promise<Type<unknown>> => {
+      if (params === 'users') return (await import('./users/user-access')).Directory;
+      if (params === 'operators' || params === 'roles') return (await import('./operators/operators')).Operators;
+      if (params === 'cases') return (await import('./cases/cases')).Cases;
+      return (await import('./records/records')).Records;
+    },
   });
-  readonly arguments = computed(() => (this.area()?.key === 'users' ? {} : { area: this.area() }));
+  readonly arguments = computed(() =>
+    ['users', 'cases'].includes(this.area()?.key ?? '') ? {} : { area: this.area() },
+  );
   readonly portal = computed(() => {
     const origin = this.session.current()?.accountOrigin;
     if (!origin) return null;

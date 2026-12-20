@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../../../../src/backend/shared/Sankrav.Identity.Client/Sankrav.Identity.Client.csproj" />
     <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Admin/Sankrav.Identity.Admin.csproj" />
     <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Host/Sankrav.Identity.Host.csproj" />
     <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Worker/Sankrav.Identity.Worker.csproj" />

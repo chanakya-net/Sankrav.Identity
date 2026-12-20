@@ -1,0 +1,52 @@
+<section>
+  <h2>{{ 'operators.invitations' | transloco }}</h2>
+  @if (session.can('operators.invite')) {
+    <button ibButton (click)="choose('invite')">{{ 'operators.invite' | transloco }}</button>
+  }
+  @for (row of store.invitations(); track row.id) {
+    <div class="record">
+      <p>
+        {{ row.name }} · {{ row.proposerName }} ·
+        {{ (row.approved ? 'operators.ready' : 'operators.eligible') | transloco }}
+      </p>
+      @if (!row.approved && row.proposer !== session.current()?.id && session.can('roles.approve')) {
+        <button ibButton (click)="choose('approve', row)">{{ 'operators.approve' | transloco }}</button>
+      }
+      @if (row.proposer === session.current()?.id && session.can('operators.invite')) {
+        <button ibButton variant="outline" (click)="choose('cancel', row)">{{ 'operators.cancel' | transloco }}</button>
+      }
+    </div>
+  }
+  @if (action()) {
+    <form (submit)="submit($event, password, code)">
+      @if (action() === 'invite') {
+        <label
+          >{{ 'operators.invitedName' | transloco
+          }}<input #operatorName required maxlength="50" (input)="name.set(operatorName.value)"
+        /></label>
+        <label
+          >{{ 'operators.deliveryRef' | transloco
+          }}<input #deliveryRef required maxlength="100" (input)="reference.set(deliveryRef.value)"
+        /></label>
+      } @else {
+        <p>{{ selected()?.name }}</p>
+      }
+      <label
+        >{{ 'operators.reason' | transloco
+        }}<input #why required minlength="4" maxlength="120" (input)="reason.set(why.value)"
+      /></label>
+      <label
+        >{{ 'operators.password' | transloco
+        }}<input #password required type="password" autocomplete="current-password"
+      /></label>
+      <label
+        >{{ 'operators.code' | transloco
+        }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
+      /></label>
+      <button ibButton [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
+      <button ibButton variant="outline" type="button" (click)="action.set(null)">
+        {{ 'operators.cancel' | transloco }}
+      </button>
+    </form>
+  }
+</section>

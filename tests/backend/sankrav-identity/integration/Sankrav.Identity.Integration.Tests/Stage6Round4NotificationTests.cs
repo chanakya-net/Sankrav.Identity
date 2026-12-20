@@ -139,9 +139,13 @@ public sealed class Stage6Round4NotificationTests(SharedPostgresFixture fixture)
         Assert.False((await lifecycle.EnableAccountAsync(actorId, "Cleared", "ops:ntf", default)).IsError);
         await listener.ExpectAsync(EventOutboxSql.OutboxReadyChannel);
 
-        Assert.False((await lifecycle.CloseAccountAsync(actorId, "Closed", "ops:ntf", default)).IsError);
-        await listener.ExpectAsync(EventOutboxSql.OutboxReadyChannel);
+        Assert.True((await lifecycle.CloseAccountAsync(actorId, "Closed", "ops:ntf", default)).IsError);
 
+        await using var delivered = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>().CreateCommand("""
+            UPDATE identity_event_outbox SET status='delivered',delivered_at_utc=now(),event_delivered_at_utc=now()
+            WHERE product='retail' AND stream_position=1
+            """);
+        Assert.Equal(1, await delivered.ExecuteNonQueryAsync());
         Assert.False((await admin.ReplayAsync("retail", 1, 1, "ops:ntf", default)).IsError);
         await listener.ExpectAsync(EventOutboxSql.OutboxReadyChannel);
 

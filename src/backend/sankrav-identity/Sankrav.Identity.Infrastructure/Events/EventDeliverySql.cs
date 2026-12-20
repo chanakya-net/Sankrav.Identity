@@ -162,6 +162,10 @@ internal static class EventDeliverySql
           ))
           RETURNING id
         )
+        , dead_receipts AS (
+          DELETE FROM public.identity_event_applications
+          WHERE event_id IN (SELECT id FROM dead_outbox UNION ALL SELECT id FROM dead_paused)
+        )
         SELECT (SELECT count(*)::int FROM dead_tombstones),
                (SELECT count(*)::int FROM dead_outbox) + (SELECT count(*)::int FROM dead_paused)
         """;

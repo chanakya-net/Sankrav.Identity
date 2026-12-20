@@ -82,7 +82,10 @@ function activityDetail(row: Row) {
   const setting = settings.get(target);
   if (row.title.startsWith('settings.') && setting) return setting + ' · ' + row.detail.slice(target.length).trim();
   const ids = /^([a-f0-9-]{36}) · ([a-f0-9-]{36}) · (.+)$/i.exec(row.detail);
-  if (ids) return 'Reason: ' + ids[3] + '\nAccount ID: ' + ids[1] + '\nOperation ID: ' + ids[2];
+  if (ids) {
+    const label = row.title.startsWith('operator.') ? 'Target reference: ' : 'Account ID: ';
+    return 'Reason: ' + ids[3] + '\n' + label + ids[1] + '\nOperation ID: ' + ids[2];
+  }
   return row.detail
     .replace(/^product_events:/, 'Product events for ')
     .replace(/^client_logout:/, 'Sign-out delivery for ')

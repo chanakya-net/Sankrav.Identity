@@ -1,0 +1,35 @@
+@page
+@model RecoveryEnrollmentModel
+@{
+    ViewData["Title"] = Model.T("security.mfa.heading");
+}
+@if (Model.RecoveryCodes.Count > 0)
+{
+    <h2>@Model.T("security.mfa.recovery_heading")</h2>
+    <p>@Model.T("security.mfa.recovery_warning")</p>
+    <ul>
+        @foreach (var code in Model.RecoveryCodes)
+        {
+            <li class="mono">@code</li>
+        }
+    </ul>
+    <a asp-page="/Account/SignIn">@Model.T("signin.title")</a>
+}
+else if (Model.Enrollment is { } pending)
+{
+    <p>@Model.T("security.mfa.scan")</p>
+    <div class="qr-wrap">@Html.Raw(pending.InlineQrSvg)</div>
+    <p>@Model.T("security.mfa.manual_key") <span class="mono" data-mfa-key="true">@pending.FormattedKey</span></p>
+    <form method="post" asp-page-handler="Confirm">
+        <input type="hidden" name="enrollmentToken" value="@Model.EnrollmentToken" />
+        <label for="mfa-code">@Model.T("security.mfa.first_code")</label>
+        <input id="mfa-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
+        <button type="submit">@Model.T("security.mfa.confirm")</button>
+    </form>
+}
+else
+{
+    <form method="post" asp-page-handler="Begin">
+        <button type="submit">@Model.T("security.mfa.begin")</button>
+    </form>
+}

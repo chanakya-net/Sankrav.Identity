@@ -27,7 +27,8 @@ WORKDIR /app
 
 RUN rm -f /usr/bin/pebble \
     && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgssapi-krb5-2 postgresql-client \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libc6 libc-bin libc-gconv-modules-extra passwd login.defs libgssapi-krb5-2 postgresql-client \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /host-secrets /worker-secrets \
     && chown $APP_UID:$APP_UID /host-secrets /worker-secrets

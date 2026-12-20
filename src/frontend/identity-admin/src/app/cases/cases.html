@@ -1,0 +1,113 @@
+<section>
+  <h2>{{ 'cases.title' | transloco }}</h2>
+  <button ibButton type="button" [disabled]="store.busy()" (click)="store.load()">
+    {{ 'cases.refresh' | transloco }}
+  </button>
+  @if (store.error()) {
+    <p role="alert">{{ 'cases.error' | transloco }}</p>
+  }
+  <ul>
+    @for (item of store.items(); track item.id) {
+      <li>
+        <button ibButton type="button" [disabled]="store.busy()" (click)="open(item.id)">
+          {{ 'cases.kind.' + item.kind | transloco }} · {{ 'cases.state.' + item.state | transloco }} · {{ item.id }}
+        </button>
+      </li>
+    } @empty {
+      <li>{{ 'cases.empty' | transloco }}</li>
+    }
+  </ul>
+  @if (store.items().length === 100) {
+    <button ibButton type="button" (click)="store.load(store.items()[99].id)">{{ 'cases.next' | transloco }}</button>
+  }
+  @if (store.detail(); as detail) {
+    <section>
+      <h3>{{ detail.id }}</h3>
+      <p>{{ 'cases.kind.' + detail.kind | transloco }} · {{ 'cases.state.' + detail.state | transloco }}</p>
+      <p>{{ 'cases.dependencies' | transloco }}</p>
+      <ul>
+        @for (dependency of detail.dependencies; track dependency.product) {
+          <li>{{ dependency.product }} · {{ dependency.status }}</li>
+        }
+      </ul>
+      <h4>{{ 'cases.evidence' | transloco }}</h4>
+      @for (item of detail.evidence; track $index) {
+        <p>{{ item.category }} · {{ item.recorded }}</p>
+      } @empty {
+        <p>{{ 'cases.awaitingEvidence' | transloco }}</p>
+      }
+      <h4>{{ 'cases.notices' | transloco }}</h4>
+      @for (notice of detail.notices; track $index) {
+        <p>{{ notice.evidenceAt || ('cases.awaitingEvidence' | transloco) }} · {{ notice.dueAt }}</p>
+      }
+      @for (assignment of detail.assignments; track assignment.version) {
+        <p>{{ assignment.assigned_to }} · {{ assignment.reason }} · {{ assignment.recorded }}</p>
+      }
+      @for (proposal of detail.proposals; track proposal.version) {
+        <p>{{ 'cases.proposal' | transloco }} · {{ proposal.recommendation }} · {{ proposal.recorded }}</p>
+      }
+      @for (decision of detail.decisions; track decision.version) {
+        <p>{{ 'cases.decision' | transloco }} · {{ decision.decision }} · {{ decision.recorded }}</p>
+      }
+      @if (session.can('cases.claim') && detail.claimable) {
+        <button ibButton type="button" (click)="prepare('claim')">{{ 'cases.claim' | transloco }}</button>
+      }
+      @if (session.can('cases.claim') && detail.assignedTo === session.current()?.id) {
+        <button ibButton type="button" (click)="prepare('transfer')">{{ 'cases.transfer' | transloco }}</button>
+      }
+      @if (session.can('cases.propose') && detail.assignedTo === session.current()?.id) {
+        <button ibButton type="button" (click)="prepare('proposals')">{{ 'cases.proposal' | transloco }}</button>
+      }
+      @if (session.can('cases.decide')) {
+        <button ibButton type="button" (click)="prepare('decisions')">{{ 'cases.decision' | transloco }}</button>
+      }
+      @if (session.can('cases.propose') && detail.state === 'approved') {
+        <button ibButton type="button" (click)="prepare('reopen')">{{ 'cases.reopen' | transloco }}</button>
+      }
+      @if (session.can('cases.activate') && detail.state === 'approved') {
+        <button
+          ibButton
+          type="button"
+          (click)="prepare(detail.kind === 'lost_factor' ? 'activate-recovery' : 'activate')"
+        >
+          {{ (detail.kind === 'lost_factor' ? 'cases.activateRecovery' : 'cases.activate') | transloco }}
+        </button>
+      }
+      @if (action()) {
+        <form (submit)="submit($event, reason, password, code)">
+          @if (action() === 'transfer') {
+            <label
+              >{{ 'cases.transferTarget' | transloco }}
+              <input
+                #targetInput
+                required
+                maxlength="36"
+                pattern="[0-9a-fA-F-]{36}"
+                (input)="target.set(targetInput.value.trim().toLowerCase())"
+              />
+            </label>
+          }
+          @if (action() === 'proposals' || action() === 'decisions') {
+            <label>
+              {{ 'cases.recommendation' | transloco }}
+              <select #choice (change)="recommendation.set(choice.value)">
+                <option value="reject">{{ 'cases.reject' | transloco }}</option>
+                <option value="approve">{{ 'cases.approve' | transloco }}</option>
+              </select>
+            </label>
+          }
+          <label>{{ 'cases.reason' | transloco }} <input #reason required minlength="4" maxlength="120" /></label>
+          <label
+            >{{ 'cases.password' | transloco }}
+            <input #password type="password" required autocomplete="current-password"
+          /></label>
+          <label
+            >{{ 'cases.code' | transloco }} <input #code required inputmode="numeric" autocomplete="one-time-code"
+          /></label>
+          <button ibButton type="submit" [disabled]="store.busy()">{{ 'cases.confirm' | transloco }}</button>
+          <button ibButton type="button" (click)="prepare('')">{{ 'cases.cancel' | transloco }}</button>
+        </form>
+      }
+    </section>
+  }
+</section>

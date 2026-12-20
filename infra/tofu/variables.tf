@@ -82,7 +82,7 @@ variable "active_event_signing_key_id" {
 
 variable "event_delivery_products" {
   type        = list(string)
-  description = "Products receiving signed lifecycle events and calling Status/Signals APIs."
+  description = "Base products receiving lifecycle events and calling Status/Signals APIs. Messaging products are included per environment."
   default     = ["retail", "garage"]
 }
 
@@ -106,7 +106,7 @@ variable "approved_egress_cidrs" {
 
 variable "product_egress_cidrs" {
   type        = list(string)
-  description = "Worker-only external CIDR ranges for product lifecycle-event receiver and back-channel logout HTTPS egress (empty by default)."
+  description = "Deployment-approved Worker-only receiver HTTPS CIDRs, including Messaging receiver networks (empty until approved)."
   default     = []
 }
 
@@ -228,4 +228,14 @@ variable "issuer_dns_zone" {
 variable "enable_signing_key_log_alert" {
   type        = bool
   description = "Required explicit choice: set false only on the initial fresh-workspace apply before ContainerAppConsoleLogs_CL exists, then set true in steady state."
+}
+
+variable "operational_observer_name" {
+  type        = string
+  default     = null
+  description = "Name of the independent one-minute monitoring Container App in this environment. Configure after its log stream is live."
+  validation {
+    condition     = var.operational_observer_name == null || can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.operational_observer_name))
+    error_message = "Use the exact lowercase Container App name."
+  }
 }

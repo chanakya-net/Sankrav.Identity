@@ -2,6 +2,7 @@ using ErrorOr;
 using FluentValidation;
 using Sankrav.Identity.Application.Common.Interfaces;
 using Sankrav.Identity.Domain.Common.Errors;
+using Sankrav.Identity.Domain.Entities;
 
 namespace Sankrav.Identity.Application.Features.FeatureSwitches.Commands.UpdateFeatureSwitch;
 
@@ -44,6 +45,18 @@ public sealed class UpdateFeatureSwitchCommandHandler(
         if (existing is null)
         {
             return Errors.FeatureSwitch.NotFound;
+        }
+
+        if (existing.Name == FeatureSwitch.MfaCustomerMandatory && command.Enabled
+            && !await repository.IsEnabledAsync(FeatureSwitch.MfaEnrollmentAvailable, cancellationToken))
+        {
+            return Errors.FeatureSwitch.DependencyUnmet;
+        }
+
+        if (existing.Name == FeatureSwitch.MfaEnrollmentAvailable && !command.Enabled
+            && await repository.IsEnabledAsync(FeatureSwitch.MfaCustomerMandatory, cancellationToken))
+        {
+            return Errors.FeatureSwitch.DependencyUnmet;
         }
 
         var auditResult = existing.SetEnabled(command.Enabled, command.Actor, command.Reason, nowUtc);

@@ -29,12 +29,14 @@ internal sealed class IdentityHostFactory(
     string expectedMigrationId,
     QueryCountInterceptor queryCounter,
     string signingKeyId = "kid-local-2026-01",
-    bool exposeInternal = true) : WebApplicationFactory<Sankrav.Identity.Host.Program>
+    bool exposeInternal = true,
+    bool enableRegistryNotifications = true) : WebApplicationFactory<Sankrav.Identity.Host.Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:IdentityDb", connectionString);
+        builder.UseSetting("OidcServer:EnableRegistryNotifications", enableRegistryNotifications ? "true" : "false");
         builder.UseSetting("IdentityPlatform:IssuerUri", "https://accounts.sankrav.test");
         builder.UseSetting("IdentityPlatform:ComponentName", "host");
         builder.UseSetting("IdentityPlatform:ExpectedMigrationId", expectedMigrationId);
@@ -445,7 +447,8 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
         await seeder.SeedFixturesAsync("kid-local-2026-01", CancellationToken.None);
         QueryBudgets.AssertWithinBudget("SeedFixturesBatch", counter.Count, QueryBudgets.SeedBatchTotal);
 
-        Assert.Equal(7, await context.FeatureSwitches.CountAsync());
+        Assert.Equal(8, await context.FeatureSwitches.CountAsync());
+        Assert.False(await context.FeatureSwitches.AnyAsync(item => item.Name == "recovery_activation" && item.Enabled));
         Assert.Equal(1, await context.KeyReferences.CountAsync());
         Assert.Equal(3, await context.Users.CountAsync());
 

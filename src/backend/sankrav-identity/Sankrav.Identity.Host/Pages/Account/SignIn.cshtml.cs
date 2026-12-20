@@ -15,13 +15,14 @@ public sealed class SignInModel(
     ISessionService sessions)
     : AccountPage(accounts, config.Value)
 {
+    public bool ShowPasskey { get; private set; }
     public bool SignedIn { get; private set; }
     public string? LoginHint { get; private set; }
     public bool ContactRequired { get; private set; }
     public bool SignedOutAll { get; private set; }
     public string? SignedOutAllPending { get; private set; }
 
-    public async Task OnGetAsync(
+    public async Task<IActionResult> OnGetAsync(
         bool complete,
         [FromQuery(Name = "login_hint")] string? loginHint = null,
         [FromQuery(Name = "contact_required")] bool contactRequired = false,
@@ -30,13 +31,23 @@ public sealed class SignInModel(
         [FromQuery(Name = "pending")] string? pending = null)
     {
         SharedDeviceMode = shared;
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         if (SharedDeviceMode)
         {
             Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
             Authentication.PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
         }
 
+        var settings = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        if (!SharedDeviceMode && settings.GetValue<bool>("PasskeyPilot:Visible") && settings.GetValue<bool>("PasskeyPilot:Authenticate"))
+        {
+            var database = HttpContext.RequestServices.GetRequiredService<Npgsql.NpgsqlDataSource>();
+            await using var cmd = database.CreateCommand("SELECT enabled FROM identity_feature_switches WHERE name='passkeys'");
+            ShowPasskey = await cmd.ExecuteScalarAsync(HttpContext.RequestAborted) is true;
+        }
         SignedIn = complete && ValidatedSession is not null && !SharedDeviceMode;
         // Never prefill or reveal a previous person's identity in shared-device mode.
         LoginHint = SharedDeviceMode || string.IsNullOrWhiteSpace(loginHint) ? null : loginHint.Trim();
@@ -47,6 +58,7 @@ public sealed class SignInModel(
             ? await Oidc.OidcReauthChallenge.ResolveTrustedClientNamesAsync(registry, pending, HttpContext.RequestAborted)
             : null;
         RecordScreen("sign_in");
+        return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(
@@ -56,7 +68,10 @@ public sealed class SignInModel(
         [FromForm] bool sharedDevice = false)
     {
         SharedDeviceMode = sharedDevice;
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var mode = SharedDeviceMode ? SessionModes.Shared
             : remember ? SessionModes.Remembered : SessionModes.Browser;
         var result = await Accounts.SignInAsync(identifier, password, Origin, HttpContext.RequestAborted);
@@ -76,7 +91,10 @@ public sealed class SignInModel(
         [FromForm] bool sharedDevice = false)
     {
         SharedDeviceMode = sharedDevice;
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var mode = SharedDeviceMode ? SessionModes.Shared
             : remember ? SessionModes.Remembered : SessionModes.Browser;
         var masked = ContactMasker.Mask("phone", phone);
@@ -85,7 +103,10 @@ public sealed class SignInModel(
 
     public async Task<IActionResult> OnPostResetAsync([FromForm] string destination)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         return await StartAsync(new ProofRequest(ProofPurpose.Reset, destination, Origin), ContactMasker.Mask("email", destination));
     }
 

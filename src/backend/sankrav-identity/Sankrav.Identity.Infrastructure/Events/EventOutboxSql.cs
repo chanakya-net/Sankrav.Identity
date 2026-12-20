@@ -29,6 +29,18 @@ public static class EventOutboxSql
     public const string OutboxReadyChannel = "identity_event_outbox_ready";
     public const string EventKeyChangedChannel = "identity_event_key_registry_changed";
 
+    public static async Task<bool> RevokeForPasskeyRemovalAsync(
+        NpgsqlConnection connection, Guid actor, long revision, DateTimeOffset now, TimeSpan retention, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var change = new RevisionTransitionWrite(actor, revision, ["active"], null, true, false,
+            "passkey_removed", "SecurityRevisionChanged", 1, "subject", "passkey", "sessions_revoked");
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = Accounts.CredentialWriter.SignOutEverywhereSql;
+        LifecycleCommand.BindTransition(cmd, change, now, retention);
+        return await cmd.ExecuteScalarAsync(ct) is long;
+    }
+
     internal static async Task<T> ExecuteWithDeadlockRetryAsync<T>(
         Func<Task<T>> operation,
         CancellationToken cancellationToken)
@@ -224,7 +236,7 @@ public static class EventOutboxSql
           FROM (
             SELECT l.product FROM public.identity_product_links l
             JOIN changed ch ON l.actor = ch.actor
-            WHERE l.state = 'active'
+            WHERE l.state = 'active' OR (@event_type='AccountClosed' AND l.protected_history)
             UNION
             SELECT dl.product FROM disconnected_links dl
             UNION

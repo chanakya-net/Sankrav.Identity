@@ -1,0 +1,33 @@
+using Microsoft.AspNetCore.Http;
+using Sankrav.Identity.Contracts;
+
+namespace Sankrav.Identity.AspNetCore;
+
+/// <summary>Persist only hashed handles and opaque data. Each transition must be atomic across replicas.</summary>
+public interface IIdentityAttemptStore
+{
+    Task CreateAsync(string handleHash, string protectedAttempt, DateTimeOffset expires, CancellationToken ct);
+    Task<string?> ClaimAsync(string handleHash, DateTimeOffset now, CancellationToken ct);
+    Task<bool> StageAsync(string handleHash, string protectedEvidence, DateTimeOffset expires, CancellationToken ct);
+    Task<string?> TakeAsync(string handleHash, DateTimeOffset now, CancellationToken ct);
+    Task CancelAsync(string handleHash, CancellationToken ct);
+}
+
+public interface IIdentityCompletion
+{
+    Task<IResult> CompleteAsync(HttpContext context, IdentityResult verified, string returnPage, CancellationToken ct);
+}
+
+/// <summary>Return true only after durable application or verified exact replay. False signals an integrity conflict.</summary>
+public interface IIdentityInbox
+{
+    Task<bool> CommitAsync(Delivery delivery, CancellationToken ct);
+    Task<bool> LogoutAsync(Logout logout, CancellationToken ct);
+}
+
+public sealed record IdentityWebRoutes(string[] ReturnPages, string CompletionPage, string ErrorPage);
+public sealed record StartIdentity(string TabDigest, string ReturnPage, bool ForceFresh = false);
+public sealed record CompleteIdentity(string TabSecret)
+{
+    public override string ToString() => nameof(CompleteIdentity);
+}

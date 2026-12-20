@@ -6,6 +6,7 @@ using OpenIddict.Server;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Domain.Entities;
 using Sankrav.Identity.Infrastructure.Observability;
+using Sankrav.Identity.Infrastructure.Oidc;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
@@ -17,10 +18,11 @@ internal static class OidcHttpContextKeys
     public const string RedirectVerified = "Sankrav.Identity.Oidc.RedirectVerified";
     public const string ProtocolErrorCode = "Sankrav.Identity.Oidc.ProtocolErrorCode";
     public const string RedemptionStartedTicks = "Sankrav.Identity.Oidc.RedemptionStartedTicks";
+    public const string MandatoryMfa = "Sankrav.Identity.Oidc.MandatoryMfa";
     public const string LogoutOriginProduct = "Sankrav.Identity.Oidc.LogoutOriginProduct";
 }
 
-internal sealed class ValidateAuthorizeRequestHandler(IClientRegistryReader registry)
+internal sealed class ValidateAuthorizeRequestHandler(OidcRequestClientRegistry registry)
     : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
 {
     public static OpenIddictServerHandlerDescriptor Descriptor { get; } =
@@ -39,14 +41,15 @@ internal sealed class ValidateAuthorizeRequestHandler(IClientRegistryReader regi
             return;
         }
 
-        var client = await registry.FindByClientIdAsync(clientId, context.CancellationToken);
+        var admission = await registry.FindForAdmissionAsync(clientId, context.CancellationToken);
+        var client = admission?.Registration;
         if (client is null)
         {
             RejectOnOrigin(context, http, Errors.InvalidClient, ProtocolErrorMapper.InvalidClient, "Unknown client.");
             return;
         }
 
-        if (client.Disabled)
+        if (client.Disabled || admission!.EmergencyStop)
         {
             IdentityTelemetry.OidcDisabledClientCounter.Add(
                 1,
@@ -62,10 +65,12 @@ internal sealed class ValidateAuthorizeRequestHandler(IClientRegistryReader regi
             return;
         }
 
+        registry.Accepted = client;
         if (http is not null)
         {
             http.Items[OidcHttpContextKeys.ValidatedClient] = client;
             http.Items[OidcHttpContextKeys.RedirectVerified] = true;
+            http.Items[OidcHttpContextKeys.MandatoryMfa] = admission!.MandatoryMfa;
         }
 
         ValidateProtocolParameters(context, http, client);

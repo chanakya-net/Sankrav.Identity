@@ -117,5 +117,55 @@
     "keyReferences": [],
     "owner": "garage-mobile",
     "disabled": true
+  },
+  {
+    "applicationId": "10000000-0000-0000-0001-000000000008",
+    "clientId": "messages-sim-web-test",
+    "product": "messages-sim",
+    "platform": "web",
+    "environment": "test",
+    "clientType": "confidential",
+    "displayName": "Sankrav Messages Simulation",
+    "redirectUris": [
+      "https://messages-test.sankrav.com/auth/identity/callback"
+    ],
+    "logoutUris": [
+      "https://messages-test.sankrav.com/auth/logout-callback"
+    ],
+    "backchannelLogoutUri": "https://messages-test-receiver.internal.sankrav.com/internal/identity/backchannel-logout",
+    "eventEndpointUri": "https://messages-test-receiver.internal.sankrav.com/internal/identity/events",
+    "scopes": [
+      "openid"
+    ],
+    "keyReferences": [
+      "messages-sim-web-test"
+    ],
+    "owner": "messaging-engineering",
+    "disabled": true
+  },
+  {
+    "applicationId": "10000000-0000-0000-0001-000000000009",
+    "clientId": "messages-metatest-web-test",
+    "product": "messages-metatest",
+    "platform": "web",
+    "environment": "test",
+    "clientType": "confidential",
+    "displayName": "Sankrav Messages MetaTest",
+    "redirectUris": [
+      "https://messages-meta-test.sankrav.com/auth/identity/callback"
+    ],
+    "logoutUris": [
+      "https://messages-meta-test.sankrav.com/auth/logout-callback"
+    ],
+    "backchannelLogoutUri": "https://messages-meta-test-receiver.internal.sankrav.com/internal/identity/backchannel-logout",
+    "eventEndpointUri": "https://messages-meta-test-receiver.internal.sankrav.com/internal/identity/events",
+    "scopes": [
+      "openid"
+    ],
+    "keyReferences": [
+      "messages-metatest-web-test"
+    ],
+    "owner": "messaging-engineering",
+    "disabled": true
   }
 ]

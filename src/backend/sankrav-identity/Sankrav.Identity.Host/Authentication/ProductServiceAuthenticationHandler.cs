@@ -44,18 +44,15 @@ public sealed class ProductServiceAuthenticationHandler(
             return AuthenticateResult.Fail("Missing product service credential.");
         }
 
-        var activeClients = await registry.GetActiveClientsAsync(Context.RequestAborted);
-        var products = activeClients
-            .Select(c => c.Product)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (products.Length == 0)
+        var products = await registry.GetServiceProductsAsync(Context.RequestAborted);
+        if (products.Count == 0)
         {
             return AuthenticateResult.Fail("No active products registered.");
         }
 
         var providedBytes = Encoding.UTF8.GetBytes(token);
         string? matchedProduct = null;
+        var matches = 0;
         foreach (var product in products)
         {
             var secretResult = await credentialCache.GetCredentialAsync(
@@ -71,10 +68,11 @@ public sealed class ProductServiceAuthenticationHandler(
             if (CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes))
             {
                 matchedProduct = product;
+                matches++;
             }
         }
 
-        if (matchedProduct is null)
+        if (matchedProduct is null || matches != 1)
         {
             return AuthenticateResult.Fail("Invalid product service credential.");
         }
@@ -119,7 +117,9 @@ public sealed class ProductServiceAuthenticationHandler(
 
     private static ServiceCredentialPurpose? ResolveRequiredPurpose(PathString path)
     {
-        if (path.StartsWithSegments("/api/v1/signals", StringComparison.OrdinalIgnoreCase))
+        if (path.StartsWithSegments("/api/v1/signals", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v2/event-applications", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v2/review-responses", StringComparison.OrdinalIgnoreCase))
         {
             return ServiceCredentialPurpose.ProductSignal;
         }

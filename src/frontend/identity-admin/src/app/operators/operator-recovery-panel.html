@@ -1,0 +1,57 @@
+<section>
+  <h2>{{ 'operators.recover' | transloco }}</h2>
+  @for (row of store.recoveryCases(); track row.id) {
+    <div class="record">
+      <p>
+        {{ row.name }} · {{ row.incidentRef }} ·
+        {{
+          (row.stale ? 'operators.stale' : row.approved ? 'operators.recoveryApproved' : 'operators.recoveryPending')
+            | transloco
+        }}
+      </p>
+      @if (canReview(row)) {
+        <button ibButton (click)="review(row, 'approve')">{{ 'operators.approve' | transloco }}</button>
+      }
+      @if (row.target !== session.current()?.id && session.can('operators.recover')) {
+        <button ibButton variant="outline" (click)="review(row, 'cancel')">{{ 'operators.cancel' | transloco }}</button>
+      }
+    </div>
+  }
+  @if (session.can('operators.recover')) {
+    <label
+      >{{ 'operators.recoveryRequest' | transloco }}
+      <select #target (change)="request(target.value)">
+        <option value="">—</option>
+        @for (row of eligible(); track row.id) {
+          <option [value]="row.id">{{ row.name }}</option>
+        }
+      </select>
+    </label>
+  }
+  @if (selected() || approval()) {
+    <form (submit)="submit($event, password, code)">
+      <p>
+        {{
+          (approval() && mode() === 'cancel' ? 'operators.recoveryCancelImpact' : 'operators.recoveryImpact')
+            | transloco
+        }}
+      </p>
+      <label
+        >{{ 'operators.reason' | transloco
+        }}<input #why required minlength="4" maxlength="120" (input)="reason.set(why.value)"
+      /></label>
+      <label
+        >{{ 'operators.password' | transloco
+        }}<input #password required type="password" autocomplete="current-password"
+      /></label>
+      <label
+        >{{ 'operators.code' | transloco
+        }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
+      /></label>
+      <button ibButton [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
+      <button ibButton variant="outline" type="button" (click)="request('')">
+        {{ 'operators.cancel' | transloco }}
+      </button>
+    </form>
+  }
+</section>

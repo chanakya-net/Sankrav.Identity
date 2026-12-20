@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Npgsql;
@@ -17,6 +18,8 @@ internal static class WorkspaceEndpoints
 {
     internal static void Map(RouteGroupBuilder api)
     {
+        RegistrationDrafts.Map(api);
+        SessionPolicyEndpoints.Map(api);
         foreach (var area in new[] { "applications", "settings", "keys", "events" })
         {
             api.MapGet("/" + area, (NpgsqlDataSource db, CancellationToken ct) =>
@@ -42,15 +45,13 @@ internal static class WorkspaceEndpoints
 
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        await using var guard = connection.CreateCommand();
-        guard.CommandText = """
-            SELECT 1 FROM admin.session
-            WHERE id=$1 AND operator_name=$2 AND revoked IS NULL AND created > now() - interval '5 minutes'
-            FOR UPDATE
-            """;
-        guard.Parameters.AddWithValue(actor.SessionId);
-        guard.Parameters.AddWithValue(actor.Name);
-        if (await guard.ExecuteScalarAsync(ct) is null)
+        if (!actor.Global || !await actor.LockGrantAsync(connection, area + ".manage", ct))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (area == "applications" && command.Action is "hold" or "release"
+            && !await actor.LockGrantAsync(connection, "applications.emergency", ct))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -59,6 +60,11 @@ internal static class WorkspaceEndpoints
         if (prior is not null)
         {
             return prior;
+        }
+
+        if (!await actor.LockProofAsync(connection, area + ".manage", command.OperationId, Intent(area, command), ct))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         var now = clock.GetUtcNow();
@@ -85,6 +91,11 @@ internal static class WorkspaceEndpoints
         await transaction.CommitAsync(ct);
         return Results.Ok(new { command.OperationId });
     }
+
+    internal static string Intent(string area, PlatformChange command) => OperatorContext.CommandIntent(
+        area, command.Id, command.Action, command.Reason, command.Version,
+        command.From?.ToString(CultureInfo.InvariantCulture), command.To?.ToString(CultureInfo.InvariantCulture),
+        command.Replacement, command.PublicJwk);
 
     private static bool Valid(PlatformChange command) =>
         command.OperationId != Guid.Empty

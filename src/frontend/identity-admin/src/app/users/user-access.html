@@ -115,6 +115,11 @@
         <div class="facts">
           <span>Active sessions</span><strong><svg lucideMonitorSmartphone [size]="16" />{{ p.sessions }}</strong>
         </div>
+        @if (canInspect() && !review()) {
+          @for (person of [p]; track person.id) {
+            <identity-session-panel [account]="person.id" />
+          }
+        }
         <div class="links">
           <h3>Connected products</h3>
           @for (app of connected(); track app.id) {
@@ -165,11 +170,19 @@
               }
               <div class="buttons">
                 <button ibButton (click)="clear()">Cancel</button>
+                <label
+                  >{{ 'operators.password' | transloco }}
+                  <input #proofPassword type="password" autocomplete="current-password" required />
+                </label>
+                <label
+                  >{{ 'operators.code' | transloco }}
+                  <input #proofCode inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required />
+                </label>
                 <button
                   ibButton
                   [disabled]="!valid()"
                   [variant]="action === 'enable' ? 'primary' : 'danger'"
-                  (click)="submit()"
+                  (click)="submit(proofPassword, proofCode)"
                 >
                   {{ 'action.' + action | transloco }}
                 </button>

@@ -218,6 +218,23 @@ public sealed class AccountJourneyTests(SharedPostgresFixture fixture) : IAsyncL
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM account_contact"));
     }
 
+    [Fact]
+    public async Task Create_ExplainsEmailRestrictionOnlyOnLocalEmailForm()
+    {
+        using var client = Browser();
+        Assert.DoesNotContain("local-email-hint", await client.GetStringAsync("/Account/Create"));
+        // Keep the per-test host's normal Wolverine startup and switch only the request-time environment.
+        _factory.Services.GetRequiredService<IWebHostEnvironment>().EnvironmentName = "Local";
+        Assert.Contains("@sankrav.test", await client.GetStringAsync("/Account/Create"));
+        Assert.DoesNotContain("local-email-hint", await client.GetStringAsync("/Account/Create?method=phone"));
+        var form = new Dictionary<string, string> { ["destination"] = "name@example.org", ["password"] = Password, ["name"] = "Test" };
+        form["accepted"] = "true";
+        var html = await PostAsync(client, "Create", form);
+        Assert.Contains("Mailpit", html.Split("id=\"error-summary\"")[1].Split("</div>")[0]);
+        Assert.DoesNotContain("name@example.org", html);
+        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM account_delivery"));
+    }
+
     private HttpClient Browser() => _factory.CreateClient(new WebApplicationFactoryClientOptions
     {
         BaseAddress = new Uri("https://accounts.sankrav.test"),

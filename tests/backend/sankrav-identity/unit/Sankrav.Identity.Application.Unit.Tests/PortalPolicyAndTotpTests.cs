@@ -78,7 +78,7 @@ public sealed class PortalPolicyAndTotpTests
     public void FreshProofPolicy_EnforcesFiveMinuteBoundaryAndAssuranceMatrix()
     {
         var matrix = FreshProofPolicy.AssuranceMatrix(300);
-        Assert.Equal(8, matrix.Count);
+        Assert.Equal(9, matrix.Count);
 
         var recentSession = new AuthenticatedCookieState(
             Guid.NewGuid(), "sid-1", Now.AddSeconds(-300), ["password"], 1, true, TwoFactorEnabled: false);

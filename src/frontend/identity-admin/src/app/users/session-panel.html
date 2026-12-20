@@ -1,0 +1,94 @@
+<section class="workspace">
+  <div class="buttons">
+    <button ibButton [disabled]="store.busy()" (click)="store.list(account())">{{ 'devices.open' | transloco }}</button>
+    <button ibButton [disabled]="store.busy()" (click)="store.list(account(), true)">
+      {{ 'devices.history' | transloco }}
+    </button>
+  </div>
+  @if (store.notice()) {
+    <p role="status">{{ 'devices.' + store.notice() | transloco }}</p>
+  }
+  @if (store.pending() && !store.busy()) {
+    <button ibButton (click)="store.check(store.pending())">{{ 'devices.check' | transloco }}</button>
+  }
+  @if (store.review(); as r) {
+    <h3 #heading tabindex="-1">{{ 'devices.review' | transloco }} · {{ r.view.label }}</h3>
+    <p>{{ 'devices.impact' | transloco }}</p>
+    <p>{{ 'devices.' + r.reason | transloco }}</p>
+    @if (r.remaining !== null) {
+      <p>{{ 'devices.remaining' | transloco }} {{ r.remaining }}</p>
+    }
+    @for (binding of r.view.clients; track binding.client) {
+      <p>{{ binding.product }} · {{ binding.client }}</p>
+    } @empty {
+      <p>{{ 'devices.local' | transloco }}</p>
+    }
+    <label
+      >{{ 'devices.password' | transloco }} <input #password type="password" autocomplete="current-password"
+    /></label>
+    <label
+      >{{ 'devices.code' | transloco }} <input #code inputmode="numeric" maxlength="6" autocomplete="one-time-code"
+    /></label>
+    <div class="buttons">
+      <button ibButton [disabled]="store.busy()" (click)="cancel()">{{ 'devices.cancel' | transloco }}</button>
+      <button ibButton type="button" [disabled]="store.busy()" (click)="confirm(password, code)">
+        {{ 'devices.revoke' | transloco }}
+      </button>
+    </div>
+  } @else if (store.receipt(); as receipt) {
+    <p role="status">{{ 'devices.' + receipt.outcome | transloco }}</p>
+    @if (receipt.operationId) {
+      <p>{{ receipt.operationId }} · {{ receipt.observed | date: 'medium' : 'UTC' }} UTC</p>
+      @for (p of receipt.products; track p.product) {
+        <p>
+          {{ p.product }} · {{ 'devices.delivery' | transloco }} {{ p.delivery }} ·
+          {{ 'devices.application' | transloco }} {{ p.application }} · {{ 'devices.logout' | transloco }}
+          {{ p.logout }}
+        </p>
+      }
+      <button ibButton [disabled]="store.busy()" (click)="store.check(receipt.operationId)">
+        {{ 'devices.check' | transloco }}
+      </button>
+    }
+  } @else if (store.page(); as page) {
+    <h3>{{ (store.ended() ? 'devices.history' : 'devices.active') | transloco }}</h3>
+    @for (device of page.items; track device.sessionRef; let i = $index) {
+      <article>
+        <h4>{{ device.label }} · {{ device.sessionRef | slice: -8 }}</h4>
+        <p>{{ device.mode }} · {{ device.method }} · {{ device.issued | date: 'medium' : 'UTC' }} UTC</p>
+        <p>{{ 'devices.activity' | transloco }} {{ device.lastSeen | date: 'medium' : 'UTC' }} UTC</p>
+        <p>{{ 'devices.expires' | transloco }} {{ device.expires | date: 'medium' : 'UTC' }} UTC</p>
+        <p>{{ 'devices.absolute' | transloco }} {{ device.absoluteExpires | date: 'medium' : 'UTC' }} UTC</p>
+        @for (binding of device.clients; track binding.client) {
+          <p>{{ binding.product }} · {{ binding.client }}</p>
+        }
+        @if (device.active && session.can('sessions.revoke')) {
+          <label
+            >{{ 'devices.reason' | transloco }}
+            <select #reason>
+              <option value="reported_lost_device">{{ 'devices.reported_lost_device' | transloco }}</option>
+              <option value="suspected_compromise">{{ 'devices.suspected_compromise' | transloco }}</option>
+              <option value="customer_request">{{ 'devices.customer_request' | transloco }}</option>
+            </select>
+          </label>
+          <button
+            ibButton
+            #trigger
+            [id]="'review-session-' + i"
+            [disabled]="store.busy()"
+            (click)="inspect(device, reason.value, trigger)"
+          >
+            {{ 'devices.review' | transloco }}
+          </button>
+        }
+      </article>
+    } @empty {
+      <p>{{ 'devices.empty' | transloco }}</p>
+    }
+    @if (page.next) {
+      <button ibButton (click)="store.list(account(), store.ended(), page.next)">
+        {{ 'devices.next' | transloco }}
+      </button>
+    }
+  }
+</section>

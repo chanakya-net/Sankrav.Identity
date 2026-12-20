@@ -38,6 +38,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
     public const string RegistryChangedChannel = "identity_client_registry_changed";
 
     private const string BatchUpsertSql = """
+        LOCK TABLE public.identity_client_registrations IN SHARE ROW EXCLUSIVE MODE;
         WITH payload AS (
           SELECT * FROM unnest(
             @app_ids::text[],
@@ -66,6 +67,12 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             redirect_json, requirements, product, platform, environment, redirect_arrays, logout_arrays,
             backchannel_uri, event_uri, scope_arrays, key_ref_arrays, owner, disabled, shared_device_default
           )
+        ), seed_payload AS (
+          SELECT p.* FROM payload p
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.identity_client_registrations r
+            WHERE r.client_id = p.client_id AND r.management_authority = 'managed'
+          )
         ), upsert_apps AS (
           INSERT INTO public."OpenIddictApplications"
             ("Id", "ApplicationType", "ClientId", "ClientType", "ConsentType", "DisplayName",
@@ -73,7 +80,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
           SELECT
             app_id, app_type, client_id, client_type, 'implicit', display_name,
             permissions, post_logout_json, redirect_json, requirements
-          FROM payload
+          FROM seed_payload
           ON CONFLICT ("ClientId") DO UPDATE
           SET "ApplicationType" = EXCLUDED."ApplicationType",
               "ClientType" = EXCLUDED."ClientType",
@@ -96,7 +103,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             ARRAY(SELECT jsonb_array_elements_text(p.scope_arrays)),
             ARRAY(SELECT jsonb_array_elements_text(p.key_ref_arrays)),
             p.owner, p.disabled, p.shared_device_default, @actor, @now
-          FROM payload p
+          FROM seed_payload p
           JOIN upsert_apps ua ON ua."ClientId" = p.client_id
           ON CONFLICT (client_id) DO UPDATE
           SET product = EXCLUDED.product,
@@ -136,6 +143,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
               updated_by = @actor,
               updated_at_utc = @now
           WHERE environment = @env
+            AND management_authority = 'seed'
             AND disabled = false
             AND NOT (client_id = ANY(@client_ids::text[]))
           RETURNING client_id
@@ -172,6 +180,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
 
         var normalizedEnv = expectedEnvironment.Trim().ToLowerInvariant();
         var seenClientIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenApplicationIds = new HashSet<string>(StringComparer.Ordinal);
         var seenTuples = new HashSet<string>(StringComparer.Ordinal);
         var validated = new List<ClientRegistration>(rows.Length);
 
@@ -204,6 +213,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             var item = created.Value;
             if (!string.Equals(item.Environment, normalizedEnv, StringComparison.Ordinal)
                 || !seenClientIds.Add(item.ClientId)
+                || !seenApplicationIds.Add(item.ApplicationId)
                 || !seenTuples.Add($"{item.Product}:{item.Platform}:{item.Environment}"))
             {
                 return Errors.Oidc.ClientMetadataInvalid;
@@ -248,7 +258,10 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
 
         var count = clients.Count;
         var parameters = BuildParameters(clients, actor, nowUtc, count);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // Serialize seed updates and authority transfers, including rows not yet present.
         await dbContext.Database.ExecuteSqlRawAsync(BatchUpsertSql, parameters, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public static string ResolveSeedFilePath(string environmentName, string? overridePath = null)
@@ -335,7 +348,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
     private static NpgsqlParameter Arr(string name, NpgsqlDbType elementType, object value) =>
         new(name, NpgsqlDbType.Array | elementType) { Value = value };
 
-    private static string BuildPermissionsJson(string[] scopes)
+    internal static string BuildPermissionsJson(string[] scopes)
     {
         var items = new List<string>(5 + scopes.Length)
         {

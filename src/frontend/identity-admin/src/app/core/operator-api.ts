@@ -48,6 +48,18 @@ export class OperatorApi extends AdminApi {
     return this.accept(await this.send<Operator>('session/login', { name, password, code }), generation);
   }
 
+  override request<T>(path: string, data?: object) {
+    return this.send<T>(path, data);
+  }
+
+  override async stepUp(password: string, code: string, grant: string, operationId: string, intent: string) {
+    const generation = ++this.generation;
+    return this.accept(
+      await this.send<Operator>('session/step-up', { password, code, grant, operationId, intent }),
+      generation,
+    );
+  }
+
   async logout() {
     ++this.generation;
     await this.send<void>('session/logout', {});

@@ -29,6 +29,7 @@ public enum SensitiveOperation
     AddOrReplaceContact = 5,
     RemoveSignInMethod = 6,
     SignOutEverywhere = 7,
+    WholeAccountReview = 8,
 }
 
 public sealed record ContactSummary(

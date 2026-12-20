@@ -11,7 +11,7 @@ namespace Sankrav.Identity.Host.Oidc;
 internal static class OidcReauthChallenge
 {
     private const string CookieName = "Sankrav.Oidc.Reauth";
-    private const string Purpose = "Sankrav.Identity.Oidc.ReauthChallenge.v1";
+    private const string Purpose = "Sankrav.Identity.Oidc.ReauthChallenge.v2";
     private const string ContinueCookieName = "Sankrav.Oidc.Continue";
     private const string ContinuePurpose = "Sankrav.Identity.Oidc.ContinueAs.v1";
 
@@ -28,7 +28,7 @@ internal static class OidcReauthChallenge
             clientId,
             HashState(state),
             string.IsNullOrWhiteSpace(priorSessionId) ? "none" : priorSessionId,
-            nowUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+            nowUtc.UtcTicks.ToString(CultureInfo.InvariantCulture));
         http.Response.Cookies.Append(
             CookieName,
             protector.Protect(payload),
@@ -39,7 +39,8 @@ internal static class OidcReauthChallenge
         HttpContext http,
         string clientId,
         string state,
-        AuthenticatedCookieState? cookie)
+        AuthenticatedCookieState? cookie,
+        DateTimeOffset nowUtc)
     {
         if (!http.Request.Cookies.TryGetValue(CookieName, out var raw) || string.IsNullOrWhiteSpace(raw))
         {
@@ -57,14 +58,15 @@ internal static class OidcReauthChallenge
         if (parts.Length != 4
             || !string.Equals(parts[0], clientId, StringComparison.Ordinal)
             || !string.Equals(parts[1], HashState(state), StringComparison.Ordinal)
-            || !long.TryParse(parts[3], CultureInfo.InvariantCulture, out var requestedSeconds))
+            || !long.TryParse(parts[3], CultureInfo.InvariantCulture, out var requestedTicks)
+            || requestedTicks <= 0 || requestedTicks > nowUtc.UtcTicks)
         {
             return null;
         }
 
-        var requestedAt = DateTimeOffset.FromUnixTimeSeconds(requestedSeconds);
-        // Accept fresh auth either on a new session OR when the same session just performed step-up (auth_time >= requestedAt).
-        if (string.Equals(parts[2], cookie.SessionId, StringComparison.Ordinal) && cookie.AuthTimeUtc < requestedAt)
+        var requestedAt = new DateTimeOffset(requestedTicks, TimeSpan.Zero);
+        // Fresh proof is tied to the initiating request and a bounded actual authentication interval.
+        if (nowUtc - requestedAt > TimeSpan.FromMinutes(10) || cookie.AuthTimeUtc < requestedAt)
         {
             return null;
         }

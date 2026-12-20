@@ -4,11 +4,13 @@ import hashlib
 import hmac
 from pathlib import Path
 import struct
+import sys
 import time
 
 
 def main():
-    login = Path(__file__).resolve().parents[2] / ".local-certs/preview/admin/login.txt"
+    filename = "reviewer-login.txt" if sys.argv[1:] == ["--reviewer"] else "login.txt"
+    login = Path(__file__).resolve().parents[2] / ".local-certs/preview/admin" / filename
     if not login.is_file():
         raise SystemExit("Run scripts/dev/start-operator-admin.sh to provision the local preview.")
     secret = base64.b32decode(login.read_text(encoding="utf-8").splitlines()[2])

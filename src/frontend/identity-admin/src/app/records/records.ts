@@ -1,3 +1,6 @@
+import { Audit } from '../operations/audit';
+import { Delivery } from '../operations/delivery';
+import { ReplayReviewStore } from '../operations/replay-review.store';
 import { publicKeyMatches } from './public-key';
 import {
   ChangeDetectionStrategy,
@@ -15,16 +18,19 @@ import type { Change, Row } from '../core/contracts';
 import type { Area } from '../core/workspaces';
 import { Session } from '../core/session';
 import { RecordsStore } from './records.store';
+import { RegistrationDrafts } from '../registrations/drafts';
+import { SessionPolicy } from '../policies/policies';
 
 @Component({
   selector: 'identity-records',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IbButtonDirective, TranslocoPipe],
-  providers: [RecordsStore],
+  imports: [IbButtonDirective, TranslocoPipe, RegistrationDrafts, SessionPolicy, Audit, Delivery],
+  providers: [RecordsStore, ReplayReviewStore],
   templateUrl: './records.html',
 })
 export class Records implements OnChanges, OnDestroy {
   readonly store = inject(RecordsStore);
+  readonly replayReview = inject(ReplayReviewStore);
   private readonly session = inject(Session);
   readonly area = input.required<Area>();
   readonly edit = signal<Change | null>(null);
@@ -60,12 +66,16 @@ export class Records implements OnChanges, OnDestroy {
     void this.store.load(this.area().key, this.cursor);
   }
   cancel() {
+    this.replayReview.clear();
     this.row.set(null);
     this.edit.set(null);
     this.confirmed.set(false);
   }
+  canPrepare(action: string) {
+    return !['hold', 'release'].includes(action) || this.session.can('applications.emergency');
+  }
   prepare(action: string, row?: Row, registry = 'oidc') {
-    if (!this.allowed() || this.store.busy() || this.store.pending()) return;
+    if (!this.allowed() || !this.canPrepare(action) || this.store.busy() || this.store.pending()) return;
     this.confirmed.set(false);
     this.row.set(row ?? null);
     this.edit.set({
@@ -78,26 +88,34 @@ export class Records implements OnChanges, OnDestroy {
   }
   set(values: Partial<Change>) {
     this.confirmed.set(false);
+    if (values.from !== undefined || values.to !== undefined) this.replayReview.clear();
     this.edit.update((cmd) => (cmd ? { ...cmd, ...values } : null));
   }
-  submit() {
+  submit(password: HTMLInputElement, code: HTMLInputElement) {
     const cmd = this.edit();
     if (!this.canSubmit() || !cmd || !this.allowed()) return;
     this.cancel();
     this.cursor = undefined;
     this.prior = [];
-    void this.store.update(this.area().key, cmd);
+    const proof = { password: password.value, code: code.value };
+    password.value = '';
+    code.value = '';
+    void this.store.update(this.area().key, cmd, proof);
   }
   private validate(cmd: Change | null) {
     if (!cmd || cmd.reason.trim().length < 4 || /@|:\/\//.test(cmd.reason)) return false;
-    if (cmd.action === 'replay') return this.rangeValid(cmd);
+    if (cmd.action === 'replay') return this.rangeValid(cmd) && this.replayReview.matches(cmd);
     if (cmd.action === 'register-next') {
       if (!/^(event|oidc):[a-zA-Z0-9_-]{1,64}$/.test(cmd.id)) return false;
       return !cmd.id.startsWith('event:') || publicKeyMatches(cmd.publicJwk, cmd.id.slice(6));
     }
     return cmd.action !== 'deny' || this.row()?.status !== 'Current' || Boolean(cmd.replacement?.trim());
   }
-  private rangeValid(cmd: Change) {
+  previewReplay() {
+    const command = this.edit();
+    if (command && this.rangeValid(command)) void this.replayReview.review(command);
+  }
+  rangeValid(cmd: Change) {
     const { from, to } = cmd;
     return (
       !!from &&

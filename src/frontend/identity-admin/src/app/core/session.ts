@@ -41,7 +41,10 @@ export class Session {
       const previous = this.current();
       if (
         previous &&
-        (operator.name !== previous.name || JSON.stringify(operator.grants) !== JSON.stringify(previous.grants))
+        (operator.name !== previous.name ||
+          operator.version !== previous.version ||
+          operator.sessionId !== previous.sessionId ||
+          JSON.stringify(operator.grants) !== JSON.stringify(previous.grants))
       ) {
         this.expire();
         return;
@@ -79,6 +82,25 @@ export class Session {
       if (epoch === this.epoch) this.busy.set(false);
     }
   }
+  async stepUp(password: string, code: string, grant: string, operationId: string, intent: string) {
+    const previous = this.current();
+    if (this.busy() || !previous) throw new RequestFailure(403);
+    const epoch = ++this.epoch;
+    this.busy.set(true);
+    try {
+      const operator = await this.api.stepUp(password, code, grant, operationId, intent);
+      if (epoch !== this.epoch || operator.id !== previous.id || operator.version !== previous.version) {
+        this.expire();
+        throw new RequestFailure(401);
+      }
+      this.current.set(operator);
+      this.channel.postMessage('changed');
+      return operator;
+    } finally {
+      if (epoch === this.epoch) this.busy.set(false);
+    }
+  }
+
   async logout() {
     if (this.busy()) return;
     ++this.epoch;

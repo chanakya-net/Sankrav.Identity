@@ -41,7 +41,12 @@ internal static class CredentialWriterFragments
         ),
         """;
 
-    internal const string Consequences = """
+    // Only MFA confirmation can refresh authentication time. The admin role shares the
+    // withdrawal statement and deliberately has no UPDATE privilege on auth_time_utc.
+    internal const string Consequences = BeforeAuthentication + SessionEffects;
+    internal const string MfaConsequences = BeforeAuthentication + " auth_time_utc=@now, " + SessionEffects;
+
+    private const string BeforeAuthentication = """
         invalidated AS (
           UPDATE account_challenge h SET consumed=@now,pending_hash=NULL FROM changed ch
           WHERE h.actor=ch.actor AND h.id<>@id AND h.consumed IS NULL AND @rotate
@@ -61,6 +66,9 @@ internal static class CredentialWriterFragments
         ), keep_session AS (
           UPDATE identity_provider_sessions ps
           SET security_revision=ch.revision, last_seen_at_utc=@now,
+        """;
+
+    private const string SessionEffects = """
             amr=CASE WHEN cardinality(@addAmr)>0
               THEN ARRAY(SELECT DISTINCT m FROM unnest(ps.amr || @addAmr) AS m)
               ELSE ps.amr END

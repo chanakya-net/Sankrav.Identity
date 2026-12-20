@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "sub": { "type": "string", "format": "uuid" },
+    "caseId": { "type": "string", "format": "uuid" },
+    "status": { "enum": ["Pending", "Blocked", "Ready"] },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 }
+  },
+  "required": ["id", "sub", "caseId", "status", "revision"],
+  "additionalProperties": false
+}

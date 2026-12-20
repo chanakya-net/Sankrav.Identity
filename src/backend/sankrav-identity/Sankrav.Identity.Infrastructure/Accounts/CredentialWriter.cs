@@ -55,6 +55,12 @@ internal sealed class CredentialWriter(
             "LockoutLevel"=0,"LockoutEnd"=NULL,"AccessFailedCount"=0
           WHERE "Id"=@owner AND security_revision=@rev AND "Status"='active'
           RETURNING "Id" AS actor,security_revision AS revision,"ProfileVersion" AS profile_version,contact_version
+        ), reset_keys AS (
+          UPDATE identity_passkey k SET revoked=@now FROM changed c
+          WHERE @reset AND k.actor=c.actor AND k.revoked IS NULL RETURNING k.actor
+        ), reset_audit AS (
+          INSERT INTO account_audit(actor,method,outcome,recorded)
+          SELECT DISTINCT actor,'passkey','revoked_by_reset',@now FROM reset_keys
         ),
         """;
 
@@ -82,8 +88,15 @@ internal sealed class CredentialWriter(
             security_revision=security_revision+1,"SecurityStamp"=@stamp,"UpdatedAtUtc"=@now
           FROM factor f WHERE u."Id"=f.actor
           RETURNING u."Id" AS actor,u.security_revision AS revision,u."ProfileVersion" AS profile_version,u.contact_version
+        ), recovered AS (
+          UPDATE identity_cases c SET state='closed',version=version+1,updated_at=@now
+          FROM changed ch JOIN identity_mfa_recovery_requirements r ON ch.actor=r.actor AND r.security_revision=@rev
+          WHERE c.id=r.case_id AND c.state='enrollment_required'
+          RETURNING c.actor,c.id
+        ), recovery_completed AS (
+          DELETE FROM identity_mfa_recovery_requirements r USING recovered c WHERE r.case_id=c.id
         ),
-        """ + Consequences + """
+        """ + CredentialWriterFragments.MfaConsequences + """
         , audit AS (
           INSERT INTO account_audit(actor,method,outcome,recorded) SELECT actor,'totp','enrolled',@now FROM changed
         )
@@ -312,6 +325,7 @@ internal sealed class CredentialWriter(
         var p = cmd.Parameters;
         p.AddWithValue("now", now);
         p.AddWithValue("hash", hash);
+        p.AddWithValue("reset", auth.Method == nameof(ProofPurpose.Reset));
         p.AddWithValue("owner", auth.Actor);
         p.AddWithValue("rev", auth.Revision);
         BindChanges(p, new(Guid.Empty, now, true, ["SecurityRevisionChanged"], auth.SessionId));
@@ -476,15 +490,4 @@ internal sealed class CredentialWriter(
         p.AddWithValue("noticePayloads", NpgsqlDbType.Array | NpgsqlDbType.Bytea, b.NoticePayloads ?? []);
         p.AddWithValue("excludeNoticeContactId", NpgsqlDbType.Uuid, (object?)b.ExcludeNoticeContactId ?? DBNull.Value);
     }
-
-    private readonly record struct ChangeBinding(
-        Guid Id,
-        DateTimeOffset Now,
-        bool Rotate,
-        string[] Events,
-        string? CurrentSessionId = null,
-        string[]? AddAmr = null,
-        bool[]? NoticeSms = null,
-        byte[][]? NoticePayloads = null,
-        Guid? ExcludeNoticeContactId = null);
 }

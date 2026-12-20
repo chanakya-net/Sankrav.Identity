@@ -8,6 +8,7 @@ using Sankrav.Identity.Application.Features.FeatureSwitches.Queries.ListFeatureS
 using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Host.Extensions;
 using Wolverine;
+using Sankrav.Identity.Domain.Entities;
 
 namespace Sankrav.Identity.Host.Controllers;
 
@@ -45,9 +46,17 @@ public sealed class FeatureSwitchesController(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(name);
         if (!platformOptions.Value.ExposeInternalEndpoints)
         {
             return NotFound();
+        }
+
+        // Only deployment custody can activate these controls. Emergency deactivation remains available.
+        if (request.Enabled
+            && name.Trim() is FeatureSwitch.MfaCustomerMandatory or FeatureSwitch.ClosureProcessing or "recovery_activation")
+        {
+            return Conflict();
         }
 
         var authenticatedActor = User.Identity?.Name;

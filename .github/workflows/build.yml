@@ -84,6 +84,19 @@ jobs:
           python3 check-issuer-plan.py --tests < "$plan_log"
           python3 -W error::ResourceWarning -m unittest discover -s tests
 
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Package the private console and verify its CSP entry point
+        run: |
+          docker build -f src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile -t identity-admin:ci .
+      - name: Install the WebAuthn test browser
+        run: bunx playwright install --with-deps chromium
+
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -100,6 +113,7 @@ jobs:
       - name: Check remote soak reporting and stack cleanup offline
         run: |
           set -o pipefail
+          python3 -m unittest discover -s scripts/ops
           python3 -W error::ResourceWarning -m unittest discover -s scripts/perf 2>&1 | tee "$RUNNER_TEMP/perf-tests.log"
           # Warnings raised by a socket finalizer can surface only as unraisable exceptions on stderr.
           if grep -q 'ResourceWarning:' "$RUNNER_TEMP/perf-tests.log"; then
@@ -144,9 +158,12 @@ jobs:
       - name: Pack versioned contracts artefact for Retail and Garage pipelines
         run: |
           mkdir -p artifacts/contracts
-          dotnet pack src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj \
-            --configuration Release --no-build --output artifacts/contracts
+          for package in Contracts Client AspNetCore; do
+            dotnet pack "src/backend/shared/Sankrav.Identity.$package" --configuration Release --no-build --output artifacts/contracts
+          done
+          bash scripts/dev/verify-sdk.sh
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v1 artifacts/contracts/v1
+          cp -R src/backend/shared/Sankrav.Identity.Contracts/v2 artifacts/contracts/v2
 
       - name: Verify deployment images, migration replay, HTTPS edge and simulated delivery
         run: |

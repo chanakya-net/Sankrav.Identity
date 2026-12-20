@@ -23,14 +23,14 @@ try {
   await page.getByLabel('Authenticator code').fill(code);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.locator('nav').waitFor();
-  await page.getByRole('searchbox').fill('Demo Operator');
+  await page.getByRole('searchbox').fill('Alice Synthetic');
   await page.locator('button.row').first().waitFor();
   await page.getByText('Review disable', { exact: true }).click();
+  await page.getByLabel('Password', { exact: true }).waitFor({ state: 'visible' });
+  await page.getByLabel('Authenticator code', { exact: true }).waitFor({ state: 'visible' });
   await page.getByText('Cancel', { exact: true }).click();
   await page.locator('#details summary').click();
-  await page.getByText('Review permanent closure').click();
-  assert(await page.getByRole('button', { name: 'Permanently close', exact: true }).isDisabled());
-  await page.getByText('Cancel', { exact: true }).click();
+  assert.equal(await page.getByText('Review permanent closure').count(), 0);
   for (const area of ['applications', 'settings', 'keys', 'events', 'audit']) {
     const loaded = page.waitForResponse((response) => response.url().endsWith('/admin/v1/' + area));
     await page
@@ -39,6 +39,11 @@ try {
       .click();
     assert.equal((await loaded).status(), 200);
     await page.locator('.other summary').first().click();
+  }
+  for (const area of ['operators', 'roles']) {
+    const loaded = page.waitForResponse((response) => response.url().endsWith('/admin/v1/' + area));
+    await page.locator('nav a[href="#/' + area + '"]').click();
+    assert.equal((await loaded).status(), 200);
   }
   await page.locator('nav a[href="#/users"]').click();
   await page.locator('button.row').first().waitFor();

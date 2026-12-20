@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="src/backend/shared/Sankrav.Identity.AspNetCore/Sankrav.Identity.AspNetCore.csproj" />
+  <Project Path="src/backend/shared/Sankrav.Identity.Client/Sankrav.Identity.Client.csproj" />
   <Project Path="src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Domain/Sankrav.Identity.Domain.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Application/Sankrav.Identity.Application.csproj" />
@@ -7,6 +9,8 @@
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Admin/Sankrav.Identity.Admin.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Worker/Sankrav.Identity.Worker.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj" />
+  <Project Path="tests/backend/sankrav-identity/unit/Sankrav.Identity.AspNetCore.Unit.Tests/Sankrav.Identity.AspNetCore.Unit.Tests.csproj" />
+  <Project Path="tests/backend/sankrav-identity/unit/Sankrav.Identity.Client.Unit.Tests/Sankrav.Identity.Client.Unit.Tests.csproj" />
   <Project Path="tests/backend/sankrav-identity/unit/Sankrav.Identity.Domain.Unit.Tests/Sankrav.Identity.Domain.Unit.Tests.csproj" />
   <Project Path="tests/backend/sankrav-identity/unit/Sankrav.Identity.Application.Unit.Tests/Sankrav.Identity.Application.Unit.Tests.csproj" />
   <Project Path="tests/backend/sankrav-identity/unit/Sankrav.Identity.Infrastructure.Unit.Tests/Sankrav.Identity.Infrastructure.Unit.Tests.csproj" />

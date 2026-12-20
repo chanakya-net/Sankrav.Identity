@@ -161,8 +161,11 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
     {
         var secretsPath = SecretsPath();
         var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: secretsPath);
+        // Count only the two admission requests. The asynchronous LISTEN refresh can otherwise
+        // race the process-wide Npgsql listener. Admission must still fail without notifications.
         await using var factory = new IdentityHostFactory(
-            db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor());
+            db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor(),
+            enableRegistryNotifications: false);
         var (stub, browser, secret, actorId) = await SetupSignedInWebAsync(factory, db.HostRuntimeConnectionString, "race@sankrav.test");
         using var _ = browser;
 
@@ -330,6 +333,23 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
                 conn);
             Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
         }
+
+        await using (var conn = new NpgsqlConnection(db.DeployerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                "UPDATE public.identity_client_registrations SET admission_held=true WHERE client_id='garage-android-local'",
+                conn);
+            Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
+        }
+
+        var held = await cache.FindForAdmissionAsync("garage-android-local", default);
+        Assert.NotNull(held);
+        Assert.True(held.EmergencyStop);
+        Assert.False(held.Registration.Disabled);
+        var admission = await cache.FindForAdmissionAsync("garage-web-local", default);
+        Assert.NotNull(admission);
+        Assert.True(admission.Registration.Disabled);
 
         await Task.Delay(TimeSpan.FromMilliseconds(1150));
         var reloaded = await cache.FindByClientIdAsync("garage-web-local", default);

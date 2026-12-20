@@ -58,7 +58,7 @@ public sealed class Stage6SecurityAndLifecycleRemediationTests(SharedPostgresFix
             ]));
             Assert.Equal(2, await Migrations.Program.Main(["withdraw-contact-verification", actorId.ToString("D")]));
             Assert.Equal(2, await Migrations.Program.Main(["disable-account", "not-a-guid"]));
-            Assert.Equal(0, await Migrations.Program.Main(["close-account", actorId.ToString("D"), "--reason", "Done"]));
+            Assert.Equal(1, await Migrations.Program.Main(["close-account", actorId.ToString("D"), "--reason", "Done"]));
         }
         finally
         {

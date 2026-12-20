@@ -16,7 +16,7 @@ public sealed class CachedOpenIddictApplicationStore(
     IMemoryCache cache,
     IOpenIddictEntityFrameworkCoreContext context,
     IOptionsMonitor<OpenIddictEntityFrameworkCoreOptions> options,
-    IClientRegistryReader registry)
+    OidcRequestClientRegistry registry)
     : OpenIddictEntityFrameworkCoreApplicationStore(cache, context, options)
 {
     public override async ValueTask<OpenIddictEntityFrameworkCoreApplication?> FindByClientIdAsync(
@@ -71,10 +71,22 @@ public sealed class SecretStoreApplicationManager(
     ILogger<OpenIddictApplicationManager<OpenIddictEntityFrameworkCoreApplication>> logger,
     IOptionsMonitor<OpenIddictCoreOptions> options,
     IOpenIddictApplicationStore<OpenIddictEntityFrameworkCoreApplication> store,
-    IClientRegistryReader registry,
+    OidcRequestClientRegistry registry,
     ClientSecretCache secretCache)
     : OpenIddictApplicationManager<OpenIddictEntityFrameworkCoreApplication>(cache, logger, options, store)
 {
+    public override ValueTask<OpenIddictEntityFrameworkCoreApplication?> FindByClientIdAsync(
+        string identifier, CancellationToken cancellationToken = default) =>
+        registry.Accepted is { } validated && string.Equals(validated.ClientId, identifier, StringComparison.Ordinal)
+            ? Store.FindByClientIdAsync(identifier, cancellationToken)
+            : base.FindByClientIdAsync(identifier, cancellationToken);
+
+    public override ValueTask<OpenIddictEntityFrameworkCoreApplication?> FindByIdAsync(
+        string identifier, CancellationToken cancellationToken = default) =>
+        registry.Accepted is { } validated && string.Equals(validated.ApplicationId, identifier, StringComparison.Ordinal)
+            ? Store.FindByIdAsync(identifier, cancellationToken)
+            : base.FindByIdAsync(identifier, cancellationToken);
+
     public override async ValueTask<bool> ValidateClientSecretAsync(
         OpenIddictEntityFrameworkCoreApplication application,
         string secret,
@@ -86,7 +98,7 @@ public sealed class SecretStoreApplicationManager(
             return false;
         }
 
-        var reg = await registry.FindByClientIdAsync(application.ClientId, cancellationToken);
+        var reg = (await registry.FindForAdmissionAsync(application.ClientId, cancellationToken))?.Registration;
         if (reg is null || !reg.IsConfidential || reg.Disabled)
         {
             return false;

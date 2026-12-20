@@ -73,10 +73,11 @@ public sealed class OidcArchitectureAndSeedTests
             clients.Add(created.Value);
         }
 
-        Assert.Equal(7, clients.Count);
+        Assert.Equal(env == "production" ? 8 : 9, clients.Count);
         Assert.DoesNotContain(clients, c => c.Product.Contains("admin", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(clients, c => c.Product == "garage" && c.Platform == "apple");
         Assert.All(clients, c => Assert.False(string.IsNullOrWhiteSpace(c.Owner)));
+        AssertMessagingRegistrations(clients, env);
 
         Assert.Equal(stubDisabled, clients.Single(c => c.ClientId == "stub-web").Disabled);
         Assert.Equal(stubDisabled, clients.Single(c => c.ClientId == "stub-native").Disabled);
@@ -175,4 +176,22 @@ public sealed class OidcArchitectureAndSeedTests
 
     private static string[] ReadArray(JsonElement element) =>
         [.. element.EnumerateArray().Select(e => e.GetString()!)];
+    private static void AssertMessagingRegistrations(IEnumerable<ClientRegistration> clients, string env)
+    {
+        var messaging = clients.Where(c => c.Product.StartsWith("messages", StringComparison.Ordinal)).ToArray();
+        Assert.All(messaging, client =>
+        {
+            Assert.Equal(["openid"], client.Scopes);
+            Assert.Equal([client.ClientId], client.KeyReferences);
+            Assert.Equal(client.RedirectUris[0].Replace("/auth/identity/callback", "/auth/logout-callback", StringComparison.Ordinal),
+                client.LogoutUris[0]);
+            Assert.Equal(env != "local" || client.Product == "messages-metatest", client.Disabled);
+            if (env != "local")
+            {
+                Assert.EndsWith("-receiver.internal.sankrav.com", new Uri(client.EventEndpointUri!).Host, StringComparison.Ordinal);
+                Assert.Equal(new Uri(client.EventEndpointUri!).Host, new Uri(client.BackchannelLogoutUri!).Host);
+                Assert.NotEqual(new Uri(client.RedirectUris[0]).Host, new Uri(client.EventEndpointUri!).Host);
+            }
+        });
+    }
 }

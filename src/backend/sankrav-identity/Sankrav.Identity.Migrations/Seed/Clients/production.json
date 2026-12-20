@@ -117,5 +117,30 @@
     "keyReferences": [],
     "owner": "garage-mobile",
     "disabled": true
+  },
+  {
+    "applicationId": "10000000-0000-0000-0002-000000000008",
+    "clientId": "messages-web-production",
+    "product": "messages",
+    "platform": "web",
+    "environment": "production",
+    "clientType": "confidential",
+    "displayName": "Sankrav Messages",
+    "redirectUris": [
+      "https://messages.sankrav.com/auth/identity/callback"
+    ],
+    "logoutUris": [
+      "https://messages.sankrav.com/auth/logout-callback"
+    ],
+    "backchannelLogoutUri": "https://messages-receiver.internal.sankrav.com/internal/identity/backchannel-logout",
+    "eventEndpointUri": "https://messages-receiver.internal.sankrav.com/internal/identity/events",
+    "scopes": [
+      "openid"
+    ],
+    "keyReferences": [
+      "messages-web-production"
+    ],
+    "owner": "messaging-engineering",
+    "disabled": true
   }
 ]

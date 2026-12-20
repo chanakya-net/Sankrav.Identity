@@ -24,6 +24,17 @@ public static class OpenIddictServerExtensions
         ArgumentNullException.ThrowIfNull(oidcOptions);
 
         AddAspNetIdentityAndAuth(services);
+        services.AddScoped<IUserStore<IdentityApplicationUser>, PasskeyLookup>();
+        services.AddScoped<IPasskeyHandler<IdentityApplicationUser>, PasskeyHandler<IdentityApplicationUser>>();
+        services.Configure<IdentityPasskeyOptions>(options =>
+        {
+            options.ServerDomain = pinnedIssuer.IdnHost;
+            options.UserVerificationRequirement = "required";
+            options.ResidentKeyRequirement = "required";
+            options.AuthenticatorTimeout = TimeSpan.FromMinutes(2);
+            options.ValidateOrigin = context => ValueTask.FromResult(!context.CrossOrigin && context.TopOrigin is null
+                && string.Equals(context.Origin, pinnedIssuer.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal));
+        });
         AddOpenIddictProtocol(services, pinnedIssuer, environment, oidcOptions);
         AddSecretStoreSigningAndEncryption(services);
         return services;
@@ -145,6 +156,7 @@ public static class OpenIddictServerExtensions
 
                 options.AddEventHandler(ValidateAuthorizeRequestHandler.Descriptor);
                 options.AddEventHandler(ApplyAuthorizeErrorPageHandler.Descriptor);
+                options.AddEventHandler(NormalizeAuthorizationIssuerHandler.Descriptor);
                 options.AddEventHandler(ValidateTokenGrantHandler.Descriptor);
                 options.AddEventHandler(ApplyTokenErrorEnvelopeHandler.Descriptor);
                 options.AddEventHandler(SuppressNonCodeTokenStorageHandler.Descriptor);

@@ -146,7 +146,7 @@ public sealed class Stage6LifecycleAndKeyDrillTests(SharedPostgresFixture fixtur
         Assert.Equal(HttpStatusCode.OK, (await SendAdminAsync(
             http, HttpMethod.Post, $"/internal/platform/accounts/{actorId:D}/deletion-review", adminKey,
             new DeletionReviewRequest("case-900"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await SendAdminAsync(
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAdminAsync(
             http, HttpMethod.Post, $"/internal/platform/accounts/{actorId:D}/close", adminKey,
             new AccountTransitionRequest("Approved closure"))).StatusCode);
 
@@ -200,7 +200,7 @@ public sealed class Stage6LifecycleAndKeyDrillTests(SharedPostgresFixture fixtur
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAdminAsync(
             http, HttpMethod.Post, "/internal/platform/events/replay", adminKey,
             new ReplayEventsRequest("retail", 10, 5))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await SendAdminAsync(
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAdminAsync(
             http, HttpMethod.Post, "/internal/platform/events/replay", adminKey,
             new ReplayEventsRequest("retail", 1, 10))).StatusCode);
 

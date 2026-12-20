@@ -39,7 +39,10 @@ public sealed class VerifyModel(
         Id = id;
         Purpose = purpose;
         SessionMode = SessionModes.Normalize(mode);
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var resend = PopulateResendContext(purpose);
         if (resend is null || string.IsNullOrWhiteSpace(resend.Destination))
         {
@@ -82,7 +85,10 @@ public sealed class VerifyModel(
         Id = id;
         Purpose = purpose;
         SessionMode = SessionModes.Normalize(mode);
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         PopulateResendContext(purpose);
 
         var recent = purpose == ProofPurpose.Change && ValidatedSession is { } active

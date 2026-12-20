@@ -22,6 +22,7 @@ internal static class OidcInfrastructureExtensions
         services.AddSingleton<RegistryNotificationHub>();
         services.AddSingleton<IOidcTokenPruner, OidcTokenPruner>();
         services.AddScoped<OidcRequestStoreContext>();
+        services.AddScoped<OidcRequestClientRegistry>();
         services.AddHostedService<OidcProtocolPruningHostedService>();
         services.AddHostedService<ClientRegistryNotificationListener>();
         return services;

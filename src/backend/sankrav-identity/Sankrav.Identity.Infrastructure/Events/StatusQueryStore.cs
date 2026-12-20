@@ -6,6 +6,8 @@ using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Domain.Common.Errors;
 
+using Sankrav.Identity.Infrastructure.Portal;
+
 namespace Sankrav.Identity.Infrastructure.Events;
 
 internal sealed class StatusQueryStore(
@@ -15,7 +17,7 @@ internal sealed class StatusQueryStore(
 {
     // Exactly 1 DB round trip for batch sizes 1..200 and 0 writes (PM1).
     // Uses covering index ix_identity_session_client_bindings_product_sid (product, session_id).
-    internal const string BatchStatusSql = """
+    internal const string BatchStatusSql = $"""
         WITH req AS (
           SELECT idx::int AS idx, sub_id, sid
           FROM unnest(@subs::uuid[], @sids::text[]) WITH ORDINALITY AS t(sub_id, sid, idx)
@@ -28,11 +30,13 @@ internal sealed class StatusQueryStore(
             WHEN u."Status" <> 'active' THEN 'account_inactive'
             WHEN b.revoked_at_utc IS NOT NULL OR ps.revoked_at_utc IS NOT NULL THEN 'revoked'
             WHEN ps.security_revision <> u.security_revision THEN 'revoked'
-            WHEN ps.idle_expires_at_utc <= @now OR ps.absolute_expires_at_utc <= @now THEN 'expired'
+            WHEN LEAST(ps.idle_expires_at_utc, ps.absolute_expires_at_utc,
+                ({SessionLifetimePolicySql.Expiry})) <= @now THEN 'expired'
             ELSE 'active'
           END AS state_category,
           u.security_revision,
-          LEAST(ps.idle_expires_at_utc, ps.absolute_expires_at_utc) AS expires_at,
+          LEAST(ps.idle_expires_at_utc, ps.absolute_expires_at_utc,
+            ({SessionLifetimePolicySql.Expiry})) AS expires_at,
           u.contact_version
         FROM req
         LEFT JOIN public.identity_session_client_bindings b

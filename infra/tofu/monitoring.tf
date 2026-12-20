@@ -112,3 +112,36 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "event_delivery_degrad
     action_groups = [var.monitor_action_group_id]
   }
 }
+
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "operational_sample" {
+  count                 = var.enable_signing_key_log_alert && var.operational_observer_name != null ? 1 : 0
+  name                  = "identity-${var.environment}-operational-sample"
+  resource_group_name   = azurerm_resource_group.identity.name
+  location              = azurerm_resource_group.identity.location
+  scopes                = [azurerm_log_analytics_workspace.identity.id]
+  description           = "Inspect the independent collector, proof limiter, audit checkpoint, SMS usage and sign-in probes. Freeze affected writes on integrity failure."
+  severity              = 1
+  evaluation_frequency  = "PT1M"
+  window_duration       = "PT10M"
+  skip_query_validation = true
+
+  criteria {
+    query                   = <<-KQL
+      ContainerAppConsoleLogs_CL
+      | where ContainerAppName_s == "${var.operational_observer_name}"
+      | summarize failures=countif(Log_s startswith "SankravIdentityOperationalAlarm "),
+                  heartbeat=maxif(TimeGenerated, Log_s startswith "SankravIdentityObservationOK")
+      | where failures > 0 or isnull(heartbeat) or heartbeat < ago(5m)
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+  action {
+    action_groups = [var.monitor_action_group_id]
+  }
+}

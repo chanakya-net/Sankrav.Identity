@@ -6,6 +6,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Application.Portal;
+using Sankrav.Identity.Infrastructure.Portal;
 
 namespace Sankrav.Identity.Host.Authentication;
 
@@ -18,12 +19,12 @@ internal sealed class AccountCookie(
 
     // Single round-trip validation read (Spec §13.4): loads account, verified contacts, provider session,
     // and optional client binding, and conditionally touches last_seen_at_utc when older than threshold.
-    internal const string ValidateSql = """
+    internal const string ValidateSql = $"""
         WITH touched AS (
           UPDATE public.identity_provider_sessions ps
           SET last_seen_at_utc = @now,
               idle_expires_at_utc = CASE
-                WHEN ps.mode = 'remembered' THEN LEAST(ps.absolute_expires_at_utc, @now + @idle_ext)
+                WHEN ps.mode = 'remembered' THEN LEAST(ps.absolute_expires_at_utc, ({SessionLifetimePolicySql.Expiry}), @now + @idle_ext)
                 ELSE ps.idle_expires_at_utc
               END
           WHERE ps.session_id = @sid
@@ -31,6 +32,7 @@ internal sealed class AccountCookie(
             AND ps.revoked_at_utc IS NULL
             AND ps.idle_expires_at_utc > @now
             AND ps.absolute_expires_at_utc > @now
+            AND ({SessionLifetimePolicySql.Expiry}) > @now
             AND ps.last_seen_at_utc <= @touch_cutoff
           RETURNING ps.session_id, ps.auth_time_utc, ps.amr, ps.mode, ps.idle_expires_at_utc
         ), sess AS (
@@ -39,7 +41,8 @@ internal sealed class AccountCookie(
           FROM touched
           UNION ALL
           SELECT ps.session_id, ps.auth_time_utc, ps.amr, ps.mode, ps.idle_expires_at_utc, ps.revoked_at_utc,
-            (ps.revoked_at_utc IS NULL AND ps.idle_expires_at_utc > @now AND ps.absolute_expires_at_utc > @now) AS live,
+            (ps.revoked_at_utc IS NULL AND ps.idle_expires_at_utc > @now AND ps.absolute_expires_at_utc > @now
+              AND ({SessionLifetimePolicySql.Expiry}) > @now) AS live,
             false AS touched
           FROM public.identity_provider_sessions ps
           WHERE ps.session_id = @sid AND ps.actor = @id AND NOT EXISTS (SELECT 1 FROM touched)
@@ -99,7 +102,8 @@ internal sealed class AccountCookie(
         ArgumentNullException.ThrowIfNull(context);
         if (context.Request.Path.StartsWithSegments("/connect/token", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase)
-            || context.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase))
+            || context.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.StartsWithSegments("/api/v2", StringComparison.OrdinalIgnoreCase))
         {
             context.RejectPrincipal();
             return;

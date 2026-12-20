@@ -33,7 +33,10 @@ public sealed class VerifyAdditionalModel(
 
     public async Task<IActionResult> OnGetAsync(Guid? phoneChallengeId = null)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         if (IsStepUp)
         {
             if (ValidatedSession is null)
@@ -61,7 +64,10 @@ public sealed class VerifyAdditionalModel(
 
     public async Task<IActionResult> OnPostTotpAsync([FromForm] string code)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         if (IsStepUp)
         {
             return await CompleteStepUpWithTotpAsync(code);
@@ -112,7 +118,10 @@ public sealed class VerifyAdditionalModel(
 
     public async Task<IActionResult> OnPostRecoveryAsync([FromForm] string recoveryCode)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         if (IsStepUp)
         {
             return await CompleteStepUpWithRecoveryAsync(recoveryCode);
@@ -163,7 +172,10 @@ public sealed class VerifyAdditionalModel(
 
     public async Task<IActionResult> OnPostStepUpPasswordAsync([FromForm] string identifier, [FromForm] string password)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var active = ValidatedSession;
         if (active is null)
         {
@@ -183,7 +195,10 @@ public sealed class VerifyAdditionalModel(
 
     public async Task<IActionResult> OnPostStepUpSendPhoneAsync()
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var active = ValidatedSession;
         if (active is null)
         {
@@ -211,7 +226,10 @@ public sealed class VerifyAdditionalModel(
 
     public async Task<IActionResult> OnPostStepUpVerifyPhoneAsync([FromForm] Guid challengeId, [FromForm] string code)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var active = ValidatedSession;
         if (active is null)
         {

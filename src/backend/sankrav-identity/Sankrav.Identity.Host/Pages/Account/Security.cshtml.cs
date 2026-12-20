@@ -13,7 +13,8 @@ public sealed class SecurityModel(
     IPortalOperations portal,
     IMfaOperations mfa,
     IOptions<AccountOptions> config,
-    TimeProvider clock)
+    TimeProvider clock,
+    IClientRegistryReader registry)
     : AccountPage(accounts, config.Value)
 {
     public SecurityOverviewSnapshot? Overview { get; private set; }
@@ -21,6 +22,7 @@ public sealed class SecurityModel(
     public string? ProtectedEnrollmentToken { get; private set; }
     public IReadOnlyList<string>? ShownOnceRecoveryCodes { get; private set; }
     public string? StatusNotice { get; private set; }
+    public string? ResumeAuthorization => SafeReturnUrl;
 
     public async Task<IActionResult> OnGetAsync(
         DateTimeOffset? beforeTime = null,
@@ -28,6 +30,10 @@ public sealed class SecurityModel(
         string? notice = null,
         string? focus = null)
     {
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var active = ValidatedSession;
         if (active is null)
         {
@@ -80,6 +86,10 @@ public sealed class SecurityModel(
 
     public async Task<IActionResult> OnPostBeginMfaAsync()
     {
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var active = ValidatedSession;
         if (active is null)
         {
@@ -106,6 +116,10 @@ public sealed class SecurityModel(
         [FromForm] string code,
         [FromForm] string? label)
     {
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         var active = ValidatedSession;
         if (active is null)
         {

@@ -1,3 +1,9 @@
+@if (area().key === 'audit') {
+  <identity-audit />
+}
+@if (area().key === 'events') {
+  <identity-delivery />
+}
 @if (store.notice()) {
   <p role="status">{{ store.notice() }}</p>
 }
@@ -25,8 +31,7 @@
     }
     @case ('applications') {
       <p>
-        Review registered clients and control sign-in. Registration and destination changes use deployment
-        configuration.
+        Review registered clients, registration drafts and sign-in admission. Holds preserve product service access.
       </p>
     }
     @case ('settings') {
@@ -77,6 +82,18 @@
       @if (cmd.action === 'replay') {
         <label>First position<input #first type="number" min="1" (input)="set({ from: first.valueAsNumber })" /></label>
         <label>Last position<input #last type="number" min="1" (input)="set({ to: last.valueAsNumber })" /></label>
+        <button ibButton type="button" [disabled]="!rangeValid(cmd) || replayReview.busy()" (click)="previewReplay()">
+          {{ 'delivery.preview' | transloco }}
+        </button>
+        @if (replayReview.problem()) {
+          <p role="alert">{{ 'delivery.unavailable' | transloco }}</p>
+        }
+        @if (replayReview.preview(); as preview) {
+          <p role="status">
+            {{ 'delivery.eligible' | transloco }} {{ preview.eligible }} ·
+            {{ (preview.complete ? 'delivery.complete' : 'delivery.incomplete') | transloco }}
+          </p>
+        }
       }
       <label
         >Reason or incident reference<input
@@ -90,9 +107,19 @@
         ><input type="checkbox" [checked]="confirmed()" (change)="confirmed.set(!confirmed())" /> I reviewed the target
         and impact.</label
       >
+      <label
+        >{{ 'operators.password' | transloco
+        }}<input #proofPassword type="password" required autocomplete="current-password"
+      /></label>
+      <label
+        >{{ 'operators.code' | transloco
+        }}<input #proofCode required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+      /></label>
       <div class="buttons">
         <button ibButton (click)="cancel()">Cancel</button>
-        <button ibButton variant="primary" [disabled]="!canSubmit()" (click)="submit()">Confirm change</button>
+        <button ibButton variant="primary" [disabled]="!canSubmit()" (click)="submit(proofPassword, proofCode)">
+          Confirm change
+        </button>
       </div>
     </section>
   } @else {
@@ -116,7 +143,9 @@
           @if (allowed() && !store.pending()) {
             <div class="buttons">
               @for (action of row.actions; track action) {
-                <button ibButton (click)="prepare(action, row)">{{ 'action.' + action | transloco }}</button>
+                @if (canPrepare(action)) {
+                  <button ibButton (click)="prepare(action, row)">{{ 'action.' + action | transloco }}</button>
+                }
               }
             </div>
           }
@@ -135,4 +164,12 @@
       <button ibButton variant="ghost" (click)="load()">Refresh</button>
     </div>
   }
+}
+
+@if (area().key === 'applications') {
+  <identity-registration-drafts />
+}
+
+@if (area().key === 'settings') {
+  <identity-session-policy />
 }

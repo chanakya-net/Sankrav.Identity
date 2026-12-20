@@ -11,6 +11,9 @@ public static partial class Errors
         public const string ReasonRequiredCode = "FeatureSwitch.ReasonRequired";
         public const string NotFoundCode = "FeatureSwitch.NotFound";
 
+        public static Error DependencyUnmet =>
+            Error.Conflict("FeatureSwitch.DependencyUnmet", "A required policy dependency is unavailable.");
+
         public const string ChangedCode = "FeatureSwitch.Changed";
 
         public static Error Changed =>

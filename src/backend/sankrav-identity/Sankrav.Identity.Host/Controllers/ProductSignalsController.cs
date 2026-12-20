@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sankrav.Identity.Application.Events;
@@ -76,6 +77,53 @@ public sealed class ProductSignalsController(ISignalService signals) : Controlle
             cancellationToken);
         return new EmptyResult();
     }
+
+    [HttpPost("/api/v2/review-responses")]
+    [RequestSizeLimit(MaxSignalBodyBytes)]
+    [Produces("application/json")]
+    public async Task<IActionResult> ReceiveReview(CancellationToken cancellationToken)
+    {
+        if (Request.ContentLength is > MaxSignalBodyBytes)
+        {
+            return ContractProblem(StatusCodes.Status400BadRequest, "over_limit");
+        }
+        ProductReviewResponse? input;
+        try
+        {
+            input = await JsonSerializer.DeserializeAsync<ProductReviewResponse>(
+                Request.Body, StrictReviewJson, cancellationToken);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return ContractProblem(StatusCodes.Status400BadRequest, "over_limit");
+        }
+        catch (JsonException)
+        {
+            return ContractProblem(StatusCodes.Status400BadRequest, "invalid_proof");
+        }
+        if (input is null)
+        {
+            return ContractProblem(StatusCodes.Status400BadRequest, "invalid_proof");
+        }
+        var product = User.FindFirst(ProductServiceAuthenticationHandler.ProductClaimType)?.Value ?? string.Empty;
+        var result = await signals.ProcessReviewAsync(product, input, cancellationToken);
+        if (result.IsError)
+        {
+            return MapError(result.FirstError);
+        }
+        Response.ContentType = "application/json; charset=utf-8";
+        await JsonSerializer.SerializeAsync(Response.Body, result.Value, ContractJson.Default.Receipt, cancellationToken);
+        return new EmptyResult();
+    }
+
+    private static readonly JsonSerializerOptions StrictReviewJson = new(JsonSerializerDefaults.Web)
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true,
+        PropertyNameCaseInsensitive = false,
+        NumberHandling = JsonNumberHandling.Strict,
+    };
 
     private ContentResult MapError(ErrorOr.Error error) =>
         error.Code switch

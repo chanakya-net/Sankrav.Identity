@@ -74,11 +74,15 @@ public sealed class MinimalSessionProvider : ISessionProvider
     }
 }
 
+public sealed record ClientAdmission(ClientRegistration Registration, bool EmergencyStop, bool MandatoryMfa);
+
 public interface IClientRegistryReader
 {
+    ValueTask<ClientAdmission?> FindForAdmissionAsync(string clientId, CancellationToken cancellationToken);
     ValueTask<ClientRegistration?> FindByClientIdAsync(string clientId, CancellationToken cancellationToken);
     ValueTask<ClientRegistration?> FindByApplicationIdAsync(string applicationId, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<ClientRegistration>> GetActiveClientsAsync(CancellationToken cancellationToken);
+    ValueTask<IReadOnlyList<string>> GetServiceProductsAsync(CancellationToken cancellationToken);
     ValueTask<bool> IsPostLogoutRedirectAllowedAsync(
         string postLogoutRedirectUri,
         string? clientId,
