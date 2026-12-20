@@ -129,6 +129,19 @@ public sealed class SignedMessageTests
     }
 
     [Fact]
+    public async Task HexCaseVariantsOfSameEventUuidCannotBypassDuplicateDetection()
+    {
+        using var sut = CreateSut();
+        var first = Event(sut, "AccountDisabled", new { revision = 2 }, 1);
+        var second = Event(sut, "AccountDisabled", new { revision = 3 }, 2);
+        first["id"] = "abcdef00-0000-0000-0000-000000000001";
+        second["id"] = "ABCDEF00-0000-0000-0000-000000000001";
+        var compact = sut.Sign(Envelope(sut, first, second), "sankrav-events+jwt", "events", sut.Events);
+        var error = await Assert.ThrowsAsync<IdentityClientException>(() => sut.Validator.ValidateEventsAsync(compact, default));
+        Assert.Equal("invalid_token", error.Code);
+    }
+
+    [Fact]
     public async Task DenyingKeyEvictsTrustImmediatelyEvenWhileCached()
     {
         using var sut = CreateSut();

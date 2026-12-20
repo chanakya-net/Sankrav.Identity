@@ -17,12 +17,12 @@ internal sealed class IdentityMessageValidator(TokenValidation tokens, IOptions<
         {
             throw new IdentityClientException("invalid_token");
         }
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new HashSet<Guid>();
         var positions = new HashSet<long>();
         foreach (var item in delivery.Events)
         {
             if (item is null || !Guid.TryParseExact(item.Id, "D", out var eventId) || eventId == Guid.Empty
-                || !ids.Add(item.Id)
+                || !ids.Add(eventId)
                 || item.Position <= 0 || !positions.Add(item.Position) || !TokenValidation.ValidText(item.Sub)
                 || item.OccurredAt <= 0 || item.OccurredAt > delivery.Iat + 60)
             {

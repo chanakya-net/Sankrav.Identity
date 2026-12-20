@@ -85,7 +85,7 @@ internal sealed class IdentityProtocolClient(
         && TokenValidation.ValidText(facts.Sub) && TokenValidation.ValidText(facts.Sid)
         && facts.SecurityRevision > 0 && tokens.ValidTimes(facts.Iat, facts.Exp)
         && facts.AuthTime > 0 && facts.AuthTime <= facts.Iat
-        && (request.MinimumAuthTimeUtc is null || facts.AuthTime >= request.MinimumAuthTimeUtc.Value.ToUnixTimeSeconds())
+        && (request.MinimumAuthTimeUtc is null || facts.AuthTime >= request.MinimumAuthTimeUtc.Value.ToUnixTimeSeconds() - 60)
         && facts.Amr is { Length: > 0 and <= 8 } && facts.Amr.All(x => TokenValidation.ValidText(x))
         && cfg.RequiredMethods.All(method => facts.Amr.Contains(method, StringComparer.Ordinal))
         && facts.Email is null && facts.Name is null && facts.PhoneNumber is null

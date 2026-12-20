@@ -25,9 +25,11 @@ def main():
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     os.umask(0o077)
-    os.chdir(Path(__file__).resolve().parents[2])
     folder = args.output.resolve()
+    os.chdir(Path(__file__).resolve().parents[2])
     folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if folder.parent.stat().st_mode & 0o077 or folder.exists():
+        raise ValueError('Choose a new output under an operator-private directory')
     product = 'messages-' + args.mode
     dns = 'messages.sankrav.test' if args.mode == 'sim' else 'messages-meta.sankrav.test'
     with tempfile.TemporaryDirectory(dir=folder.parent) as path:

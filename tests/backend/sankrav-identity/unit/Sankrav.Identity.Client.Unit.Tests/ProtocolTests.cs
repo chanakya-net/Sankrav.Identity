@@ -70,6 +70,25 @@ public sealed class ProtocolTests
         Assert.Single(sut.Handler.Requests, x => x.Path == "/connect/token");
     }
 
+    [Theory]
+    [InlineData(60, true)]
+    [InlineData(61, false)]
+    public async Task ForcedAuthenticationPermitsOnlyBoundedClockSkew(int skew, bool accepted)
+    {
+        using var sut = CreateSut();
+        var identity = sut.Identity();
+        identity["auth_time"] = SdkFixture.Start.ToUnixTimeSeconds() - skew;
+        sut.ReturnToken(sut.Sign(identity));
+        var request = new CodeRedemption("code", "nonce", SdkFixture.Verifier, SdkFixture.Start);
+        if (accepted)
+        {
+            var result = await sut.Protocol.RedeemAsync(request, default);
+            Assert.Equal(identity["auth_time"], result.AuthTime);
+            return;
+        }
+        await Assert.ThrowsAsync<IdentityClientException>(() => sut.Protocol.RedeemAsync(request, default));
+    }
+
     [Fact]
     public async Task RejectsMissingMfaAndMalformedTokenAndNeverRetriesSpentCode()
     {

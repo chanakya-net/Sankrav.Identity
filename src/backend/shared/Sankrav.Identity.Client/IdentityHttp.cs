@@ -23,11 +23,12 @@ internal sealed class IdentityHttp(IHttpClientFactory factory, IOptions<Identity
         try
         {
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            var body = await ReadBoundedAsync(response.Content, maxBytes, timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
-                throw new IdentityClientException(ReadProblem(body, response.StatusCode), (int)response.StatusCode);
+                var code = await ReadErrorAsync(response, Math.Min(maxBytes, 4096), timeout.Token);
+                throw new IdentityClientException(code, (int)response.StatusCode);
             }
+            var body = await ReadBoundedAsync(response.Content, maxBytes, timeout.Token);
             if (response.StatusCode != HttpStatusCode.NoContent && response.Content.Headers.ContentType?.MediaType != "application/json")
             {
                 throw new IdentityClientException("invalid_response");
@@ -74,6 +75,28 @@ internal sealed class IdentityHttp(IHttpClientFactory factory, IOptions<Identity
                 throw new IdentityClientException("over_limit");
             }
             output.Write(buffer, 0, count);
+        }
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, int maxBytes, CancellationToken ct)
+    {
+        if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
+        {
+            // Gateway bodies are not protocol evidence. Their size and format must not mask a retryable failure.
+            return "unavailable";
+        }
+        try
+        {
+            return ReadProblem(await ReadBoundedAsync(response.Content, maxBytes, ct), response.StatusCode);
+        }
+        catch (IdentityClientException e) when (e.Code == "over_limit")
+        {
+            return ReadProblem([], response.StatusCode);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException)
+        {
+            return ReadProblem([], response.StatusCode);
         }
     }
 

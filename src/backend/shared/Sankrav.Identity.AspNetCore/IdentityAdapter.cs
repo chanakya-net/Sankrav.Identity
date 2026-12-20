@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -79,21 +78,38 @@ public static class IdentityAdapter
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
         if (!http.Request.IsHttps || !http.Request.Host.HasValue || http.Request.PathBase.HasValue
-            || !string.Equals("https://" + http.Request.Host.Value, origin, StringComparison.OrdinalIgnoreCase))
+            || !Uri.TryCreate("https://" + http.Request.Host.Value, UriKind.Absolute, out var requested)
+            || requested.UserInfo.Length != 0 || !string.Equals(requested.GetLeftPart(UriPartial.Authority), origin,
+                StringComparison.OrdinalIgnoreCase))
         {
             return Results.BadRequest();
         }
         try
         {
+            if (!receiver && HttpMethods.IsPost(http.Request.Method)
+                && !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
+            {
+                return Results.Json(new { error = "InvalidCSRF" }, statusCode: 403);
+            }
             return await next(invocation);
         }
         catch (IdentityClientException ex)
         {
-            return Results.StatusCode(receiver && ex.Code == "invalid_token" ? 400 : 503);
+            return receiver && ex.Code == "invalid_token" ? Results.BadRequest() : Unavailable(http);
         }
-        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or OperationCanceledException)
+        catch (Exception ex) when (ex is BadHttpRequestException or EndOfStreamException)
         {
-            return Results.StatusCode(503);
+            return Results.Json(new { error = "InvalidRequest" }, statusCode: 400);
         }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or OperationCanceledException or IOException)
+        {
+            return Unavailable(http);
+        }
+    }
+
+    private static IResult Unavailable(HttpContext http)
+    {
+        http.Response.Headers.RetryAfter = "1";
+        return Results.Json(new { error = "IdentityUnavailable", accessUnavailable = true }, statusCode: 503);
     }
 }

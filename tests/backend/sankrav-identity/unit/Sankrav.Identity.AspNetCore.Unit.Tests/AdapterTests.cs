@@ -29,8 +29,8 @@ public sealed class AdapterTests
     private static readonly string Digest = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(Tab)));
     private readonly IIdentityAttemptStore _store = Substitute.For<IIdentityAttemptStore>();
     private readonly IIdentityProtocolClient _protocol = Substitute.For<IIdentityProtocolClient>();
-    private readonly IIdentityInbox _inbox = Substitute.For<IIdentityInbox>();
-    private readonly IIdentityMessageValidator _validator = Substitute.For<IIdentityMessageValidator>();
+    internal IIdentityInbox Inbox { get; } = Substitute.For<IIdentityInbox>();
+    internal IIdentityMessageValidator Validator { get; } = Substitute.For<IIdentityMessageValidator>();
     private readonly IIdentityCompletion _completion = Substitute.For<IIdentityCompletion>();
     private readonly Dictionary<string, string> _cookies = [];
     private string? _sealed;
@@ -46,6 +46,8 @@ public sealed class AdapterTests
         Assert.Equal(HttpStatusCode.SeeOther, result.StatusCode);
         Assert.Equal("/sign-in?complete=1", result.Headers.Location!.OriginalString);
         Assert.True(result.Headers.CacheControl!.NoStore);
+        Assert.Contains("samesite=strict", result.Headers.GetValues("Set-Cookie").Single(), StringComparison.OrdinalIgnoreCase);
+        Track(browser, result);
         Assert.Equal(HttpStatusCode.OK, (await FinishAsync(browser, Tab)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await FinishAsync(browser, Tab)).StatusCode);
         await _completion.Received(1).CompleteAsync(Arg.Any<HttpContext>(), Arg.Is<IdentityResult>(x => x.Email == null),
@@ -60,7 +62,7 @@ public sealed class AdapterTests
         await using var app = await CreateSutAsync();
         using var browser = app.GetTestClient();
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.GetAsync("https://wrong.test/auth/identity/callback")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync(Origin + Root + "start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync(Origin + Root + "start", null)).StatusCode);
         var state = await BeginAsync(browser);
         Assert.Equal(HttpStatusCode.BadRequest, (await StartAsync(browser, "//evil.test")).StatusCode);
         foreach (var suffix in new[] { "&code=a&code=b", "&iss=https://wrong.test", "&extra=value" })
@@ -68,8 +70,12 @@ public sealed class AdapterTests
             var bad = await browser.GetAsync(Root + "callback?state=" + state + suffix);
             Assert.Equal("/sign-in?error=identity", bad.Headers.Location!.OriginalString);
         }
+        var unsolicited = await browser.GetAsync(Root + "callback?state=" + Secret + "&code=bad&iss=" + Issuer);
+        Assert.Equal("/sign-in?error=identity", unsolicited.Headers.Location!.OriginalString);
+        await _store.DidNotReceiveWithAnyArgs().ClaimAsync(null!, default, default);
         var valid = await browser.GetAsync(Root + "callback?state=" + state + "&code=ok&iss=" + Issuer);
         Assert.Equal("/sign-in?complete=1", valid.Headers.Location!.OriginalString);
+        Track(browser, valid);
         Assert.Equal(HttpStatusCode.Unauthorized, (await FinishAsync(browser, Secret)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await FinishAsync(browser, "bad")).StatusCode);
         await _completion.DidNotReceiveWithAnyArgs().CompleteAsync(null!, null!, null!, default);
@@ -109,10 +115,10 @@ public sealed class AdapterTests
         using var invalid = new StringContent("wrong=field", Encoding.UTF8, "application/x-www-form-urlencoded");
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync(LogoutPath, invalid)).StatusCode);
         var item = new LifecycleEvent("event-id", 1, 1, "subject", "SessionRevoked", 1, JsonSerializer.SerializeToElement(new { }));
-        _validator.ValidateEventsAsync("signed", Arg.Any<CancellationToken>()).Returns(new Delivery(Issuer, "sim", 1, 2, [item]));
-        _validator.ValidateLogoutAsync("jwt", Arg.Any<CancellationToken>()).Returns(new Logout(Issuer, "client", 1, 2, "jti", []));
-        _inbox.CommitAsync(Arg.Any<Delivery>(), Arg.Any<CancellationToken>()).Returns(false, true);
-        _inbox.LogoutAsync(Arg.Any<Logout>(), Arg.Any<CancellationToken>()).Returns(false, true);
+        Validator.ValidateEventsAsync("signed", Arg.Any<CancellationToken>()).Returns(new Delivery(Issuer, "sim", 1, 2, [item]));
+        Validator.ValidateLogoutAsync("jwt", Arg.Any<CancellationToken>()).Returns(new Logout(Issuer, "client", 1, 2, "jti", []));
+        Inbox.CommitAsync(Arg.Any<Delivery>(), Arg.Any<CancellationToken>()).Returns(false, true);
+        Inbox.LogoutAsync(Arg.Any<Logout>(), Arg.Any<CancellationToken>()).Returns(false, true);
         foreach (var success in new[] { false, true })
         {
             using var content = new StringContent("signed", Encoding.UTF8, "application/sankrav-events+jwt");
@@ -186,7 +192,8 @@ public sealed class AdapterTests
         client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", _cookies.Select(kv => kv.Key + "=" + kv.Value)));
     }
 
-    private async Task<WebApplication> CreateSutAsync()
+
+    internal async Task<WebApplication> CreateSutAsync()
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -217,7 +224,7 @@ public sealed class AdapterTests
         credentials.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Secret);
         services.AddSankravIdentity(section, new IdentityWebRoutes(["/home"], "/sign-in", "/sign-in"));
         services.AddSingleton(credentials).AddSingleton(_protocol).AddSingleton(_store);
-        services.AddSingleton(_inbox).AddSingleton(_validator).AddSingleton(_completion);
+        services.AddSingleton(Inbox).AddSingleton(Validator).AddSingleton(_completion);
     }
 
     [Fact]
@@ -228,13 +235,13 @@ public sealed class AdapterTests
         browser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Secret);
         foreach (var failure in new[] { "invalid_token", "unknown_key" })
         {
-            _validator.ValidateEventsAsync(failure, Arg.Any<CancellationToken>())
+            Validator.ValidateEventsAsync(failure, Arg.Any<CancellationToken>())
                 .Returns(Task.FromException<Delivery>(new IdentityClientException(failure)));
             using var content = new StringContent(failure, Encoding.UTF8, "application/sankrav-events+jwt");
             var response = await browser.PostAsync(Events, content);
             Assert.Equal(failure == "invalid_token" ? HttpStatusCode.BadRequest : HttpStatusCode.ServiceUnavailable, response.StatusCode);
         }
-        await _inbox.DidNotReceiveWithAnyArgs().CommitAsync(null!, default);
+        await Inbox.DidNotReceiveWithAnyArgs().CommitAsync(null!, default);
     }
 
     private void SetUpProtocol()

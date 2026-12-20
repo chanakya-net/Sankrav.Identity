@@ -73,12 +73,30 @@ internal sealed class IdentityReceivers(
     {
         if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var media)
             || !string.Equals(media.MediaType, contentType, StringComparison.OrdinalIgnoreCase)
-            || http.Request.ContentLength is not long length || length <= 0 || length > limit)
+            || http.Request.ContentLength is <= 0 || http.Request.ContentLength > limit)
         {
             return null;
         }
-        var buffer = new byte[length];
-        await http.Request.Body.ReadExactlyAsync(buffer, http.RequestAborted);
-        return buffer.AsSpan().ContainsAnyExceptInRange((byte)33, (byte)126) ? null : Encoding.ASCII.GetString(buffer);
+        var buffer = new byte[8192];
+        using var output = new MemoryStream();
+        while (true)
+        {
+            var size = Math.Min(buffer.Length, limit + 1 - (int)output.Length);
+            var count = await http.Request.Body.ReadAsync(buffer.AsMemory(0, size), http.RequestAborted);
+            if (count == 0)
+            {
+                break;
+            }
+            if (output.Length + count > limit || buffer.AsSpan(0, count).ContainsAnyExceptInRange((byte)33, (byte)126))
+            {
+                return null;
+            }
+            output.Write(buffer, 0, count);
+        }
+        if (output.Length == 0 || http.Request.ContentLength is long expected && expected != output.Length)
+        {
+            return null;
+        }
+        return Encoding.ASCII.GetString(output.GetBuffer(), 0, (int)output.Length);
     }
 }

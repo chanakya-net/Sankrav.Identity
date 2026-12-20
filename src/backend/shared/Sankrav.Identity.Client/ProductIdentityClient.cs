@@ -76,7 +76,7 @@ internal sealed class ProductIdentityClient(
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.ReceiptId == Guid.Empty || request.EventId == Guid.Empty || request.Position <= 0
-            || request.AppliedAt > clock.GetUtcNow() || request.Outcome != "applied")
+            || request.AppliedAt > clock.GetUtcNow().AddSeconds(60) || request.Outcome != "applied")
         {
             throw new IdentityClientException("invalid_proof");
         }

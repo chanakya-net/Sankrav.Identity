@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using System.Net.Http.Headers;
+using Sankrav.Identity.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 
@@ -84,6 +86,55 @@ public sealed class TransportFailureTests
         await Assert.ThrowsAsync<IdentityClientException>(() =>
             sut.Protocol.RedeemAsync(new CodeRedemption("code", "nonce", SdkFixture.Verifier), default));
         Assert.Single(sut.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DiscoveryUsesProviderMaxAgeWithoutAvailabilityGap(int ttlSeconds)
+    {
+        using var sut = CreateSut();
+        sut.Handler.Responses["/.well-known/openid-configuration"] = () =>
+        {
+            var response = SdkFixture.Json(SdkFixture.Discovery());
+            response.Headers.CacheControl = new CacheControlHeaderValue { MaxAge = TimeSpan.FromSeconds(ttlSeconds) };
+            return response;
+        };
+        var request = new AuthorizationRequest("state", "nonce", SdkFixture.Verifier);
+        await sut.Protocol.CreateAuthorizationAsync(request, default);
+        sut.Clock.Advance(TimeSpan.FromSeconds(ttlSeconds));
+        await sut.Protocol.CreateAuthorizationAsync(request, default);
+        Assert.Equal(2, sut.Handler.Requests.Count(r => r.Path == "/.well-known/openid-configuration"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task LargeGatewayPagesRemainRetryableAndPreserveHttpStatus(HttpStatusCode status)
+    {
+        using var sut = CreateSut();
+        sut.Handler.Responses["/api/v2/event-applications"] = () => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(new string('x', 10_000), Encoding.UTF8, "text/html"),
+        };
+        var receipt = new ApplicationReceipt(Guid.NewGuid(), Guid.NewGuid(), 1, sut.Clock.GetUtcNow(), "applied");
+        var error = await Assert.ThrowsAsync<IdentityClientException>(() => sut.Products.ApplyReceiptAsync(receipt, default));
+        Assert.Equal("unavailable", error.Code);
+        Assert.Equal((int)status, error.StatusCode);
+        Assert.Single(sut.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task LargeNonRetryableErrorBodyDoesNotMaskHttpStatus()
+    {
+        using var sut = CreateSut();
+        sut.Handler.Responses["/api/v2/event-applications"] = () => SdkFixture.Raw(new string('x', 10_000), HttpStatusCode.Forbidden);
+        var receipt = new ApplicationReceipt(Guid.NewGuid(), Guid.NewGuid(), 1, sut.Clock.GetUtcNow(), "applied");
+        var error = await Assert.ThrowsAsync<IdentityClientException>(() => sut.Products.ApplyReceiptAsync(receipt, default));
+        Assert.Equal("local_access_denied", error.Code);
+        Assert.Equal(403, error.StatusCode);
     }
 
     private sealed class EmptyCredentialSource : IIdentityCredentialSource

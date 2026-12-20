@@ -6,10 +6,12 @@ internal sealed class RefreshCache<T>(TimeProvider clock, Func<Task<RefreshValue
     private readonly Lock _gate = new();
     private RefreshValue<T>? _current;
     private Task<RefreshValue<T>>? _refresh;
-    private DateTimeOffset _cooldownUntil;
+    private DateTimeOffset _unknownCooldownUntil;
+    private DateTimeOffset _failureCooldownUntil;
 
     internal async Task<T> GetAsync(Func<T, bool> contains, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var cached = Volatile.Read(ref _current);
         if (Usable(cached, contains))
         {
@@ -26,12 +28,20 @@ internal sealed class RefreshCache<T>(TimeProvider clock, Func<Task<RefreshValue
             }
             if (_refresh is null)
             {
-                if (clock.GetUtcNow() < _cooldownUntil)
+                var now = clock.GetUtcNow();
+                if (now < _failureCooldownUntil)
                 {
-                    throw new IdentityClientException(cached is not null && cached.ExpiresAt > clock.GetUtcNow()
-                        ? "unknown_key" : "unavailable");
+                    throw new IdentityClientException("unavailable");
+                }
+                // The second gate only limits misses; an expired previously known entry (or discovery)
+                // must refresh immediately regardless of the unknown-key cooldown.
+                if (cached is not null && !contains(cached.Value) && now < _unknownCooldownUntil)
+                {
+                    throw new IdentityClientException("unknown_key");
                 }
                 _refresh = Task.Run(RefreshAsync);
+                _ = _refresh.ContinueWith(static completed => _ = completed.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
             refresh = _refresh;
         }
@@ -45,17 +55,27 @@ internal sealed class RefreshCache<T>(TimeProvider clock, Func<Task<RefreshValue
 
     private async Task<RefreshValue<T>> RefreshAsync()
     {
+        var succeeded = false;
         try
         {
             var next = await load();
             Volatile.Write(ref _current, next);
+            succeeded = true;
             return next;
         }
         finally
         {
             lock (_gate)
             {
-                _cooldownUntil = clock.GetUtcNow().AddSeconds(5);
+                if (succeeded)
+                {
+                    _unknownCooldownUntil = clock.GetUtcNow().AddSeconds(5);
+                    _failureCooldownUntil = default;
+                }
+                else
+                {
+                    _failureCooldownUntil = clock.GetUtcNow().AddSeconds(5);
+                }
                 _refresh = null;
             }
         }
