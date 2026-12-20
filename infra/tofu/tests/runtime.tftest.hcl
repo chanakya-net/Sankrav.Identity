@@ -107,6 +107,8 @@ run "scale" {
       contains(local.worker_secret_names, "identity--event-delivery--garage") &&
       contains(local.worker_secret_names, "identity--event-delivery--messages") &&
       contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
+      contains(local.host_secret_names, "identity--product-invitation--messages-web-production") &&
+      !contains(local.worker_secret_names, "identity--product-invitation--messages-web-production") &&
       contains(local.host_secret_names, "identity--status-query--messages") &&
       contains(local.host_secret_names, "identity--product-signal--messages") &&
       !contains(local.host_secret_names, "identity--event-delivery--messages") &&
@@ -302,6 +304,9 @@ run "messaging_test_credentials" {
       anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "SessionsEvents__ApplicationReceivers__1" && e.value == "messages-metatest"]) &&
       contains(local.host_secret_names, "identity--code-redemption--messages-sim-web-test") &&
       contains(local.host_secret_names, "identity--code-redemption--messages-metatest-web-test") &&
+      contains(local.host_secret_names, "identity--product-invitation--messages-metatest-web-test") &&
+      contains(local.host_secret_names, "identity--product-invitation--messages-sim-web-test") &&
+      !contains(local.worker_secret_names, "identity--product-invitation--messages-sim-web-test") &&
       contains(local.host_secret_names, "identity--status-query--messages-sim") &&
       contains(local.host_secret_names, "identity--product-signal--messages-metatest") &&
       contains(local.worker_secret_names, "identity--event-delivery--messages-sim") &&

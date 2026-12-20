@@ -245,5 +245,18 @@
   "home.devices": "સાઇન ઇન કરેલાં ઉપકરણો જુઓ અને સત્રો સમાપ્ત કરો.",
   "home.review": "વ્યવસાય છોડવા અથવા ખાતું બંધ કરવાના વિકલ્પો જુઓ.",
   "audit.generic": "ખાતાની પ્રવૃત્તિ",
-  "audit.recorded": "નોંધાયું"
+  "audit.recorded": "નોંધાયું",
+  "invitation.title": "સંક્રવ ખાતાથી જોડાઓ",
+  "invitation.address": "{0} એ {1} ને આમંત્રણ આપ્યું છે.",
+  "invitation.existing": "પહેલેથી સંક્રવ ખાતું છે?",
+  "invitation.register": "ખાતું બનાવીને જોડાઓ",
+  "invitation.login": "સાઇન ઇન કરીને જોડાઓ",
+  "invitation.code": "આમંત્રણ ઇમેઇલનો કોડ",
+  "invitation.authenticator": "ઑથેન્ટિકેટર ઍપનો કોડ",
+  "invitation.continue": "{0} પર આગળ વધો",
+  "invitation.switch_button": "ખાતું બદલો",
+  "invitation.switch": "ખાતું બદલીને આમંત્રિત સરનામાથી સાઇન ઇન કરો.",
+  "invitation.unavailable": "તાજેતરનો આમંત્રણ ઇમેઇલ ખોલો. લિંકની મુદત પૂરી થઈ હોય તો નવું આમંત્રણ માગો.",
+  "invitation.resent": "તાજેતરના આમંત્રણ ઇમેઇલનો નવો કોડ વાપરો.",
+  "invitation.check": "આમંત્રણ કોડ તપાસો. ખાતું હોય તો સાઇન ઇન કરો."
 }

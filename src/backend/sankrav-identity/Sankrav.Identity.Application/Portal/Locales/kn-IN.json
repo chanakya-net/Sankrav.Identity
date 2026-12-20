@@ -245,5 +245,18 @@
   "home.devices": "ಸೈನ್ ಇನ್ ಮಾಡಿದ ಸಾಧನಗಳನ್ನು ನೋಡಿ ಮತ್ತು ಸೆಷನ್‌ಗಳನ್ನು ಮುಗಿಸಿ.",
   "home.review": "ವ್ಯವಹಾರ ತೊರೆಯುವ ಅಥವಾ ಖಾತೆ ಮುಚ್ಚುವ ಆಯ್ಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.",
   "audit.generic": "ಖಾತೆ ಚಟುವಟಿಕೆ",
-  "audit.recorded": "ದಾಖಲಾಗಿದೆ"
+  "audit.recorded": "ದಾಖಲಾಗಿದೆ",
+  "invitation.title": "ಸಂಕ್ರವ್ ಖಾತೆಯೊಂದಿಗೆ ಸೇರಿ",
+  "invitation.address": "{0} ಇಂದ {1} ಗೆ ಆಹ್ವಾನ ಬಂದಿದೆ.",
+  "invitation.existing": "ಈಗಾಗಲೇ ಸಂಕ್ರವ್ ಖಾತೆ ಹೊಂದಿದ್ದೀರಾ?",
+  "invitation.register": "ಖಾತೆ ರಚಿಸಿ ಸೇರಿ",
+  "invitation.login": "ಸೈನ್ ಇನ್ ಮಾಡಿ ಸೇರಿ",
+  "invitation.code": "ಆಹ್ವಾನ ಇಮೇಲ್‌ನಲ್ಲಿರುವ ಕೋಡ್",
+  "invitation.authenticator": "ಆಥೆಂಟಿಕೇಟರ್ ಆ್ಯಪ್‌ನಲ್ಲಿರುವ ಕೋಡ್",
+  "invitation.continue": "{0} ಗೆ ಮುಂದುವರಿಯಿರಿ",
+  "invitation.switch_button": "ಖಾತೆ ಬದಲಿಸಿ",
+  "invitation.switch": "ಖಾತೆ ಬದಲಿಸಿ ಆಹ್ವಾನ ಬಂದ ವಿಳಾಸದಿಂದ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
+  "invitation.unavailable": "ಇತ್ತೀಚಿನ ಆಹ್ವಾನ ಇಮೇಲ್ ತೆರೆಯಿರಿ. ಲಿಂಕ್ ಅವಧಿ ಮುಗಿದಿದ್ದರೆ ಹೊಸ ಆಹ್ವಾನ ಕೇಳಿ.",
+  "invitation.resent": "ಇತ್ತೀಚಿನ ಆಹ್ವಾನ ಇಮೇಲ್‌ನ ಹೊಸ ಕೋಡ್ ಬಳಸಿ.",
+  "invitation.check": "ಆಹ್ವಾನ ಕೋಡ್ ಪರಿಶೀಲಿಸಿ. ಖಾತೆ ಇದ್ದರೆ ಸೈನ್ ಇನ್ ಮಾಡಿ."
 }

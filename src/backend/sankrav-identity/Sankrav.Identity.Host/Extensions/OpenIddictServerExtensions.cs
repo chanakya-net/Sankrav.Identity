@@ -101,6 +101,15 @@ public static class OpenIddictServerExtensions
                     ProductServiceAuthenticationHandler.PurposeClaimType,
                     ProductServiceAuthenticationHandler.StatusPurposeValue);
             })
+            .AddPolicy(ProductServiceAuthenticationHandler.InvitationPolicy, policy =>
+            {
+                policy.AddAuthenticationSchemes(ProductServiceAuthenticationHandler.SchemeName);
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(ProductServiceAuthenticationHandler.InvitationClientClaim);
+                policy.RequireClaim(
+                    ProductServiceAuthenticationHandler.PurposeClaimType,
+                    ProductServiceAuthenticationHandler.InvitationPurposeValue);
+            })
             .AddPolicy(ProductServiceAuthenticationHandler.SignalPolicy, policy =>
             {
                 policy.AddAuthenticationSchemes(ProductServiceAuthenticationHandler.SchemeName);

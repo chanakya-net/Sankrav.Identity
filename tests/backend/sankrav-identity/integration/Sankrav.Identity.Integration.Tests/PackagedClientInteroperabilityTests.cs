@@ -30,7 +30,7 @@ public sealed class PackagedClientInteroperabilityTests(SharedPostgresFixture fi
             host, db.HostRuntimeConnectionString, "sdk-test@sankrav.test", "SDK Test");
         using var enrollmentBrowser = OidcProtocolIntegrationTests.CreateBrowserClient(host);
         await PortalMfaAndSecurityIntegrationTests.SignInViaPortalAsync(enrollmentBrowser, "sdk-test@sankrav.test", Password);
-        var recovery = await EnrollAuthenticatorAsync(enrollmentBrowser);
+        var recovery = (await EnrollAuthenticatorAsync(enrollmentBrowser))[0];
         using var provider = BuildClientProvider(host);
         using var scope = provider.CreateScope();
         var protocol = scope.ServiceProvider.GetRequiredService<IIdentityProtocolClient>();
@@ -68,7 +68,7 @@ public sealed class PackagedClientInteroperabilityTests(SharedPostgresFixture fi
         Assert.NotEmpty(result["error"].ToString());
     }
 
-    private static async Task<string> EnrollAuthenticatorAsync(HttpClient browser)
+    internal static async Task<string[]> EnrollAuthenticatorAsync(HttpClient browser)
     {
         var html = await browser.GetStringAsync("/Account/Security");
         using var start = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -87,10 +87,10 @@ public sealed class PackagedClientInteroperabilityTests(SharedPostgresFixture fi
         });
         using var response = await browser.PostAsync("/Account/Security?handler=ConfirmMfa", confirm);
         response.EnsureSuccessStatusCode();
-        return PortalMfaAndSecurityIntegrationTests.ExtractRecoveryCodes(await response.Content.ReadAsStringAsync())[0];
+        return PortalMfaAndSecurityIntegrationTests.ExtractRecoveryCodes(await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<string> SignInWithRecoveryAsync(HttpClient browser, Uri authorizeUrl, string recovery)
+    internal static async Task<string> SignInWithRecoveryAsync(HttpClient browser, Uri authorizeUrl, string recovery)
     {
         var stub = new StubOidcClient(browser);
         var (page, location) = await stub.StartInteractiveAuthorizeAsync(authorizeUrl.AbsoluteUri);

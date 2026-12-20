@@ -19,21 +19,22 @@ namespace Sankrav.Identity.AspNetCore.Unit.Tests;
 
 public sealed class AdapterTests
 {
-    private const string Origin = "https://messages.sankrav.test:5187";
-    private const string Issuer = "https://accounts.sankrav.test:8443";
-    private const string Root = "/auth/identity/";
+    internal const string Origin = "https://messages.sankrav.test:5187";
+    internal const string Issuer = "https://accounts.sankrav.test:8443";
+    internal const string Root = "/auth/identity/";
     private const string Events = "/internal/identity/events";
     private const string LogoutPath = "/internal/identity/backchannel-logout";
-    private static readonly string Secret = new('x', 43);
-    private static readonly string Tab = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-    private static readonly string Digest = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(Tab)));
+    internal static readonly string Secret = new('x', 43);
+    internal static readonly string Tab = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+    internal static readonly string Digest = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(Tab)));
     private readonly IIdentityAttemptStore _store = Substitute.For<IIdentityAttemptStore>();
-    private readonly IIdentityProtocolClient _protocol = Substitute.For<IIdentityProtocolClient>();
+    internal IIdentityProtocolClient Protocol { get; } = Substitute.For<IIdentityProtocolClient>();
     internal IIdentityInbox Inbox { get; } = Substitute.For<IIdentityInbox>();
     internal IIdentityMessageValidator Validator { get; } = Substitute.For<IIdentityMessageValidator>();
-    private readonly IIdentityCompletion _completion = Substitute.For<IIdentityCompletion>();
+    internal IIdentityCompletion Completion { get; } = Substitute.For<IIdentityCompletion>();
     private readonly Dictionary<string, string> _cookies = [];
     private string? _sealed;
+    internal string? Sealed => _sealed;
 
     [Fact]
     public async Task OnlyTabBoundSingleUseEvidenceCanReachTheHostPolicy()
@@ -50,7 +51,7 @@ public sealed class AdapterTests
         Track(browser, result);
         Assert.Equal(HttpStatusCode.OK, (await FinishAsync(browser, Tab)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await FinishAsync(browser, Tab)).StatusCode);
-        await _completion.Received(1).CompleteAsync(Arg.Any<HttpContext>(), Arg.Is<IdentityResult>(x => x.Email == null),
+        await Completion.Received(1).CompleteAsync(Arg.Any<HttpContext>(), Arg.Is<IdentityResult>(x => x.Email == null),
             "/home", Arg.Any<CancellationToken>());
         await browser.PostAsync("/cancel", null);
         await _store.Received().CancelAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -78,7 +79,7 @@ public sealed class AdapterTests
         Track(browser, valid);
         Assert.Equal(HttpStatusCode.Unauthorized, (await FinishAsync(browser, Secret)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await FinishAsync(browser, "bad")).StatusCode);
-        await _completion.DidNotReceiveWithAnyArgs().CompleteAsync(null!, null!, null!, default);
+        await Completion.DidNotReceiveWithAnyArgs().CompleteAsync(null!, null!, null!, default);
     }
 
     [Fact]
@@ -91,12 +92,12 @@ public sealed class AdapterTests
             Root + "callback?state=" + state + "&error=unmet_authentication_requirements&iss=" + Issuer);
         Assert.Equal("/sign-in?error=mfa_enrollment", enrolled.Headers.Location!.OriginalString);
         state = await BeginAsync(browser);
-        _protocol.RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>())
+        Protocol.RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IdentityResult>(new IdentityClientException("invalid_token")));
         var path = Root + "callback?state=" + state + "&code=spent&iss=" + Issuer;
         Assert.Equal("/sign-in?error=identity", (await browser.GetAsync(path)).Headers.Location!.OriginalString);
         Assert.Equal("/sign-in?error=identity", (await browser.GetAsync(path)).Headers.Location!.OriginalString);
-        await _protocol.Received(1).RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>());
+        await Protocol.Received(1).RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>());
         _sealed = "invalid";
         Assert.Equal("/sign-in?error=identity", (await browser.GetAsync(path)).Headers.Location!.OriginalString);
     }
@@ -147,15 +148,15 @@ public sealed class AdapterTests
         var state = await BeginAsync(browser);
         var missing = await browser.GetAsync(Root + "callback?state=" + state + "&code=bad");
         Assert.Equal("/sign-in?error=identity", missing.Headers.Location!.OriginalString);
-        await _protocol.DidNotReceiveWithAnyArgs().RedeemAsync(null!, default);
+        await Protocol.DidNotReceiveWithAnyArgs().RedeemAsync(null!, default);
         using var malformed = new StringContent("{", Encoding.UTF8, "application/json");
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync(Root + "start", malformed)).StatusCode);
-        _protocol.CreateAuthorizationAsync(Arg.Any<AuthorizationRequest>(), Arg.Any<CancellationToken>())
+        Protocol.CreateAuthorizationAsync(Arg.Any<AuthorizationRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<Uri>(new TimeoutException()));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await StartAsync(browser, "/home")).StatusCode);
     }
 
-    private async Task<string> BeginAsync(HttpClient client)
+    internal async Task<string> BeginAsync(HttpClient client)
     {
         if (client.BaseAddress?.Host != "messages.sankrav.test")
         {
@@ -172,13 +173,13 @@ public sealed class AdapterTests
         return QueryHelpers.ParseQuery(new Uri(data.GetProperty("navigationUrl").GetString()!).Query)["state"].ToString();
     }
 
-    private static Task<HttpResponseMessage> StartAsync(HttpClient client, string page) =>
+    internal static Task<HttpResponseMessage> StartAsync(HttpClient client, string page) =>
         client.PostAsJsonAsync(Origin + Root + "start", new StartIdentity(Digest, page, true));
 
-    private static Task<HttpResponseMessage> FinishAsync(HttpClient client, string tab) =>
+    internal static Task<HttpResponseMessage> FinishAsync(HttpClient client, string tab) =>
         client.PostAsJsonAsync(Origin + Root + "complete", new CompleteIdentity(tab));
 
-    private void Track(HttpClient client, HttpResponseMessage response)
+    internal void Track(HttpClient client, HttpResponseMessage response)
     {
         if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
         {
@@ -205,6 +206,7 @@ public sealed class AdapterTests
         section["CredentialReferences:Redemption"] = "identity--code-redemption--sim-web";
         section["CredentialReferences:Status"] = "identity--status-query--sim";
         section["CredentialReferences:Signals"] = "identity--product-signal--sim";
+        section["CredentialReferences:Invitations"] = "identity--product-invitation--sim-web";
         section["CredentialReferences:Delivery"] = "identity--event-delivery--sim";
         Register(builder.Services, section);
         SetUpProtocol();
@@ -220,11 +222,10 @@ public sealed class AdapterTests
 
     private void Register(IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration section)
     {
-        var credentials = Substitute.For<IIdentityCredentialSource>();
-        credentials.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Secret);
-        services.AddSankravIdentity(section, new IdentityWebRoutes(["/home"], "/sign-in", "/sign-in"));
-        services.AddSingleton(credentials).AddSingleton(_protocol).AddSingleton(_store);
-        services.AddSingleton(Inbox).AddSingleton(Validator).AddSingleton(_completion);
+        services.AddSankravIdentity(section, new IdentityWebRoutes(["/home", "/join"], "/sign-in", "/sign-in"));
+        AdapterTestServices.Register(services);
+        services.AddSingleton(Protocol).AddSingleton(_store);
+        services.AddSingleton(Inbox).AddSingleton(Validator).AddSingleton(Completion);
     }
 
     [Fact]
@@ -254,12 +255,12 @@ public sealed class AdapterTests
             .Returns(_ => Interlocked.Exchange(ref _sealed, null));
         _store.StageAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(call => { _sealed = call.ArgAt<string>(1); return true; });
-        _protocol.CreateAuthorizationAsync(Arg.Any<AuthorizationRequest>(), Arg.Any<CancellationToken>())
+        Protocol.CreateAuthorizationAsync(Arg.Any<AuthorizationRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => new Uri(Issuer + "/connect/authorize?state=" + call.Arg<AuthorizationRequest>().State));
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        _protocol.RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>())
+        Protocol.RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>())
             .Returns(new IdentityResult(Issuer, "sim-web", "subject", "session", now, now + 300, "nonce", now, ["mfa"], 1, "masked"));
-        _completion.CompleteAsync(Arg.Any<HttpContext>(), Arg.Any<IdentityResult>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        Completion.CompleteAsync(Arg.Any<HttpContext>(), Arg.Any<IdentityResult>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Results.Ok());
     }
 }

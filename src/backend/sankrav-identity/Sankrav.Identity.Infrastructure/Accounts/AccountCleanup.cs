@@ -7,7 +7,13 @@ namespace Sankrav.Identity.Infrastructure.Accounts;
 public sealed class AccountCleanup(IServiceScopeFactory scopes, TimeProvider clock) : BackgroundService
 {
     private const string Cleanup = """
-        WITH stale AS (
+        WITH invites AS (
+          DELETE FROM identity_invitation WHERE id IN (
+            SELECT id FROM identity_invitation WHERE expires<=@now ORDER BY expires LIMIT 500 FOR UPDATE SKIP LOCKED)
+        ), receipts AS (
+          DELETE FROM identity_invitation_mail WHERE id IN (
+            SELECT id FROM identity_invitation_mail WHERE expires<=@now ORDER BY expires LIMIT 500 FOR UPDATE SKIP LOCKED)
+        ), stale AS (
           SELECT id FROM account_challenge WHERE expires<=@now ORDER BY expires LIMIT 500 FOR UPDATE SKIP LOCKED
         ), proofs AS (
           DELETE FROM account_challenge WHERE id IN (SELECT id FROM stale) RETURNING contact,purpose

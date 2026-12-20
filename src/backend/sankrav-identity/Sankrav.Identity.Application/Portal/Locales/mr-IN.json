@@ -245,5 +245,18 @@
   "home.devices": "साइन इन केलेली साधने पहा आणि सत्रे समाप्त करा.",
   "home.review": "व्यवसाय सोडण्याचे किंवा खाते बंद करण्याचे पर्याय पहा.",
   "audit.generic": "खात्यावरील हालचाल",
-  "audit.recorded": "नोंद झाली"
+  "audit.recorded": "नोंद झाली",
+  "invitation.title": "संक्रव खात्याने सहभागी व्हा",
+  "invitation.address": "{0} ने {1} ला आमंत्रित केले आहे.",
+  "invitation.existing": "आधीपासून संक्रव खाते आहे का?",
+  "invitation.register": "खाते तयार करून सहभागी व्हा",
+  "invitation.login": "साइन इन करून सहभागी व्हा",
+  "invitation.code": "आमंत्रण ईमेलमधील कोड",
+  "invitation.authenticator": "ऑथेंटिकेटर ॲपमधील कोड",
+  "invitation.continue": "{0} वर पुढे जा",
+  "invitation.switch_button": "खाते बदला",
+  "invitation.switch": "खाते बदलून आमंत्रित पत्त्याने साइन इन करा.",
+  "invitation.unavailable": "नवीनतम आमंत्रण ईमेल उघडा. लिंकची मुदत संपल्यास नवे आमंत्रण मागा.",
+  "invitation.resent": "नवीनतम आमंत्रण ईमेलमधील नवा कोड वापरा.",
+  "invitation.check": "आमंत्रण कोड तपासा. आधीपासून खाते असल्यास साइन इन करा."
 }

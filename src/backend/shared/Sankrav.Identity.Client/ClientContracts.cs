@@ -45,3 +45,11 @@ public sealed class IdentityClientException(string code, int? statusCode = null)
     public string Code { get; } = code;
     public int? StatusCode { get; } = statusCode;
 }
+
+public interface IInvitationClient
+{
+    Task<InvitationStatus> RegisterAsync(RegisterInvitation request, CancellationToken ct);
+    Task<InvitationStatus> CancelAsync(InvitationLookup request, CancellationToken ct);
+    Task<InvitationStatus> StatusAsync(InvitationLookup request, CancellationToken ct);
+    Task<InvitationEvidence> ResolveAsync(ResolveInvitation request, CancellationToken ct);
+}

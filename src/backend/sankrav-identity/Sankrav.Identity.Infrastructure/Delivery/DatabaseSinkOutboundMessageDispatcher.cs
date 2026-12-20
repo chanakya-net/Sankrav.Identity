@@ -22,6 +22,11 @@ public sealed class DeliveryOptions
     public string SmtpHost { get; set; } = "localhost";
     public int SmtpPort { get; set; } = 1025;
     public bool SmtpEnableSsl { get; set; }
+    public string? SmtpSecurity { get; set; }
+    public string? SmtpUsername { get; set; }
+    public string? SmtpPasswordFile { get; set; }
+    internal string Issuer { get; set; } = string.Empty;
+    internal bool LocalSmtp { get; set; }
     public string FromAddress { get; set; } = "no-reply@accounts.sankrav.test";
     public string? SmsWebhookUri { get; set; }
     public bool ForwardToExternalSinks { get; set; }
@@ -271,7 +276,7 @@ public sealed class DeliveryOutboxProcessor(
         return dispatchable;
     }
 
-    internal async Task<bool> DispatchAsync(DeliveryMessage message, CancellationToken cancellationToken)
+    internal async Task<bool> DispatchAsync(DeliveryMessage message, CancellationToken cancellationToken, bool invitation = false)
     {
         if (!options.Value.ForwardToExternalSinks)
         {
@@ -292,7 +297,7 @@ public sealed class DeliveryOutboxProcessor(
         try
         {
             return email
-                ? await TryForwardEmailAsync(message, timeout.Token)
+                ? await TryForwardEmailAsync(message, invitation, timeout.Token)
                 : await TryForwardSmsAsync(message, timeout.Token);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)
@@ -307,36 +312,11 @@ public sealed class DeliveryOutboxProcessor(
 
     private async Task<bool> TryForwardEmailAsync(
         DeliveryMessage message,
+        bool invitation,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            using var mail = new MailMessage(
-                options.Value.FromAddress,
-                message.Recipient,
-                message.Subject,
-                message.Body);
-            using var smtp = new SmtpClient(options.Value.SmtpHost, options.Value.SmtpPort)
-            {
-                EnableSsl = options.Value.SmtpEnableSsl,
-                DeliveryMethod = SmtpDeliveryMethod.Network,
-                Timeout = 5000,
-            };
-            await smtp.SendMailAsync(mail, cancellationToken);
-            return true;
-        }
-        catch (SmtpException)
-        {
-            return false;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
+        using var smtp = new MailKit.Net.Smtp.SmtpClient();
+        return await SmtpDelivery.SubmitAsync(options.Value, message, smtp, cancellationToken, invitation);
     }
 
     private async Task<bool> TryForwardSmsAsync(

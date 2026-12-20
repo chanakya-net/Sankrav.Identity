@@ -245,5 +245,18 @@
   "home.devices": "Check where you’re signed in and end sessions.",
   "home.review": "Review your options for leaving a business or closing an account.",
   "audit.generic": "Account activity",
-  "audit.recorded": "Recorded"
+  "audit.recorded": "Recorded",
+  "invitation.title": "Join with Sankrav Account",
+  "invitation.address": "{0} invited {1}.",
+  "invitation.existing": "Already have a Sankrav Account?",
+  "invitation.register": "Create account and join",
+  "invitation.login": "Sign in and join",
+  "invitation.code": "Code from your invitation email",
+  "invitation.authenticator": "Code from your authenticator app",
+  "invitation.continue": "Continue to {0}",
+  "invitation.switch_button": "Switch account",
+  "invitation.switch": "Switch accounts and sign in with the invited address to continue.",
+  "invitation.unavailable": "Open your latest invitation email. If the link expired, ask the sender for a replacement.",
+  "invitation.resent": "Open the latest invitation email and use its new code.",
+  "invitation.check": "Check the invitation code. If you already have an account, sign in instead."
 }

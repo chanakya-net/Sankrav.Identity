@@ -24,7 +24,7 @@ internal sealed class CredentialWriter(
     private const string Consequences = CredentialWriterFragments.Consequences;
     private const string VerificationResult = CredentialWriterFragments.VerificationResult;
 
-    private const string Confirm = """
+    internal const string Confirm = """
         retired AS (
           UPDATE account_contact c SET state='retired',revision=c.revision+1 FROM accepted a
           WHERE @purpose='Change' AND c.actor=a.actor AND c.kind=a.kind AND c.state='verified' AND c.purpose='login'
@@ -476,7 +476,7 @@ internal sealed class CredentialWriter(
 
     private void BindChanges(NpgsqlParameterCollection p, ChangeBinding b) => BindChanges(p, b, TombstoneRetention);
 
-    private static void BindChanges(NpgsqlParameterCollection p, ChangeBinding b, TimeSpan retention)
+    internal static void BindChanges(NpgsqlParameterCollection p, ChangeBinding b, TimeSpan retention)
     {
         p.AddWithValue("id", b.Id);
         p.AddWithValue("stamp", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));

@@ -113,6 +113,10 @@ public sealed class VerifyAdditionalModel(
             verified.Value.Amr,
             verified.Value.AuthenticatedAtUtc,
             verified.Value.CreatedSession!);
+        if (pending.ReturnUrl == InvitationModel.PagePath)
+        {
+            return RedirectToPage(InvitationModel.PagePath);
+        }
         return SafeReturnUrl is { } resume ? LocalRedirect(resume) : RedirectToPage("/Account/SignIn", new { complete = true });
     }
 
@@ -167,6 +171,10 @@ public sealed class VerifyAdditionalModel(
             verified.Value.Amr,
             verified.Value.AuthenticatedAtUtc,
             verified.Value.CreatedSession!);
+        if (pending.ReturnUrl == InvitationModel.PagePath)
+        {
+            return RedirectToPage(InvitationModel.PagePath);
+        }
         return SafeReturnUrl is { } resume ? LocalRedirect(resume) : RedirectToPage("/Account/SignIn", new { complete = true });
     }
 

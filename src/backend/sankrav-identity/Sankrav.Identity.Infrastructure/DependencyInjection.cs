@@ -57,6 +57,10 @@ public static class DependencyInjection
             services.AddSingleton<AccountLimits>();
             services.AddSingleton<CredentialWriter>();
             services.AddScoped<ProofIssuer>();
+            services.AddScoped<InvitationRegistration>();
+            services.AddScoped<Invitations.InvitationRepository>();
+            services.AddScoped<Invitations.InvitationJourney>();
+            services.AddScoped<Application.Invitations.IProductInvitationService, Invitations.ProductInvitationService>();
             services.AddScoped<IAccountStore, AccountStore>();
             services.AddScoped<IPortalOperations, PortalStore>();
             services.AddScoped<IMfaOperations, MfaStore>();
@@ -221,6 +225,11 @@ public static class DependencyInjection
         IHostEnvironment environment,
         IdentityPlatformOptions platformOptions)
     {
+        services.PostConfigure<DeliveryOptions>(o =>
+        {
+            o.LocalSmtp = environment.IsEnvironment("Local") || environment.IsDevelopment() || environment.IsEnvironment("Testing");
+            o.Issuer = platformOptions.IssuerUri.TrimEnd('/');
+        });
         services.AddHttpClient("SmsSimulator", client => client.Timeout = TimeSpan.FromSeconds(5));
         services.AddScoped<DatabaseSinkOutboundMessageDispatcher>();
         services.AddScoped<IOutboundMessageDispatcher>(sp =>

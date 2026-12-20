@@ -146,6 +146,12 @@ public record Proof(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(RegisterInvitation))]
+[JsonSerializable(typeof(InvitationLookup))]
+[JsonSerializable(typeof(InvitationStatus))]
+[JsonSerializable(typeof(InvitationHandoff))]
+[JsonSerializable(typeof(ResolveInvitation))]
+[JsonSerializable(typeof(InvitationEvidence))]
 [JsonSerializable(typeof(Issuer))]
 [JsonSerializable(typeof(Client))]
 [JsonSerializable(typeof(IdentityResult))]

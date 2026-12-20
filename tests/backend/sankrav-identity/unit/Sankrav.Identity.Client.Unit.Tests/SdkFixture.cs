@@ -45,6 +45,7 @@ internal sealed class SdkFixture : IDisposable
 
     internal IIdentityProtocolClient Protocol => _scope.ServiceProvider.GetRequiredService<IIdentityProtocolClient>();
     internal IIdentityMessageValidator Validator => _scope.ServiceProvider.GetRequiredService<IIdentityMessageValidator>();
+    internal IInvitationClient Invitations => _scope.ServiceProvider.GetRequiredService<IInvitationClient>();
     internal IProductIdentityClient Products => _scope.ServiceProvider.GetRequiredService<IProductIdentityClient>();
     internal long Now => Clock.GetUtcNow().ToUnixTimeSeconds();
 
@@ -141,11 +142,13 @@ internal sealed class SdkFixture : IDisposable
 
     internal sealed class RecordingHandler : HttpMessageHandler
     {
+        internal string? InvitationClient { get; private set; }
         internal readonly Dictionary<string, Func<HttpResponseMessage>> Responses = [];
         internal readonly List<(string Path, string Query, string? Body, string? Bearer)> Requests = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+            InvitationClient = request.Headers.TryGetValues("X-Sankrav-Client", out var clients) ? clients.Single() : null;
             var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             Requests.Add((path, request.RequestUri.Query, body, request.Headers.Authorization?.Parameter));
             return Responses[path]();

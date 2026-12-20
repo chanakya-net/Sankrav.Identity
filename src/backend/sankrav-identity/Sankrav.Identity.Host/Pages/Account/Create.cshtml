@@ -1,6 +1,5 @@
 @page
 @model CreateModel
-@inject IPortalLocalizer Localizer
 @{
     ViewData["Title"] = Model.T("create.title");
     var phone = Model.Options.SmsEnabled && Request.Query["method"] == "phone";
@@ -19,22 +18,7 @@
             {
                 <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
             }
-            <div class="field">
-                <label for="create-name">@Model.T("create.name")</label>
-                <input id="create-name" name="name" maxlength="200" autocomplete="name" required />
-            </div>
-            <div class="field">
-                <label for="create-language">@Model.T("create.language")</label>
-                <div class="select-wrap">
-                    <select id="create-language" name="language">
-                        @foreach (var opt in Localizer.SupportedLocales)
-                        {
-                            <option value="@opt.Code" selected="@(string.Equals(opt.Code, Model.CurrentLocale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
-                        }
-                    </select>
-                    <span class="select-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
-                </div>
-            </div>
+            <partial name="_RegistrationProfile" model="Model" />
             @if (phone)
             {
                 <div class="field">
@@ -53,11 +37,7 @@
                         <p class="field-hint" id="local-email-hint">@hint</p>
                     }
                 </div>
-                <div class="field">
-                    <label for="create-password">@Model.T("create.password")</label>
-                    <input id="create-password" type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
-                    <p class="field-hint">@Model.TF("create.password.hint", Model.Options.MinimumLength)</p>
-                </div>
+                <partial name="_RegistrationPassword" model="Model" />
             }
             <label class="checkbox-label">
                 <input type="checkbox" name="accepted" value="true" required />

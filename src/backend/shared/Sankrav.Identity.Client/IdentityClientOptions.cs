@@ -7,6 +7,7 @@ public sealed class IdentityCredentialReferences
     public string Redemption { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string Signals { get; set; } = string.Empty;
+    public string? Invitations { get; set; }
     public string Delivery { get; set; } = string.Empty;
 }
 
@@ -45,16 +46,19 @@ public sealed class IdentityClientOptions
         {
             return "Invalid denied key configuration.";
         }
-        var references = CredentialReferences;
-        if (references is null || references.Redemption != $"identity--code-redemption--{ClientId}"
-            || references.Status != $"identity--status-query--{Product}"
-            || references.Signals != $"identity--product-signal--{Product}"
-            || references.Delivery != $"identity--event-delivery--{Product}")
+        if (!ValidCredentials(CredentialReferences))
         {
             return "Credential references must match the configured product and client purposes.";
         }
         return null;
     }
+
+    private bool ValidCredentials(IdentityCredentialReferences? references) =>
+        references != null && references.Redemption == $"identity--code-redemption--{ClientId}"
+        && (references.Invitations == null || references.Invitations == $"identity--product-invitation--{ClientId}")
+        && references.Status == $"identity--status-query--{Product}"
+        && references.Signals == $"identity--product-signal--{Product}"
+        && references.Delivery == $"identity--event-delivery--{Product}";
 
     private static bool ExactOrigin(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.UserInfo.Length == 0
