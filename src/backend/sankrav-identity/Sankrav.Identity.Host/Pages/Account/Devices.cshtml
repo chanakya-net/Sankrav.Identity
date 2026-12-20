@@ -4,122 +4,178 @@
     ViewData["Title"] = Model.T("devices.title");
     ViewData["WideLayout"] = true;
 }
-<p class="notice">@Model.T("devices.scope_note")</p>
 
 @if (!string.IsNullOrWhiteSpace(Model.PendingPropagationNotice))
 {
-    <p class="notice" role="status">@Model.TF("devices.signout_all.done", Model.PendingPropagationNotice)</p>
+    <div class="notice notice-success" role="status">
+        <partial name="_AccountIcon" model="@("check")" />
+        <span>@Model.TF("devices.signout_all.done", Model.PendingPropagationNotice)</span>
+    </div>
 }
+
+<div class="scope-banner">
+    <p class="scope-note">
+        <partial name="_AccountIcon" model="@("info")" />
+        <span>@Model.T("devices.scope_note")</span>
+    </p>
+</div>
 
 @if (Model.SessionsUnavailable)
 {
-    <section class="card" role="alert" data-sessions-unavailable="true">
-        <p>@Model.T("devices.unavailable")</p>
+    <section class="panel" role="alert" data-sessions-unavailable="true">
+        <div class="panel-body">
+            <div class="notice notice-warn">
+                <partial name="_AccountIcon" model="@("alert")" />
+                <span>@Model.T("devices.unavailable")</span>
+            </div>
+        </div>
     </section>
 }
 else if (Model.Snapshot is { } snap)
 {
-    <section class="card" aria-labelledby="sessions-heading">
-        <h2 id="sessions-heading">@Model.T("devices.title")</h2>
-        <ul class="meta-list">
-            @foreach (var item in snap.Sessions)
-            {
-                <li class="meta-row" data-session-id="@item.SessionId">
-                    <div>
-                        <strong>@item.DeviceLabel</strong>
-                        @if (item.IsCurrent)
-                        {
-                            <span class="badge">@Model.T("devices.current")</span>
-                        }
-                        <span class="badge">@Model.T($"devices.mode.{item.Mode}")</span>
-                        <small>@Model.T("devices.last_active"): @item.LastSeenAtUtc.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</small>
-                        @if (item.BoundProducts.Count > 0)
-                        {
-                            <small>
-                                @foreach (var prod in item.BoundProducts)
+    <div class="personal-grid">
+        <section class="panel" aria-labelledby="sessions-heading">
+            <div class="panel-head">
+                <h2 id="sessions-heading">@Model.T("audit.method.session")</h2>
+            </div>
+            <div class="panel-body">
+                <ul class="contact-list">
+                    @foreach (var item in snap.Sessions)
+                    {
+                        <li class="contact-item" data-session-id="@item.SessionId">
+                            <span class="contact-icon" aria-hidden="true">
+                                <partial name="_AccountIcon" model="@("devices")" />
+                            </span>
+                            <div class="contact-copy">
+                                <strong class="contact-value">@item.DeviceLabel</strong>
+                                <div class="session-meta">
+                                    @if (item.IsCurrent)
+                                    {
+                                        <span class="status-indicator status-verified">
+                                            <partial name="_AccountIcon" model="@("check")" />
+                                            <span>@Model.T("devices.current")</span>
+                                        </span>
+                                    }
+                                    <span>@Model.T($"devices.mode.{item.Mode}")</span>
+                                    <span>@Model.T("devices.last_active"): @item.LastSeenAtUtc.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</span>
+                                </div>
+                                @if (item.BoundProducts.Count > 0)
                                 {
-                                    @if (prod.Origin is not null)
-                                    {
-                                        <a href="@prod.Origin" rel="noopener noreferrer" data-product-origin="@prod.Origin">@prod.DisplayName</a>
-                                    }
-                                    else
-                                    {
-                                        <span>@prod.DisplayName</span>
-                                    }
-                                    <span> </span>
+                                    <div class="session-products">
+                                        @foreach (var prod in item.BoundProducts)
+                                        {
+                                            @if (prod.Origin is not null)
+                                            {
+                                                <a href="@prod.Origin" rel="noopener noreferrer" data-product-origin="@prod.Origin">@prod.DisplayName</a>
+                                            }
+                                            else
+                                            {
+                                                <span>@prod.DisplayName</span>
+                                            }
+                                        }
+                                    </div>
                                 }
-                            </small>
-                        }
-                    </div>
-                    <div>
-                        @if (item.IsCurrent)
-                        {
-                            <form method="post" asp-page-handler="SignOutHere" class="inline-form">
-                                <button type="submit" class="btn-secondary btn-compact">@Model.T("devices.signout_here")</button>
-                            </form>
-                        }
-                        else
-                        {
-                            <form method="post" asp-page-handler="SignOutDevice" class="inline-form">
-                                <input type="hidden" name="sessionId" value="@item.SessionId" />
-                                <button type="submit" class="btn-secondary btn-compact">@Model.T("devices.signout_other")</button>
-                            </form>
-                        }
-                    </div>
-                </li>
+                            </div>
+                            <div>
+                                @if (item.IsCurrent)
+                                {
+                                    <form method="post" asp-page-handler="SignOutHere" class="inline-form">
+                                        <button type="submit" class="btn-secondary btn-compact">@Model.T("devices.signout_here")</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <form method="post" asp-page-handler="SignOutDevice" class="inline-form">
+                                        <input type="hidden" name="sessionId" value="@item.SessionId" />
+                                        <button type="submit" class="btn-secondary btn-compact">@Model.T("devices.signout_other")</button>
+                                    </form>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+            @if (snap.NextCursorLastSeen is { } nextT && !string.IsNullOrWhiteSpace(snap.NextCursorSessionId))
+            {
+                <div class="panel-footer">
+                    <a class="btn-link btn-secondary" asp-page="/Account/Devices" asp-route-beforeTime="@nextT.ToString("O")" asp-route-beforeSid="@snap.NextCursorSessionId">@Model.T("devices.more")</a>
+                </div>
             }
-        </ul>
-        @if (snap.NextCursorLastSeen is { } nextT && !string.IsNullOrWhiteSpace(snap.NextCursorSessionId))
-        {
-            <nav class="actions">
-                <a asp-page="/Account/Devices" asp-route-beforeTime="@nextT.ToString("O")" asp-route-beforeSid="@snap.NextCursorSessionId">@Model.T("devices.more")</a>
-            </nav>
-        }
-    </section>
-
-    @if (snap.ProductLinks is { Count: > 0 } links)
-    {
-        <section class="card" aria-labelledby="linked-products-heading">
-            <h2 id="linked-products-heading">@Model.T("devices.linked_products")</h2>
-            <ul class="meta-list">
-                @foreach (var link in links)
-                {
-                    <li class="meta-row" data-linked-product="@link.Product">
-                        <span>@(string.IsNullOrWhiteSpace(link.DisplayName) ? link.Product : link.DisplayName)</span>
-                        @if (link.PendingDeliveries > 0)
-                        {
-                            <span class="badge" data-pending-deliveries="@link.PendingDeliveries">@Model.TF("devices.pending_deliveries", link.PendingDeliveries)</span>
-                        }
-                    </li>
-                }
-            </ul>
         </section>
-    }
 
-    <section class="card" aria-labelledby="signout-all-heading">
-        <h2 id="signout-all-heading">@Model.T("devices.signout_all")</h2>
-        <form method="post" asp-page-handler="SignOutEverywhere">
-            <label class="checkbox-label">
-                <input id="signout-all-confirm" type="checkbox" name="confirmed" value="true" required />
-                <span>@Model.T("devices.signout_all.confirm")</span>
-            </label>
-            <button type="submit" class="btn-danger">@Model.T("devices.signout_all")</button>
-        </form>
-    </section>
+        <div class="panel-stack">
+            @if (snap.ProductLinks is { Count: > 0 } links)
+            {
+                <section class="panel" aria-labelledby="linked-products-heading">
+                    <div class="panel-head">
+                        <h2 id="linked-products-heading">@Model.T("devices.linked_products")</h2>
+                    </div>
+                    <div class="panel-body">
+                        <ul class="contact-list">
+                            @foreach (var link in links)
+                            {
+                                <li class="contact-item" data-linked-product="@link.Product">
+                                    <span class="contact-icon" aria-hidden="true">
+                                        <partial name="_AccountIcon" model="@("globe")" />
+                                    </span>
+                                    <div class="contact-copy">
+                                        <strong class="contact-value">@(string.IsNullOrWhiteSpace(link.DisplayName) ? link.Product : link.DisplayName)</strong>
+                                    </div>
+                                    @if (link.PendingDeliveries > 0)
+                                    {
+                                        <span class="status-indicator status-pending" data-pending-deliveries="@link.PendingDeliveries">
+                                            <partial name="_AccountIcon" model="@("clock")" />
+                                            <span>@Model.TF("devices.pending_deliveries", link.PendingDeliveries)</span>
+                                        </span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </section>
+            }
+
+            <section class="panel panel-danger" aria-labelledby="signout-all-heading">
+                <div class="panel-head">
+                    <h2 id="signout-all-heading">@Model.T("devices.signout_all")</h2>
+                </div>
+                <form method="post" asp-page-handler="SignOutEverywhere" class="panel-form">
+                    <div class="panel-body">
+                        <label class="checkbox-label">
+                            <input id="signout-all-confirm" type="checkbox" name="confirmed" value="true" required />
+                            <span>@Model.T("devices.signout_all.confirm")</span>
+                        </label>
+                    </div>
+                    <div class="panel-footer">
+                        <button type="submit" class="btn-danger">@Model.T("devices.signout_all")</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+    </div>
 }
 
 @if (Model.RegisteredProducts.Count > 0)
 {
-    <section class="card" aria-labelledby="connected-origins-heading">
-        <h2 id="connected-origins-heading">@Model.T("nav.devices")</h2>
-        <ul class="meta-list">
-            @foreach (var (name, origin) in Model.RegisteredProducts)
-            {
-                <li class="meta-row">
-                    <span>@name</span>
-                    <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">@origin</a>
-                </li>
-            }
-        </ul>
+    <section class="panel" aria-labelledby="connected-origins-heading">
+        <div class="panel-head">
+            <h2 id="connected-origins-heading">@Model.T("devices.linked_products")</h2>
+        </div>
+        <div class="panel-body">
+            <ul class="dest-list portal-grid">
+                @foreach (var (name, origin) in Model.RegisteredProducts)
+                {
+                    <li class="dest-item">
+                        <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">
+                            <span class="contact-copy">
+                                <span>@name</span>
+                                <span class="dest-origin">@origin</span>
+                            </span>
+                            <partial name="_AccountIcon" model="@("external")" />
+                        </a>
+                    </li>
+                }
+            </ul>
+        </div>
     </section>
 }

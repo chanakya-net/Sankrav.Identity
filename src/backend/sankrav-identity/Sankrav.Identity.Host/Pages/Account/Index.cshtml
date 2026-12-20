@@ -1,4 +1,5 @@
 @page
+@using System.Globalization
 @model IndexModel
 @inject IPortalLocalizer Localizer
 @{
@@ -7,16 +8,26 @@
 }
 @if (Model.Profile is { } profile)
 {
-    var name = string.IsNullOrWhiteSpace(profile.DisplayName) ? Model.T("brand.name") : profile.DisplayName;
-    var language = Localizer.SupportedLocales.FirstOrDefault(option => option.Code == profile.Language)?.NativeName ?? profile.Language;
+    var name = string.IsNullOrWhiteSpace(profile.DisplayName) ? Model.T("brand.name") : profile.DisplayName.Trim();
+    var language = Localizer.SupportedLocales.FirstOrDefault(option => string.Equals(option.Code, profile.Language, StringComparison.OrdinalIgnoreCase))?.NativeName ?? profile.Language;
+    var nameParts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    var firstInitial = nameParts.Length > 0 ? StringInfo.GetNextTextElement(nameParts[0]) : "S";
+    var lastInitial = nameParts.Length > 1 ? StringInfo.GetNextTextElement(nameParts[^1]) : string.Empty;
+    var initials = string.Concat(firstInitial, lastInitial).ToUpper(CultureInfo.InvariantCulture);
+
     <div class="home-grid">
-        <section class="account-links" aria-label="@Model.T("nav.home")">
+        <section class="account-links-panel account-links" aria-label="@Model.T("nav.home")">
             @foreach (var (page, key) in new[] {
                 ("PersonalDetails", "personal"), ("Security", "security"), ("Devices", "devices"), ("Review", "review") })
             {
                 <a asp-page="@("/Account/" + page)">
-                    <partial name="_AccountIcon" model="key" />
-                    <span><strong>@Model.T("nav." + key)</strong><small>@Model.T("home." + key)</small></span>
+                    <span class="account-link-icon" aria-hidden="true">
+                        <partial name="_AccountIcon" model="key" />
+                    </span>
+                    <span>
+                        <strong>@Model.T("nav." + key)</strong>
+                        <small>@Model.T("home." + key)</small>
+                    </span>
                     <partial name="_AccountIcon" model="@("forward")" />
                 </a>
             }
@@ -29,18 +40,28 @@
                         <path d="M @(10-n*3) 200 C @(125-n*2) 100 @(28-n*3) @(32-n*4) 137 @(24-n*3) S @(175+n*3) @(178-n*3) 230 @(130-n*5)" />
                     }
                 </svg>
+                <span class="identity-avatar identity-avatar-sm" aria-hidden="true">@initials</span>
                 <h2>@Model.TF("home.welcome", name)</h2>
             </div>
             <dl class="profile-facts">
                 @foreach (var contact in profile.Contacts)
                 {
+                    var isVerified = string.Equals(contact.State, "verified", StringComparison.OrdinalIgnoreCase);
                     <dt>@Model.T("contact.kind." + contact.Kind)</dt>
-                    <dd>@contact.MaskedValue <small>@Model.T("contact.state." + contact.State)</small></dd>
+                    <dd>
+                        <div>@contact.MaskedValue</div>
+                        <span class="status-indicator @(isVerified ? "status-verified" : "status-pending")">
+                            <partial name="_AccountIcon" model="@(isVerified ? "check" : "clock")" />
+                            <span>@Model.T("contact.state." + contact.State)</span>
+                        </span>
+                    </dd>
                 }
                 <dt>@Model.T("nav.language")</dt>
                 <dd>@language</dd>
             </dl>
-            <p>@Model.T("home.shared_note")</p>
+            <div class="identity-summary-note">
+                <p>@Model.T("home.shared_note")</p>
+            </div>
         </section>
     </div>
 }

@@ -3,14 +3,34 @@
 @{
     ViewData["Title"] = Model.T("review.recovery");
 }
-@if (Model.Submitted)
-{
-    <p>@Model.T("review.state.pending")</p>
-    <p><a asp-page="/Account/SignIn">@Model.T("signin.title")</a></p>
-}
-else
-{
-    <form method="post">
-        <button type="submit">@Model.T("review.submit")</button>
-    </form>
-}
+<section class="auth-panel">
+    @if (Model.Submitted)
+    {
+        <div class="auth-body">
+            <div class="status-hero">
+                <span class="status-hero-icon" aria-hidden="true">
+                    <partial name="_AccountIcon" model="@("check")" />
+                </span>
+                <div>
+                    <h2>@Model.T("review.state.pending")</h2>
+                    <p>@Model.T("mfa.lost.body")</p>
+                </div>
+            </div>
+        </div>
+        <div class="panel-footer">
+            <a class="btn-link" asp-page="/Account/SignIn">@Model.T("signin.title")</a>
+        </div>
+    }
+    else
+    {
+        <div class="auth-body">
+            <p class="field-hint">@Model.T("mfa.lost.body")</p>
+            <form method="post" class="auth-form">
+                <button type="submit">@Model.T("review.submit")</button>
+            </form>
+        </div>
+        <nav class="auth-footer" aria-label="@Model.T("review.recovery")">
+            <a asp-page="/Account/SignIn">@Model.T("signin.title")</a>
+        </nav>
+    }
+</section>

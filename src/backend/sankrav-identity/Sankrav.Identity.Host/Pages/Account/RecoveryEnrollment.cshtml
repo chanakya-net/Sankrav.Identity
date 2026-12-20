@@ -2,34 +2,77 @@
 @model RecoveryEnrollmentModel
 @{
     ViewData["Title"] = Model.T("security.mfa.heading");
+    ViewData["WideLayout"] = Model.RecoveryCodes.Count > 0 || Model.Enrollment is not null;
 }
 @if (Model.RecoveryCodes.Count > 0)
 {
-    <h2>@Model.T("security.mfa.recovery_heading")</h2>
-    <p>@Model.T("security.mfa.recovery_warning")</p>
-    <ul>
-        @foreach (var code in Model.RecoveryCodes)
-        {
-            <li class="mono">@code</li>
-        }
-    </ul>
-    <a asp-page="/Account/SignIn">@Model.T("signin.title")</a>
+    <section class="panel" aria-labelledby="recovery-codes-heading">
+        <div class="panel-head">
+            <h2 id="recovery-codes-heading">@Model.T("security.mfa.recovery_heading")</h2>
+        </div>
+        <div class="panel-body">
+            <div class="notice notice-warn">
+                <partial name="_AccountIcon" model="@("alert")" />
+                <span>@Model.T("security.mfa.recovery_warning")</span>
+            </div>
+            <ul class="code-grid">
+                @foreach (var code in Model.RecoveryCodes)
+                {
+                    <li>@code</li>
+                }
+            </ul>
+        </div>
+        <div class="panel-footer">
+            <a class="btn-link" asp-page="/Account/SignIn">@Model.T("signin.title")</a>
+        </div>
+    </section>
 }
 else if (Model.Enrollment is { } pending)
 {
-    <p>@Model.T("security.mfa.scan")</p>
-    <div class="qr-wrap">@Html.Raw(pending.InlineQrSvg)</div>
-    <p>@Model.T("security.mfa.manual_key") <span class="mono" data-mfa-key="true">@pending.FormattedKey</span></p>
-    <form method="post" asp-page-handler="Confirm">
-        <input type="hidden" name="enrollmentToken" value="@Model.EnrollmentToken" />
-        <label for="mfa-code">@Model.T("security.mfa.first_code")</label>
-        <input id="mfa-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
-        <button type="submit">@Model.T("security.mfa.confirm")</button>
-    </form>
+    <div class="personal-grid">
+        <section class="panel" aria-labelledby="recovery-scan-heading">
+            <div class="panel-head">
+                <h2 id="recovery-scan-heading">@Model.T("security.mfa.heading")</h2>
+                <p class="panel-sub">@Model.T("security.mfa.scan")</p>
+            </div>
+            <div class="panel-body">
+                <div class="qr-stage">
+                    <div class="qr-wrap">@Html.Raw(pending.InlineQrSvg)</div>
+                </div>
+                <div class="setup-key-box">
+                    <span class="setup-key-label">@Model.T("security.mfa.manual_key")</span>
+                    <span class="mono" data-mfa-key="true">@pending.FormattedKey</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="recovery-confirm-heading">
+            <div class="panel-head">
+                <h2 id="recovery-confirm-heading">@Model.T("security.mfa.confirm")</h2>
+            </div>
+            <form method="post" asp-page-handler="Confirm" class="panel-form">
+                <input type="hidden" name="enrollmentToken" value="@Model.EnrollmentToken" />
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="mfa-code">@Model.T("security.mfa.first_code")</label>
+                        <input id="mfa-code" class="code-input" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <button type="submit">@Model.T("security.mfa.confirm")</button>
+                </div>
+            </form>
+        </section>
+    </div>
 }
 else
 {
-    <form method="post" asp-page-handler="Begin">
-        <button type="submit">@Model.T("security.mfa.begin")</button>
-    </form>
+    <section class="auth-panel">
+        <div class="auth-body">
+            <p class="field-hint">@Model.T("security.mfa.not_enrolled")</p>
+            <form method="post" asp-page-handler="Begin" class="auth-form">
+                <button type="submit">@Model.T("security.mfa.begin")</button>
+            </form>
+        </div>
+    </section>
 }

@@ -165,6 +165,14 @@ jobs:
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v1 artifacts/contracts/v1
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v2 artifacts/contracts/v2
 
+      - name: Free disk space for deployment images and their archive
+        run: |
+          # Packing is the last consumer of the runner's .NET outputs. Docker builds from source.
+          df -h .
+          git clean -fdX -- ':(glob)src/backend/**/bin' ':(glob)src/backend/**/obj' \
+            ':(glob)tests/backend/**/bin' ':(glob)tests/backend/**/obj'
+          df -h .
+
       - name: Verify deployment images, migration replay, HTTPS edge and simulated delivery
         run: |
           set -o pipefail
@@ -196,6 +204,9 @@ jobs:
       - name: Archive the tested Host, Worker and Migrations images
         run: |
           set -o pipefail
+          # Drop unused build layers on the hosted runner while keeping the tested images.
+          docker builder prune --all --force
+          df -h .
           mkdir -p artifacts/images
           docker image save identity-ci-identity-host identity-ci-identity-worker identity-ci-identity-migrate |
             gzip -1 > artifacts/images/identity.tar.gz
