@@ -100,8 +100,21 @@ internal sealed class ProductIdentityClient(
         return ReadInvitation(response, request.Offer, null);
     }
 
-    public Task<InvitationStatus> CancelAsync(InvitationLookup request, CancellationToken ct) =>
-        LookupAsync("cancel", request, ct);
+    public async Task<InvitationStatus> CancelOfferAsync(InvitationReference offer, CancellationToken ct)
+    {
+        if (offer?.IsValid() != true)
+        {
+            throw new IdentityClientException("invalid_proof");
+        }
+        var response = await SendInvitationAsync("cancel-offer", offer, ContractJson.Default.InvitationReference, ct);
+        return Cancelled(ReadInvitation(response, offer, null));
+    }
+
+    public async Task<InvitationStatus> CancelAsync(InvitationLookup request, CancellationToken ct) =>
+        Cancelled(await LookupAsync("cancel", request, ct));
+
+    private static InvitationStatus Cancelled(InvitationStatus result) =>
+        result.Delivery == "Cancelled" ? result : throw new IdentityClientException("invalid_response");
 
     public Task<InvitationStatus> StatusAsync(InvitationLookup request, CancellationToken ct) =>
         LookupAsync("status", request, ct);

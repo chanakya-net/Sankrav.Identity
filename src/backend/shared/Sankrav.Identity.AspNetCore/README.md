@@ -6,3 +6,12 @@ Call MapSankravIdentityWeb and MapSankravIdentityReceivers explicitly. Restrict 
 Provide ASP.NET Core antiforgery with the X-CSRF header and a durable product-specific Data Protection key ring.
 Authentication never grants a role. The host must validate online status, enforce approval, persist revocations and issue
 its own session only after commit. Never log a callback query, credential, response token, proof or request body.
+
+## Invitation completion
+
+Register `IIdentityInvitationCompletion` and a client-specific invitation credential separately.
+Remove the fragment from the product's /join page immediately. POST the in-memory handoff and
+tab digest to /auth/identity/invitation with the usual antiforgery header. The SDK binds the
+handoff to its protected attempt and requires the original tab on completion. Reject concurrent
+signed-in operators, missing local offers and unresolved handoffs. Never fall back to ordinary
+enrollment for an unsuccessful invitation. Keep ordinary /auth/identity/start separate.
