@@ -19,10 +19,12 @@ public sealed record AccountRedemptionSnapshot(
 public sealed record PendingSessionBinding(
     string SessionId,
     string ClientId,
+    string Product,
     Guid Subject,
     DateTimeOffset AuthTimeUtc,
     string Amr,
-    long ExpectedSecurityRevision);
+    long ExpectedSecurityRevision,
+    bool LogoutDeliveryNeeded);
 
 public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvider clock)
 {
@@ -41,6 +43,11 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
             WHERE b.session_id = COALESCE(t."Properties"::jsonb->>'sankrav_sid', a."Properties"::jsonb->>'sankrav_sid')
               AND b.client_id = COALESCE(cr.client_id, @client_id)
               AND b.revoked_at_utc IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM public.identity_product_links l
+                WHERE l.product = b.product AND l.actor = b.subject
+                  AND l.state = 'active' AND l.updated_at_utc >= b.revoked_at_utc
+              )
           ) AS binding_revoked,
           COALESCE(t."Properties"::jsonb->>'sankrav_sid', a."Properties"::jsonb->>'sankrav_sid') AS code_sid,
           cr.client_id AS issued_client_id
@@ -80,6 +87,11 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
             WHERE b.session_id = COALESCE(t."Properties"::jsonb->>'sankrav_sid', a."Properties"::jsonb->>'sankrav_sid')
               AND b.client_id = COALESCE(cr.client_id, @client_id)
               AND b.revoked_at_utc IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM public.identity_product_links l
+                WHERE l.product = b.product AND l.actor = b.subject
+                  AND l.state = 'active' AND l.updated_at_utc >= b.revoked_at_utc
+              )
           ) AS binding_revoked,
           COALESCE(t."Properties"::jsonb->>'sankrav_sid', a."Properties"::jsonb->>'sankrav_sid') AS code_sid,
           cr.client_id AS issued_client_id
@@ -117,24 +129,43 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
               SELECT 1 FROM public."AspNetUsers"
               WHERE "Id" = @subject AND "Status" = 'active' AND security_revision = @expected_revision
             )
+            AND EXISTS (
+              SELECT 1 FROM public.identity_provider_sessions ps
+              WHERE ps.session_id = @session_id
+                AND ps.actor = @subject
+                AND ps.revoked_at_utc IS NULL
+                AND ps.idle_expires_at_utc > @now
+                AND ps.absolute_expires_at_utc > @now
+                AND ps.security_revision = @expected_revision
+            )
             AND NOT EXISTS (
               SELECT 1 FROM public.identity_session_client_bindings b
-              WHERE b.session_id = @session_id AND b.client_id = @client_id AND b.revoked_at_utc IS NOT NULL
+              WHERE b.session_id = @session_id
+                AND b.client_id = @client_id
+                AND b.revoked_at_utc IS NOT NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.identity_product_links l
+                  WHERE l.product = b.product AND l.actor = b.subject
+                    AND l.state = 'active' AND l.updated_at_utc >= b.revoked_at_utc
+                )
             )
           RETURNING "Id"
         ), bound AS (
           INSERT INTO public.identity_session_client_bindings
-            (session_id, client_id, subject, auth_time_utc, amr, security_revision,
-             created_at_utc, last_issued_at_utc, revoked_at_utc)
+            (session_id, client_id, product, subject, auth_time_utc, amr, security_revision,
+             logout_delivery_needed, created_at_utc, last_issued_at_utc, revoked_at_utc)
           SELECT
-            @session_id, @client_id, @subject, @auth_time, @amr, @expected_revision,
-            @now, @now, NULL
+            @session_id, @client_id, @product, @subject, @auth_time, @amr, @expected_revision,
+            @logout_delivery_needed, @now, @now, NULL
           FROM consumed
           ON CONFLICT (session_id, client_id) DO UPDATE
-          SET auth_time_utc = EXCLUDED.auth_time_utc,
+          SET product = EXCLUDED.product,
+              auth_time_utc = EXCLUDED.auth_time_utc,
               amr = EXCLUDED.amr,
               security_revision = EXCLUDED.security_revision,
-              last_issued_at_utc = EXCLUDED.last_issued_at_utc
+              logout_delivery_needed = EXCLUDED.logout_delivery_needed,
+              last_issued_at_utc = EXCLUDED.last_issued_at_utc,
+              revoked_at_utc = NULL
           RETURNING session_id
         )
         SELECT EXISTS(SELECT 1 FROM consumed);
@@ -255,8 +286,10 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
         cmd.Parameters.AddWithValue("expected_revision", PendingBinding.ExpectedSecurityRevision);
         cmd.Parameters.AddWithValue("session_id", PendingBinding.SessionId);
         cmd.Parameters.AddWithValue("client_id", PendingBinding.ClientId);
+        cmd.Parameters.AddWithValue("product", PendingBinding.Product);
         cmd.Parameters.AddWithValue("auth_time", PendingBinding.AuthTimeUtc);
         cmd.Parameters.AddWithValue("amr", PendingBinding.Amr);
+        cmd.Parameters.AddWithValue("logout_delivery_needed", PendingBinding.LogoutDeliveryNeeded);
 
         var ok = await cmd.ExecuteScalarAsync(cancellationToken) is true;
         if (ok)

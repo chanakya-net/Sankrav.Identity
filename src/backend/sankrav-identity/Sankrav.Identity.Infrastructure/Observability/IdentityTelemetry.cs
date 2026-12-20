@@ -62,6 +62,51 @@ public static class IdentityTelemetry
     public static readonly Counter<long> PortalMfaCounter =
         Meter.CreateCounter<long>("identity.portal.mfa");
 
+    public static readonly Counter<long> StatusRequestsCounter =
+        Meter.CreateCounter<long>("identity.status.requests");
+
+    public static readonly Histogram<int> StatusBatchSizeHistogram =
+        Meter.CreateHistogram<int>("identity.status.batch_size");
+
+    public static readonly Histogram<double> StatusLatencyMs =
+        Meter.CreateHistogram<double>("identity.status.duration_ms", unit: "ms");
+
+    public static readonly Counter<long> StatusShedCounter =
+        Meter.CreateCounter<long>("identity.status.shed");
+
+    public static readonly Counter<long> StatusInactiveCounter =
+        Meter.CreateCounter<long>("identity.status.inactive");
+
+    public static readonly Counter<long> SignalsCounter =
+        Meter.CreateCounter<long>("identity.signals.total");
+
+    public static readonly Counter<long> SnapshotPagesCounter =
+        Meter.CreateCounter<long>("identity.snapshot.pages");
+
+    public static readonly Histogram<double> EventDeliveryDelayMs =
+        Meter.CreateHistogram<double>("identity.events.delivery_delay_ms", unit: "ms");
+
+    public static readonly Counter<long> EventDeliveredCounter =
+        Meter.CreateCounter<long>("identity.events.delivered");
+
+    public static readonly Counter<long> EventRetryCounter =
+        Meter.CreateCounter<long>("identity.events.retries");
+
+    public static readonly Counter<long> EventQuarantinedCounter =
+        Meter.CreateCounter<long>("identity.events.quarantined");
+
+    public static readonly Counter<long> EventLagAlertCounter =
+        Meter.CreateCounter<long>("identity.events.lag_alerts");
+
+    public static readonly Counter<long> EventEscalationCounter =
+        Meter.CreateCounter<long>("identity.events.escalations");
+
+    public static readonly Counter<long> EventQuarantineAlertCounter =
+        Meter.CreateCounter<long>("identity.events.quarantine_alerts");
+
+    public static readonly Counter<long> LogoutOutcomeCounter =
+        Meter.CreateCounter<long>("identity.logout.outcomes");
+
     public static void ConfigureTraceQueue(OtlpExporterOptions exporter)
     {
         ArgumentNullException.ThrowIfNull(exporter);

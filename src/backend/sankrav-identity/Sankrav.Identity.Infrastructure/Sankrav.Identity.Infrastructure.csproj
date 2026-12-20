@@ -39,6 +39,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Sankrav.Identity.Integration.Tests" />
+    <InternalsVisibleTo Include="Sankrav.Identity.Admin" />
+    <InternalsVisibleTo Include="Sankrav.Identity.Infrastructure.Unit.Tests" />
   </ItemGroup>
 
 </Project>

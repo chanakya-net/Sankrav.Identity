@@ -59,6 +59,8 @@ locals {
       "identity--encryption-key--${var.active_encryption_key_id}",
       "identity--dp-master-key--${var.active_dp_key_id}",
     ],
+    [for p in var.event_delivery_products : "identity--status-query--${p}"],
+    [for p in var.event_delivery_products : "identity--product-signal--${p}"],
     var.host_extra_secret_names,
   ))
 
@@ -67,7 +69,9 @@ locals {
       "identity--db-connection--worker",
       "identity--health-probe",
       "account-delivery-v1",
+      "identity--event-key--${var.active_event_signing_key_id}",
     ],
+    [for p in var.event_delivery_products : "identity--event-delivery--${p}"],
     var.worker_extra_secret_names,
   ))
 
@@ -200,6 +204,21 @@ resource "azurerm_network_security_group" "apps_egress" {
     content {
       name                       = "AllowApprovedProvider-${index(var.approved_egress_cidrs, security_rule.value)}"
       priority                   = 200 + index(var.approved_egress_cidrs, security_rule.value)
+      direction                  = "Outbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = "443"
+      source_address_prefix      = local.worker_subnet
+      destination_address_prefix = security_rule.value
+    }
+  }
+
+  dynamic "security_rule" {
+    for_each = toset(var.product_egress_cidrs)
+    content {
+      name                       = "AllowProductReceiver-${index(var.product_egress_cidrs, security_rule.value)}"
+      priority                   = 300 + index(var.product_egress_cidrs, security_rule.value)
       direction                  = "Outbound"
       access                     = "Allow"
       protocol                   = "Tcp"
@@ -576,6 +595,10 @@ resource "azurerm_container_app" "host" {
         value = local.issuer
       }
       env {
+        name  = "SessionsEvents__ActiveEventSigningKeyId"
+        value = var.active_event_signing_key_id
+      }
+      env {
         name  = "IdentityPlatform__ExpectedMigrationId"
         value = var.expected_migration_id
       }
@@ -711,6 +734,14 @@ resource "azurerm_container_app" "worker" {
       env {
         name  = "DOTNET_GCConserveMemory"
         value = "5"
+      }
+      env {
+        name  = "IdentityPlatform__IssuerUri"
+        value = local.issuer
+      }
+      env {
+        name  = "SessionsEvents__ActiveEventSigningKeyId"
+        value = var.active_event_signing_key_id
       }
       env {
         name  = "IdentityPlatform__ExpectedMigrationId"

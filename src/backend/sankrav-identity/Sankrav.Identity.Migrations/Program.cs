@@ -43,17 +43,7 @@ public static class Program
 
         var configuredSigningKeyId = Environment.GetEnvironmentVariable("SecretStore__ActiveSigningKeyId")
             ?? Environment.GetEnvironmentVariable("IDENTITY_SIGNING_KEY_ID");
-        var hostSecretOptions = new SecretStoreOptions
-        {
-            Provider = "LocalFile",
-            LocalStorePath = Environment.GetEnvironmentVariable("IDENTITY_HOST_SECRETS_PATH")
-                ?? ".local-secrets/host-secrets.json",
-            ActiveSigningKeyId = configuredSigningKeyId ?? "kid-local-2026-01",
-            ActiveEncryptionKeyId = Environment.GetEnvironmentVariable("IDENTITY_ENCRYPTION_KEY_ID")
-                ?? "enc-local-2026-01",
-            ActiveDataProtectionKeyId = Environment.GetEnvironmentVariable("IDENTITY_DP_KEY_ID")
-                ?? "dp-local-2026-01",
-        };
+        var hostSecretOptions = BuildHostSecretOptions(configuredSigningKeyId);
         var workerSecretOptions = new SecretStoreOptions
         {
             Provider = "LocalFile",
@@ -72,6 +62,14 @@ public static class Program
             "seed-clients" => await RunSeedClientsAsync(dbContext, args),
             "list-clients" => await DatabaseOperations.ListClientsAsync(dbContext),
             "set-client-disabled" => await RunSetClientDisabledAsync(dbContext, args),
+            "replay-events" => await RunReplayEventsAsync(dbContext, args),
+            "list-delivery-controls" => await Stage6CliOperations.ListDeliveryControlsAsync(dbContext),
+            "set-delivery-control" => await RunSetDeliveryControlAsync(dbContext, args),
+            "list-event-keys" or "register-event-key" or "promote-event-key" or "retire-event-key" or "deny-event-key" =>
+                await Stage6CliOperations.RunEventKeyCommandAsync(dbContext, command, args),
+            "disable-account" or "enable-account" or "close-account"
+                or "withdraw-contact-verification" or "request-deletion-review" =>
+                await Stage6CliOperations.RunAccountLifecycleCommandAsync(dbContext, command, args),
             "list-keys" or "register-next-key" or "promote-key" or "retire-key" or "deny-key" =>
                 await RunKeyCommandAsync(dbContext, command, args),
             "seed" => await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
@@ -81,6 +79,18 @@ public static class Program
             _ => FailUnknownCommand(command),
         };
     }
+
+    private static SecretStoreOptions BuildHostSecretOptions(string? configuredSigningKeyId) => new()
+    {
+        Provider = "LocalFile",
+        LocalStorePath = Environment.GetEnvironmentVariable("IDENTITY_HOST_SECRETS_PATH")
+            ?? ".local-secrets/host-secrets.json",
+        ActiveSigningKeyId = configuredSigningKeyId ?? "kid-local-2026-01",
+        ActiveEncryptionKeyId = Environment.GetEnvironmentVariable("IDENTITY_ENCRYPTION_KEY_ID")
+            ?? "enc-local-2026-01",
+        ActiveDataProtectionKeyId = Environment.GetEnvironmentVariable("IDENTITY_DP_KEY_ID")
+            ?? "dp-local-2026-01",
+    };
 
     private static async Task<int> RunSeedClientsAsync(IdentityDbContext dbContext, string[] args)
     {
@@ -109,6 +119,49 @@ public static class Program
 
         var reason = ParseOption(args, "--reason") ?? string.Empty;
         return await DatabaseOperations.SetClientDisabledAsync(dbContext, args[1], disabled, reason);
+    }
+
+    private static async Task<int> RunReplayEventsAsync(IdentityDbContext dbContext, string[] args)
+    {
+        var product = ParseOption(args, "--product");
+        var fromRaw = ParseOption(args, "--from-position");
+        var toRaw = ParseOption(args, "--to-position");
+        if (string.IsNullOrWhiteSpace(product)
+            || !long.TryParse(fromRaw, System.Globalization.CultureInfo.InvariantCulture, out var fromPosition)
+            || fromPosition < 1)
+        {
+            Console.Error.WriteLine(
+                "Usage: replay-events --product <product> --from-position <pos> [--to-position <pos>]");
+            return 2;
+        }
+
+        long? toPosition = null;
+        if (!string.IsNullOrWhiteSpace(toRaw))
+        {
+            if (!long.TryParse(toRaw, System.Globalization.CultureInfo.InvariantCulture, out var parsedTo)
+                || parsedTo < fromPosition)
+            {
+                Console.Error.WriteLine("Invalid --to-position.");
+                return 2;
+            }
+
+            toPosition = parsedTo;
+        }
+
+        return await DatabaseOperations.ReplayEventsAsync(dbContext, product, fromPosition, toPosition);
+    }
+
+    private static async Task<int> RunSetDeliveryControlAsync(IdentityDbContext dbContext, string[] args)
+    {
+        if (args.Length < 4 || !bool.TryParse(args[3], out var enabled))
+        {
+            Console.Error.WriteLine(
+                "Usage: set-delivery-control <product_events|client_logout> <key> <true|false> --reason <reason>");
+            return 2;
+        }
+
+        var reason = ParseOption(args, "--reason") ?? string.Empty;
+        return await DatabaseOperations.SetDeliveryControlAsync(dbContext, args[1], args[2], enabled, reason);
     }
 
     private static async Task<int> RunSetSwitchAsync(IdentityDbContext dbContext, string[] args)
@@ -216,6 +269,7 @@ public static class Program
         SecretStoreOptions workerSecretOptions,
         bool bootstrapSecrets)
     {
+        string? eventPublicJwk = null;
         if (bootstrapSecrets)
         {
             var hostStore = new LocalFileSecretStore(Options.Create(hostSecretOptions));
@@ -223,7 +277,7 @@ public static class Program
 
             var workerStore = new LocalFileSecretStore(Options.Create(workerSecretOptions));
             await PlatformSeeder.ShareDeliveryKeyAsync(hostStore, workerStore, CancellationToken.None);
-            await PlatformSeeder.BootstrapWorkerLocalSecretsAsync(
+            eventPublicJwk = await PlatformSeeder.BootstrapWorkerLocalSecretsAsync(
                 workerStore,
                 workerSecretOptions.HealthProbeSecretName,
                 CancellationToken.None);
@@ -231,6 +285,11 @@ public static class Program
 
         var seeder = new PlatformSeeder(dbContext, TimeProvider.System);
         await seeder.SeedFixturesAsync(hostSecretOptions.ActiveSigningKeyId, CancellationToken.None);
+        if (!string.IsNullOrWhiteSpace(eventPublicJwk))
+        {
+            await seeder.SeedEventKeyReferenceAsync("ekid-local-2026-01", eventPublicJwk, CancellationToken.None);
+        }
+
         Console.WriteLine("Seed fixtures applied successfully.");
         return 0;
     }

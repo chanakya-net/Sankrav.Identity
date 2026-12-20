@@ -1,7 +1,7 @@
 # Editor configuration, see https://editorconfig.org
+root = true
 
-# Keep repository-wide C# rules active in mixed projects.
-[*.{ts,js,mjs,cjs,html,css,scss,json,md,yml,yaml,svg}]
+[*]
 charset = utf-8
 indent_style = space
 indent_size = 2

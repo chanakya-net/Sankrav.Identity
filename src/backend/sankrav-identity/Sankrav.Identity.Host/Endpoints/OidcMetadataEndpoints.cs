@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Options;
+using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Host.Services;
@@ -71,6 +72,17 @@ internal static class OidcMetadataEndpoints
             }
 
             SetMetadataCacheControl(ctx, oidcOptions.Value.JwksCacheSeconds);
+            return Results.Bytes(bytes, contentType: "application/json; charset=utf-8");
+        });
+
+        app.MapGet("/.well-known/event-jwks", async (
+            HttpContext ctx,
+            EventJwksCache eventJwks,
+            IOptions<SessionsEventsOptions> eventsOptions,
+            CancellationToken ct) =>
+        {
+            var bytes = await eventJwks.GetJwksBytesAsync(ct);
+            SetMetadataCacheControl(ctx, eventsOptions.Value.EventJwksCacheSeconds);
             return Results.Bytes(bytes, contentType: "application/json; charset=utf-8");
         });
     }

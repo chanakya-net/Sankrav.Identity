@@ -77,6 +77,25 @@ else if (Model.Snapshot is { } snap)
         }
     </section>
 
+    @if (snap.ProductLinks is { Count: > 0 } links)
+    {
+        <section class="card" aria-labelledby="linked-products-heading">
+            <h2 id="linked-products-heading">@Model.T("devices.linked_products")</h2>
+            <ul class="meta-list">
+                @foreach (var link in links)
+                {
+                    <li class="meta-row" data-linked-product="@link.Product">
+                        <span>@(string.IsNullOrWhiteSpace(link.DisplayName) ? link.Product : link.DisplayName)</span>
+                        @if (link.PendingDeliveries > 0)
+                        {
+                            <span class="badge" data-pending-deliveries="@link.PendingDeliveries">@Model.TF("devices.pending_deliveries", link.PendingDeliveries)</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
     <section class="card" aria-labelledby="signout-all-heading">
         <h2 id="signout-all-heading">@Model.T("devices.signout_all")</h2>
         <form method="post" asp-page-handler="SignOutEverywhere">

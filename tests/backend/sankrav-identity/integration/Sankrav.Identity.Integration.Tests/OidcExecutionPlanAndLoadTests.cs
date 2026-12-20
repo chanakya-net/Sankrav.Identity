@@ -144,8 +144,10 @@ public sealed class OidcExecutionPlanAndLoadTests(SharedPostgresFixture fixture)
                 cmd.Parameters.AddWithValue("expected_revision", 1L);
                 cmd.Parameters.AddWithValue("session_id", "sid-vol-4000");
                 cmd.Parameters.AddWithValue("client_id", "stub-web");
+                cmd.Parameters.AddWithValue("product", "stub");
                 cmd.Parameters.AddWithValue("auth_time", DateTimeOffset.UtcNow);
                 cmd.Parameters.AddWithValue("amr", "password");
+                cmd.Parameters.AddWithValue("logout_delivery_needed", true);
             });
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(writePlan, GrowingTables));
     }

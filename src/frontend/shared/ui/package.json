@@ -1,0 +1,19 @@
+{
+  "name": "@identity/ui",
+  "private": true,
+  "version": "0.0.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme": "./src/theme/ib-theme.service.ts",
+    "./styles/*": "./styles/*"
+  },
+  "peerDependencies": {
+    "@angular/core": "22.3.0",
+    "@angular/common": "22.3.0",
+    "@angular/cdk": "22.3.0",
+    "@lucide/angular": "1.84.0",
+    "@spartan-ng/brain": "1.11.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  }
+}

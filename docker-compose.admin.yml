@@ -1,0 +1,36 @@
+# Local supplement for an existing Identity Compose network. Run scripts/dev/start-operator-admin.sh.
+services:
+  identity-admin:
+    build:
+      context: .
+      dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Local
+      ASPNETCORE_URLS: https://+:8443
+      AllowedHosts: localhost;127.0.0.1
+      AccountOrigin: https://localhost:8443
+    ports:
+      - "127.0.0.1:8543:8443"
+    networks: [default, provider]
+    volumes:
+      - ./.local-certs/preview/admin/runtime.json:/app/appsettings.Local.json:ro
+      - ./.local-certs/preview/admin/server.pfx:/run/admin/server.pfx:ro
+      - ./src/frontend/identity-admin/dist/browser:/app/wwwroot:ro
+      - operator_keys:/operator-keys
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "curl", "-kfsS", "https://localhost:8443/health/ready"]
+      interval: 8s
+      timeout: 4s
+      retries: 12
+      start_period: 20s
+networks:
+  provider:
+    external: true
+    name: ${IDENTITY_PROJECT:-identity-preview}_default
+volumes:
+  operator_keys:

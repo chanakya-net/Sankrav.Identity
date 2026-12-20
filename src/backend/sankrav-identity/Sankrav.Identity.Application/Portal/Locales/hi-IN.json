@@ -142,7 +142,7 @@
   "review.close_product.body": "अपना संक्रव खाता रखते हुए किसी एक उत्पाद का संबंध बंद करें।",
   "review.whole_account.title": "संपूर्ण खाता समीक्षा और विलोपन",
   "review.whole_account.body": "सभी उत्पादों में पूर्ण खाता समीक्षा और विलोपन का अनुरोध करें।",
-  "review.whole_account.note": "पूर्ण केस सबमिशन चरण 7 में खुलता है।",
+  "review.whole_account.note": "पूरे खाते के अनुरोध अभी उपलब्ध नहीं हैं।",
   "mail.enrollment.code": "संक्रव सत्यापन कोड: {0}",
   "mail.enrollment.link": "या पंजीकरण की पुष्टि करें: {0}",
   "sms.otp": "संक्रव कोड: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "सत्र विवरण अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद प्रयास करें।",
   "err.Portal.EmailCannotBeAdded": "यह ईमेल पता इस खाते में जोड़ा नहीं जा सकता।",
   "err.Portal.PasskeysDisabled": "पासकी सक्षम नहीं हैं।",
-  "err.Portal.MfaLockedOutUntil": "बहुत अधिक गलत सत्यापन कोड दर्ज किए गए। {0} के बाद फिर प्रयास करें।"
+  "err.Portal.MfaLockedOutUntil": "बहुत अधिक गलत सत्यापन कोड दर्ज किए गए। {0} के बाद फिर प्रयास करें।",
+  "devices.linked_products": "जुड़े उत्पाद",
+  "devices.pending_deliveries": "{0} लंबित",
+  "theme.appearance": "दिखावट",
+  "theme.light": "हल्का",
+  "theme.dark": "गहरा",
+  "theme.system": "सिस्टम",
+  "theme.palette": "रंग",
+  "home.personal": "अपना नाम, भाषा और संपर्क विवरण बदलें।",
+  "home.security": "पासवर्ड और दो-चरणीय सत्यापन प्रबंधित करें।",
+  "home.devices": "साइन इन किए गए डिवाइस देखें और सत्र समाप्त करें।",
+  "home.review": "व्यवसाय छोड़ने या खाता बंद करने के विकल्प देखें।",
+  "audit.generic": "खाते की गतिविधि",
+  "audit.recorded": "दर्ज किया गया"
 }

@@ -1,0 +1,62 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  font-family: var(--ib-font-body);
+  background-color: var(--ib-bg);
+  color: var(--ib-ink);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/*
+ * Element resets that UI kit classes (`ib-`, in `@layer ib-kit`) override on headings and
+ * paragraphs. They sit in `ib-base`, declared after Tailwind's layers and before `ib-kit`,
+ * so they still beat PrimeNG and Tailwind utilities, lose to unlayered component rules,
+ * and lose to kit rules. See ui-kit-layer-order.css.
+ */
+@layer ib-base {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--ib-font-display);
+    color: var(--ib-ink);
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    margin: 0;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ib-primary);
+    outline-offset: 2px;
+  }
+
+  .ib-num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* stylelint-disable declaration-no-important -- Reduced motion must override component animations and scrolling preferences. */
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+    /* stylelint-enable declaration-no-important */
+  }
+}

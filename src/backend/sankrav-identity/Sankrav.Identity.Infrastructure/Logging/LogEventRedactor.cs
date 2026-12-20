@@ -22,7 +22,8 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
         "verificationcode", "confirmationcode", "otp", "otpcode", "pin",
         "totpcode", "recoverycode", "recoverycodes", "sharedkey", "authenticatorsecret", "mfasecret",
         "stepup", "stepupchallenge", "stepuptoken", "otpauth", "qrpayload",
-        "token", "accesstoken", "refreshtoken", "idtoken", "idtokenhint", "rawtoken", "bearer",
+        "token", "accesstoken", "refreshtoken", "idtoken", "idtokenhint", "rawtoken", "bearer", "logouttoken",
+        "sid", "sessionid", "sankravsid", "xsankravservicekey", "eventsecret",
         "password", "secret", "clientsecret", "apikey", "xapikey", "privatekey",
         "signature", "connectionstring", "credential", "credentials", "link", "resetlink",
     ];
@@ -327,7 +328,8 @@ public sealed partial class LogEventRedactor(bool maskPersonalData = true)
 
     [GeneratedRegex(
         """(?<![A-Za-z0-9_])(?<name>[A-Za-z0-9_-]*?(?:token|password|passwd|secret|api[_-]?key|shared[_-]?key)"""
-        + """|x[_-]?internal[_-]?service[_-]?key|pwd|otp|signature|sig|code[_-]?verifier|verifier|step[_-]?up"""
+        + """|x[_-]?internal[_-]?service[_-]?key|x[_-]?sankrav[_-]?service[_-]?key|pwd|otp|signature|sig|sid|session[_-]?id"""
+        + """|code[_-]?verifier|verifier|step[_-]?up"""
         + """|(?:verification|confirmation|otp|reset|sms|authorization|recovery|totp)[_-]?code)"""
         + """(?<sep>["']?\s*[=:]\s*)(?:(?<quote>["'])(?!\*\*\*)[^"']*|(?!\*\*\*)[^&\s#;,'"{}\]]+)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

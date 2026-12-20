@@ -20,7 +20,7 @@ public partial class IdentityApplicationUserEntityType
             "Sankrav.Identity.Infrastructure.Persistence.IdentityApplicationUser",
             typeof(IdentityApplicationUser),
             baseEntityType,
-            propertyCount: 29,
+            propertyCount: 30,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -50,6 +50,17 @@ public partial class IdentityApplicationUserEntityType
             nullable: true,
             concurrencyToken: true);
         concurrencyStamp.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
+        var contactVersion = runtimeEntityType.AddProperty(
+            "ContactVersion",
+            typeof(long),
+            propertyInfo: typeof(IdentityApplicationUser).GetProperty("ContactVersion", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(IdentityApplicationUser).GetField("<ContactVersion>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: 0L);
+        contactVersion.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        contactVersion.AddAnnotation("Relational:ColumnName", "contact_version");
+        contactVersion.AddAnnotation("Relational:DefaultValue", 0L);
 
         var createdAtUtc = runtimeEntityType.AddProperty(
             "CreatedAtUtc",

@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "preserve",
+    "strict": true,
+    "experimentalDecorators": true,
+    "skipLibCheck": true,
+    "outDir": "./out",
+    "types": [],
+    "paths": {
+      "@identity/ui": [
+        "../shared/ui/src/index.ts"
+      ],
+      "@identity/ui/theme": [
+        "../shared/ui/src/theme/ib-theme.service.ts"
+      ]
+    }
+  },
+  "angularCompilerOptions": {
+    "strictTemplates": true
+  },
+  "files": [
+    "src/main.ts"
+  ]
+}

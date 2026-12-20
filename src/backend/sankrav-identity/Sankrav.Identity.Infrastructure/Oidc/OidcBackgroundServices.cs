@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Infrastructure.Events;
 
 namespace Sankrav.Identity.Infrastructure.Oidc;
 
@@ -58,9 +59,13 @@ public sealed partial class OidcProtocolPruningHostedService(
 public sealed class RegistryNotificationHub
 {
     private Func<CancellationToken, Task>? _onKeyRegistryChanged;
+    private Action? _onEventKeyRegistryChanged;
 
     public void RegisterKeyChangeHandler(Func<CancellationToken, Task> handler) =>
         _onKeyRegistryChanged = handler;
+
+    public void RegisterEventKeyChangeHandler(Action handler) =>
+        _onEventKeyRegistryChanged = handler;
 
     public async Task NotifyKeyChangeAsync(CancellationToken cancellationToken)
     {
@@ -69,6 +74,8 @@ public sealed class RegistryNotificationHub
             await handler(cancellationToken);
         }
     }
+
+    public void NotifyEventKeyChange() => _onEventKeyRegistryChanged?.Invoke();
 }
 
 public sealed partial class ClientRegistryNotificationListener(
@@ -121,10 +128,15 @@ public sealed partial class ClientRegistryNotificationListener(
             {
                 _ = hub.NotifyKeyChangeAsync(CancellationToken.None);
             }
+            else if (string.Equals(args.Channel, EventOutboxSql.EventKeyChangedChannel, StringComparison.Ordinal))
+            {
+                hub.NotifyEventKeyChange();
+            }
         };
 
         await using (var cmd = new NpgsqlCommand(
-            "LISTEN identity_client_registry_changed; LISTEN identity_key_registry_changed;",
+            "LISTEN identity_client_registry_changed; LISTEN identity_key_registry_changed; "
+            + "LISTEN identity_event_key_registry_changed;",
             conn))
         {
             await cmd.ExecuteNonQueryAsync(stoppingToken);
@@ -134,6 +146,7 @@ public sealed partial class ClientRegistryNotificationListener(
         secretCache.Clear();
         await registry.RefreshAsync(stoppingToken);
         await hub.NotifyKeyChangeAsync(stoppingToken);
+        hub.NotifyEventKeyChange();
 
         while (!stoppingToken.IsCancellationRequested)
         {

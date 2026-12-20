@@ -136,8 +136,8 @@ else if (Model.Overview is { } ov)
                         var methodLabel = Model.T(methodKey);
                         var outcomeLabel = Model.T(outcomeKey);
                         <tr>
-                            <td>@(methodLabel == methodKey ? alert.Method : methodLabel)</td>
-                            <td>@(outcomeLabel == outcomeKey ? alert.Outcome : outcomeLabel)</td>
+                            <td>@(methodLabel == methodKey ? Model.T("audit.generic") : methodLabel)</td>
+                            <td>@(outcomeLabel == outcomeKey ? Model.T("audit.recorded") : outcomeLabel)</td>
                             <td><time datetime="@alert.RecordedAtUtc.ToString("O")">@alert.RecordedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</time></td>
                         </tr>
                     }

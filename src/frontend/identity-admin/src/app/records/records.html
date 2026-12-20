@@ -1,0 +1,138 @@
+@if (store.notice()) {
+  <p role="status">{{ store.notice() }}</p>
+}
+@if (store.pending(); as pending) {
+  <button ibButton [disabled]="store.busy()" (click)="store.update(area().key, pending)">Retry same request</button>
+}
+@if (store.busy()) {
+  <p role="status">Loading {{ area().label }}…</p>
+} @else if (store.error()) {
+  <p role="alert">{{ store.error() }}</p>
+  <button ibButton (click)="load()">Retry</button>
+} @else {
+  @switch (area().key) {
+    @case ('keys') {
+      <p>
+        Store the private key in the secure key store before registering it. Wait at least 24 hours before activating a
+        new key. The sign-in service must verify it first. Never paste private key material here.
+      </p>
+      @if (allowed()) {
+        <div class="buttons">
+          <button ibButton (click)="prepare('register-next')">Register sign-in key</button>
+          <button ibButton (click)="prepare('register-next', undefined, 'event')">Register event key</button>
+        </div>
+      }
+    }
+    @case ('applications') {
+      <p>
+        Review registered clients and control sign-in. Registration and destination changes use deployment
+        configuration.
+      </p>
+    }
+    @case ('settings') {
+      <p>Select a setting to see what it controls and whether you can change it.</p>
+    }
+    @case ('events') {
+      <p>
+        Pause or resume delivery by product or logout client. Replay up to 500 consecutive delivered or quarantined
+        events.
+      </p>
+    }
+  }
+  @if (edit(); as cmd) {
+    <section class="workspace" aria-label="Review change">
+      <h2>
+        {{ 'action.' + cmd.action | transloco }} ·
+        {{ row()?.title || (cmd.id.startsWith('oidc:') ? 'OIDC' : 'Events') }}
+      </h2>
+      @if (row(); as target) {
+        <p>{{ target.value }} · {{ target.status }}</p>
+        <p>{{ target.detail }}</p>
+      }
+      @if (cmd.action === 'register-next') {
+        <label
+          >Key ID<input
+            #keyId
+            maxlength="64"
+            autocomplete="off"
+            (input)="set({ id: (cmd.id.startsWith('event:') ? 'event:' : 'oidc:') + keyId.value })"
+        /></label>
+        @if (cmd.id.startsWith('event:')) {
+          <label
+            >Public RSA JWK<textarea #jwk rows="5" maxlength="4096" (input)="set({ publicJwk: jwk.value })"></textarea>
+          </label>
+          @if (invalidKey()) {
+            <p role="alert">Enter only a public RS256 JWK with a matching key ID. Remove private fields.</p>
+          }
+        }
+      }
+      @if (cmd.action === 'deny') {
+        <p>Denial is irreversible. The denied key can no longer be used.</p>
+        @if (row()?.status === 'Current') {
+          <label
+            >Replacement key ID marked as Next<input #newId (input)="set({ replacement: newId.value })" maxlength="64"
+          /></label>
+        }
+      }
+      @if (cmd.action === 'replay') {
+        <label>First position<input #first type="number" min="1" (input)="set({ from: first.valueAsNumber })" /></label>
+        <label>Last position<input #last type="number" min="1" (input)="set({ to: last.valueAsNumber })" /></label>
+      }
+      <label
+        >Reason or incident reference<input
+          #why
+          maxlength="120"
+          autocomplete="off"
+          (input)="set({ reason: why.value })"
+      /></label>
+      <small>4–120 characters. Do not include contact details, links or secrets.</small>
+      <label class="confirm"
+        ><input type="checkbox" [checked]="confirmed()" (change)="confirmed.set(!confirmed())" /> I reviewed the target
+        and impact.</label
+      >
+      <div class="buttons">
+        <button ibButton (click)="cancel()">Cancel</button>
+        <button ibButton variant="primary" [disabled]="!canSubmit()" (click)="submit()">Confirm change</button>
+      </div>
+    </section>
+  } @else {
+    <section class="other">
+      <div class="titles">
+        @for (head of area().headers; track head) {
+          <strong>{{ head }}</strong>
+        }
+      </div>
+      @for (row of store.page.items(); track row.id) {
+        <details>
+          <summary>
+            <span>{{ row.title }}</span
+            ><span>{{ row.value }}</span
+            ><span>{{ row.status }}</span>
+          </summary>
+          <p>{{ row.detail }}</p>
+          @if (area().key === 'settings' && !row.actions?.length) {
+            <p>This setting can’t be changed in the console.</p>
+          }
+          @if (allowed() && !store.pending()) {
+            <div class="buttons">
+              @for (action of row.actions; track action) {
+                <button ibButton (click)="prepare(action, row)">{{ 'action.' + action | transloco }}</button>
+              }
+            </div>
+          }
+        </details>
+      } @empty {
+        <p role="status">No records available for your permissions.</p>
+      }
+    </section>
+    <div class="buttons">
+      @if (prior.length) {
+        <button ibButton (click)="previous()">Previous</button>
+      }
+      @if (store.page().next; as cursor) {
+        <button ibButton (click)="next(cursor)">Next</button>
+      }
+      <button ibButton variant="ghost" (click)="load()">Refresh</button>
+    </div>
+  }
+}

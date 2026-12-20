@@ -1,4 +1,7 @@
+using System.Buffers;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using ErrorOr;
 using Microsoft.IdentityModel.Tokens;
 using Sankrav.Identity.Application.Common.Interfaces;
@@ -11,6 +14,7 @@ namespace Sankrav.Identity.Infrastructure.Secrets;
 public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
 {
     public const string SigningKeyPrefix = "identity--signing-key--";
+    public const string EventSigningKeyPrefix = "identity--event-key--";
     public const string EncryptionKeyPrefix = "identity--encryption-key--";
 
     public async Task<ErrorOr<RsaSecurityKey>> LoadSigningKeyAsync(
@@ -93,6 +97,80 @@ public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
     {
         using var rsa = RSA.Create(2048);
         return rsa.ExportPkcs8PrivateKeyPem();
+    }
+
+    public static (string PrivateKeyDerBase64, string PublicJwkJson) GenerateEventSigningKeyPair(string keyId)
+    {
+        using var rsa = RSA.Create(2048);
+        var der = Convert.ToBase64String(rsa.ExportPkcs8PrivateKey());
+        var jwk = BuildPublicJwkJson(keyId, rsa);
+        return (der, jwk);
+    }
+
+    public static string BuildPublicJwkJson(string keyId, RSA rsa)
+    {
+        ArgumentNullException.ThrowIfNull(rsa);
+        var parameters = rsa.ExportParameters(includePrivateParameters: false);
+        var buffer = new ArrayBufferWriter<byte>(512);
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kty", "RSA");
+            writer.WriteString("use", "sig");
+            writer.WriteString("alg", "RS256");
+            writer.WriteString("kid", keyId);
+            writer.WriteString("n", Base64UrlEncoder.Encode(parameters.Modulus!));
+            writer.WriteString("e", Base64UrlEncoder.Encode(parameters.Exponent!));
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    public async Task<ErrorOr<RSA>> LoadEventSigningRsaAsync(
+        string keyId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(keyId))
+        {
+            return Errors.KeyCustody.KeyIdRequired;
+        }
+
+        var normalizedKeyId = keyId.Trim();
+        var secretResult = await secretStore.GetSecretAsync(
+            $"{EventSigningKeyPrefix}{normalizedKeyId}",
+            cancellationToken);
+        if (secretResult.IsError)
+        {
+            return secretResult.Errors;
+        }
+
+        var rsa = RSA.Create();
+        try
+        {
+            var raw = secretResult.Value.Trim();
+            if (raw.StartsWith("-----BEGIN ", StringComparison.Ordinal))
+            {
+                rsa.ImportFromPem(raw);
+            }
+            else
+            {
+                rsa.ImportPkcs8PrivateKey(Convert.FromBase64String(raw), out _);
+            }
+
+            if (rsa.KeySize < 2048)
+            {
+                rsa.Dispose();
+                return Errors.KeyCustody.KeyMaterialInvalid;
+            }
+
+            return rsa;
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+        {
+            rsa.Dispose();
+            return Errors.KeyCustody.KeyMaterialInvalid;
+        }
     }
 
     public static string GenerateSymmetricKeyBase64() =>

@@ -244,4 +244,31 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
         });
         Assert.Equal("42501", switchesDenied.SqlState);
     }
+
+    [Fact]
+    public async Task Stage6Tables_EnforceLeastPrivilegeAcrossHostWorkerAndReadOnlyRoles()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync();
+
+        await using var host = new NpgsqlConnection(db.HostRuntimeConnectionString);
+        await host.OpenAsync();
+        await AssertDeniedAsync(host, "DELETE FROM public.identity_event_outbox");
+        await AssertDeniedAsync(host, "DELETE FROM public.identity_session_tombstones");
+        await AssertDeniedAsync(host, "DELETE FROM public.identity_signal_receipts");
+        await AssertDeniedAsync(host, "DELETE FROM public.identity_event_key_references");
+
+        await using var worker = new NpgsqlConnection(db.WorkerRuntimeConnectionString);
+        await worker.OpenAsync();
+        await AssertDeniedAsync(worker, "SELECT count(*) FROM public.identity_product_links");
+        await AssertDeniedAsync(worker, "SELECT count(*) FROM public.identity_signal_receipts");
+        await AssertDeniedAsync(worker, "SELECT count(*) FROM public.identity_product_stream_counters");
+        await AssertDeniedAsync(worker, "UPDATE public.identity_session_tombstones SET retain_until_utc = now()");
+        await AssertDeniedAsync(worker, "UPDATE public.identity_delivery_controls SET enabled = false");
+        await AssertDeniedAsync(worker, "UPDATE public.identity_event_key_references SET state = 'Retired'");
+
+        await using var ops = new NpgsqlConnection(db.ReadOnlyOpsConnectionString);
+        await ops.OpenAsync();
+        await AssertDeniedAsync(ops, "DELETE FROM public.identity_event_outbox");
+        await AssertDeniedAsync(ops, "UPDATE public.identity_delivery_controls SET enabled = false");
+    }
 }

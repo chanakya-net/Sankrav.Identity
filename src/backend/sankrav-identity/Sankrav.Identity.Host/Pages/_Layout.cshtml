@@ -13,6 +13,8 @@
     var isShared = string.Equals(Context.Request.Query["shared"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase)
         || string.Equals(session?.SessionMode, SessionModes.Shared, StringComparison.OrdinalIgnoreCase);
     var focusTarget = ViewData["FocusTarget"] as string;
+    var currentPage = ViewContext.RouteData.Values["page"] as string;
+    var signedIn = session is not null && !isShared;
     var isWide = ViewData["WideLayout"] is true;
 }
 <!doctype html>
@@ -21,15 +23,66 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>@ViewData["Title"] · @Localizer.GetString(locale, "brand.name")</title>
+    <meta name="theme-color" content="#f7f7f5" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <script src="/theme/ib-theme-startup.v1.js" data-app="identity-account" blocking="render"></script>
+    <link rel="stylesheet" href="/theme/tokens.css" />
+    <link rel="stylesheet" href="/theme/fonts.css" />
     <link rel="stylesheet" href="/account.css" />
+    <script src="/appearance.js" defer></script>
 </head>
-<body data-focus-target="@focusTarget">
+<body class="@(signedIn ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
     <a class="skip-link" href="#main-content">@Localizer.GetString(locale, "skip.main")</a>
     <header class="portal-header">
         <div class="portal-header-inner">
             <a class="brand" href="@(session is not null && !isShared ? "/Account" : "/Account/SignIn")">
-                <span aria-hidden="true">S</span> @Localizer.GetString(locale, "brand.name")
+                <img class="logo-light" src="/brand/logo.svg" alt="Sankrav Identity" width="212" height="29" />
+                <img class="logo-dark" src="/brand/logo-on-dark.svg" alt="Sankrav Identity" width="212" height="29" />
             </a>
+
+        </div>
+        @if (signedIn)
+        {
+            <nav class="portal-nav" aria-label="@Localizer.GetString(locale, "brand.name")">
+                @foreach (var (page, key) in new[] {
+                    ("Index", "home"), ("PersonalDetails", "personal"), ("Security", "security"),
+                    ("Devices", "devices"), ("Review", "review") })
+                {
+                    var path = "/Account/" + page;
+                    <a asp-page="@path" aria-current="@(currentPage == path ? "page" : null)">
+                        <partial name="_AccountIcon" model="key" />
+                        @Localizer.GetString(locale, "nav." + key)
+                    </a>
+                }
+            </nav>
+        }
+        <section id="appearance" class="appearance" hidden>
+            <h2>@Localizer.GetString(locale, "theme.appearance")</h2>
+            <div class="modes" role="group" aria-label="@Localizer.GetString(locale, "theme.appearance")">
+                @foreach (var mode in new[] { "light", "dark", "system" })
+                {
+                    <button type="button" data-mode="@mode">@Localizer.GetString(locale, "theme." + mode)</button>
+                }
+            </div>
+            <div class="palette-heading">
+                <span>@Localizer.GetString(locale, "theme.palette")</span>
+                <span id="palette-label"></span>
+            </div>
+            <div class="palettes" role="group" aria-label="@Localizer.GetString(locale, "theme.palette")">
+                @foreach (var (id, label) in new[] {
+                    ("ib-default", "IB-Default"), ("indigo-ink", "Indigo Ink"), ("cobalt", "Cobalt"),
+                    ("graphite", "Graphite"), ("lagoon", "Lagoon") })
+                {
+                    <button type="button" data-swatch="@id" aria-label="@label" title="@label"><span></span></button>
+                }
+            </div>
+        </section>
+    </header>
+    <main id="main-content" class="@(isWide ? "portal-main portal-wide" : "portal-main")" tabindex="-1">
+        <div class="page-top">
+            <h1>@ViewData["Title"]</h1>
+            <div class="account-tools">
             <form method="get" class="lang-switcher" aria-label="@Localizer.GetString(locale, "nav.language")">
                 <label class="sr-only" for="portal-lang-select">@Localizer.GetString(locale, "nav.language")</label>
                 <select id="portal-lang-select" name="lang">
@@ -50,20 +103,14 @@
                 }
                 <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.language")</button>
             </form>
+            @if (signedIn && currentPage == "/Account/Index")
+            {
+                <form method="post" asp-page="/Account/Devices" asp-page-handler="SignOutHere" class="inline-form">
+                    <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.signout")</button>
+                </form>
+            }
+            </div>
         </div>
-        @if (session is not null && !isShared)
-        {
-            <nav class="portal-nav" aria-label="@Localizer.GetString(locale, "brand.name")">
-                <a asp-page="/Account/Index">@Localizer.GetString(locale, "nav.home")</a>
-                <a asp-page="/Account/PersonalDetails">@Localizer.GetString(locale, "nav.personal")</a>
-                <a asp-page="/Account/Security">@Localizer.GetString(locale, "nav.security")</a>
-                <a asp-page="/Account/Devices">@Localizer.GetString(locale, "nav.devices")</a>
-                <a asp-page="/Account/Review">@Localizer.GetString(locale, "nav.review")</a>
-            </nav>
-        }
-    </header>
-    <main id="main-content" class="@(isWide ? "portal-main portal-wide" : "portal-main")" tabindex="-1">
-        <h1>@ViewData["Title"]</h1>
         @if (!ViewData.ModelState.IsValid)
         {
             <div id="error-summary" class="error-summary" role="alert" aria-live="assertive" tabindex="-1">

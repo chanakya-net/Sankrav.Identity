@@ -64,6 +64,9 @@ public static class OpenIddictServerExtensions
             })
             .AddScheme<InternalServiceAuthenticationOptions, InternalServiceAuthenticationHandler>(
                 InternalServiceAuthenticationHandler.SchemeName,
+                _ => { })
+            .AddScheme<ProductServiceAuthenticationOptions, ProductServiceAuthenticationHandler>(
+                ProductServiceAuthenticationHandler.SchemeName,
                 _ => { });
 
         services.AddAuthorizationBuilder()
@@ -78,6 +81,22 @@ public static class OpenIddictServerExtensions
                 policy.AddAuthenticationSchemes(InternalServiceAuthenticationHandler.SchemeName);
                 policy.RequireAuthenticatedUser();
                 policy.RequireClaim("internal_scope", InternalServiceAuthenticationHandler.TestSinkScope);
+            })
+            .AddPolicy(ProductServiceAuthenticationHandler.StatusPolicy, policy =>
+            {
+                policy.AddAuthenticationSchemes(ProductServiceAuthenticationHandler.SchemeName);
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(
+                    ProductServiceAuthenticationHandler.PurposeClaimType,
+                    ProductServiceAuthenticationHandler.StatusPurposeValue);
+            })
+            .AddPolicy(ProductServiceAuthenticationHandler.SignalPolicy, policy =>
+            {
+                policy.AddAuthenticationSchemes(ProductServiceAuthenticationHandler.SchemeName);
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(
+                    ProductServiceAuthenticationHandler.PurposeClaimType,
+                    ProductServiceAuthenticationHandler.SignalPurposeValue);
             });
     }
 
@@ -131,6 +150,7 @@ public static class OpenIddictServerExtensions
                 options.AddEventHandler(SuppressNonCodeTokenStorageHandler.Descriptor);
                 options.AddEventHandler(NormalizeIdentityTokenHandler.Descriptor);
                 options.AddEventHandler(ValidateEndSessionHandler.Descriptor);
+                options.AddEventHandler(ResolveEndSessionOriginHandler.Descriptor);
                 options.AddEventHandler(ApplyEndSessionErrorPageHandler.Descriptor);
 
                 var aspNetCore = options.UseAspNetCore()

@@ -3,6 +3,12 @@
 Shared identity and sign-in service for Sankrav Retail and Sankrav Garage.
 Start with the [agent handoff](AGENT_HANDOFF.md) for the local workspace and implementation status.
 
+## Operator console and account portal
+
+Use the [local operator guide](docs/identity-admin.md) for Angular setup, MFA, features and access boundaries.
+The operator console has its own ASP.NET Core host. Customer account management remains in Razor Pages.
+Run web checks from the repository root with Bun. Run the existing backend checks independently.
+
 ## Build rules
 
 Create projects under `src/` and `tests/`. Use the SDK in [global.json](global.json).

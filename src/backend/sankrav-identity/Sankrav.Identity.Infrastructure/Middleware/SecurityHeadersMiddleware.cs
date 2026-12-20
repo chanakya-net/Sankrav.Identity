@@ -79,10 +79,10 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
                 ContentSecurityPolicyValue,
                 " ",
                 origin,
-                "; script-src 'self'; style-src 'self'");
+                "; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'");
         }
 
-        return ContentSecurityPolicyValue + "; script-src 'self'; style-src 'self'";
+        return ContentSecurityPolicyValue + "; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'";
     }
 
     private static bool IsCacheableMetadataPath(PathString path) =>

@@ -1,0 +1,28 @@
+@model string
+<svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    @switch (Model)
+    {
+        case "home":
+            <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z" />
+            break;
+        case "personal":
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21v-2c0-6 16-6 16 0v2" />
+            break;
+        case "security":
+            <path d="M12 2 3.5 5v6c0 5 3.5 9 8.5 11 5-2 8.5-6 8.5-11V5zM8 12l3 3 5-6" />
+            break;
+        case "devices":
+            <rect x="2" y="4" width="15" height="12" rx="2" />
+            <path d="M6 20h7m-4 0v-4" />
+            <rect x="15" y="9" width="7" height="12" rx="1.5" fill="var(--ib-surface)" />
+            break;
+        case "review":
+            <path d="M6 2h9l4 4v15H6zM10 10h5m-5 4h5" />
+            break;
+        default:
+            <path d="m9 6 6 6-6 6" />
+            break;
+    }
+</svg>

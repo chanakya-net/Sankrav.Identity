@@ -20,7 +20,7 @@ public partial class SessionClientBindingEntityType
             "Sankrav.Identity.Domain.Entities.SessionClientBinding",
             typeof(SessionClientBinding),
             baseEntityType,
-            propertyCount: 9,
+            propertyCount: 11,
             unnamedIndexCount: 1,
             keyCount: 1);
 
@@ -79,6 +79,28 @@ public partial class SessionClientBindingEntityType
             sentinel: new DateTimeOffset(new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)));
         lastIssuedAtUtc.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         lastIssuedAtUtc.AddAnnotation("Relational:ColumnName", "last_issued_at_utc");
+
+        var logoutDeliveryNeeded = runtimeEntityType.AddProperty(
+            "LogoutDeliveryNeeded",
+            typeof(bool),
+            propertyInfo: typeof(SessionClientBinding).GetProperty("LogoutDeliveryNeeded", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(SessionClientBinding).GetField("<LogoutDeliveryNeeded>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: true);
+        logoutDeliveryNeeded.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        logoutDeliveryNeeded.AddAnnotation("Relational:ColumnName", "logout_delivery_needed");
+        logoutDeliveryNeeded.AddAnnotation("Relational:DefaultValue", true);
+
+        var product = runtimeEntityType.AddProperty(
+            "Product",
+            typeof(string),
+            propertyInfo: typeof(SessionClientBinding).GetProperty("Product", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(SessionClientBinding).GetField("<Product>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            maxLength: 128);
+        product.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        product.AddAnnotation("Relational:ColumnName", "product");
+        product.AddAnnotation("Relational:DefaultValue", "");
 
         var revokedAtUtc = runtimeEntityType.AddProperty(
             "RevokedAtUtc",

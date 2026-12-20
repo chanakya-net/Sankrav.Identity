@@ -1,0 +1,213 @@
+@if (store.notice()) {
+  <p role="status">{{ store.notice() }}</p>
+}
+@if (store.uncertain(); as operation) {
+  <button ibButton [disabled]="store.saving()" (click)="transition.resolve(operation, true)">Check outcome</button>
+}
+<div class="split">
+  <section aria-label="Directory" class="directory">
+    <div class="find">
+      <svg lucideSearch [size]="19" aria-hidden="true" />
+      <input
+        #search
+        type="search"
+        aria-label="Search by name or ID"
+        placeholder="Search by name or ID"
+        maxlength="100"
+        autocomplete="off"
+        [disabled]="store.locked()"
+        [value]="store.query()"
+        (input)="filter(search.value)"
+      /><kbd>/</kbd>
+    </div>
+    <div class="tabs" role="group" aria-label="Filter accounts by sign-in status">
+      @for (f of store.filters(); track f.key) {
+        <button
+          [attr.aria-pressed]="f.key === store.status()"
+          [disabled]="store.locked()"
+          (click)="filter(store.query(), f.key, 0)"
+        >
+          {{ 'status.' + f.key | transloco }}
+          @if (!store.loading() && !store.problem()) {
+            <span>{{ f.count }}</span>
+          }
+        </button>
+      }
+    </div>
+    @if (store.loading()) {
+      <p role="status">Checking accounts…</p>
+    } @else if (store.problem()) {
+      <p role="alert">{{ store.problem() }}</p>
+      <button ibButton (click)="directory.load()">Retry</button>
+    } @else {
+      <div class="cols labels">
+        <span>Account</span><span class="apps">Products</span><span>Sign-in</span><span></span>
+      </div>
+      @for (p of store.rows(); track p.id) {
+        <button
+          type="button"
+          class="cols row"
+          [disabled]="store.locked()"
+          [attr.aria-pressed]="store.selected() === p.id"
+          (click)="select(p.id)"
+        >
+          <span class="name"
+            ><strong>{{ p.name }}</strong
+            ><small>{{ p.id | slice: 0 : 6 }}…{{ p.id | slice: -6 }}</small></span
+          ><span class="apps">{{ p.productsLabel || 'None' }}</span>
+          <span class="state" [class.off]="p.state !== 'active'">
+            @if (p.state === 'active') {
+              <svg lucideCircleCheck [size]="15" />
+            } @else {
+              <svg lucideBan [size]="15" />
+            }
+            {{ 'status.' + p.state | transloco }}</span
+          >
+          <svg lucideChevronRight [size]="17" aria-hidden="true" />
+        </button>
+      } @empty {
+        <div class="empty">
+          <strong>No accounts match</strong>
+          <button ibButton variant="outline" (click)="filter('', 'all', 0)">Clear filters</button>
+        </div>
+      }
+      <div class="buttons">
+        @if (directory.prior.length) {
+          <button ibButton [disabled]="store.locked()" (click)="clear(); directory.previous()">Previous</button>
+        }
+        @if (store.page().next; as cursor) {
+          <button ibButton [disabled]="store.locked()" (click)="clear(); directory.next(cursor)">Next</button>
+        }
+      </div>
+    }
+  </section>
+  @if (store.person(); as p) {
+    <section id="details" tabindex="-1" class="details" aria-live="polite" aria-label="Selected user">
+      <div class="identity">
+        <svg
+          class="pattern"
+          viewBox="0 0 230 175"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        >
+          @for (path of rings; track path) {
+            <path [attr.d]="path" />
+          }
+        </svg>
+        <span class="identityId">{{ p.id }}</span>
+        <h2>{{ p.name }}</h2>
+        <span>{{ p.contact }}</span>
+      </div>
+      <div class="body">
+        <div class="facts">
+          <span>Global sign-in</span
+          ><strong class="state" [class.off]="p.state !== 'active'">
+            @if (p.state === 'active') {
+              <svg lucideCircleCheck [size]="16" />
+            } @else {
+              <svg lucideBan [size]="16" />
+            }
+            {{ 'status.' + p.state | transloco }}</strong
+          >
+        </div>
+        <div class="facts">
+          <span>Active sessions</span><strong><svg lucideMonitorSmartphone [size]="16" />{{ p.sessions }}</strong>
+        </div>
+        <div class="links">
+          <h3>Connected products</h3>
+          @for (app of connected(); track app.id) {
+            <div>
+              @switch (app.id) {
+                @case ('retail') {
+                  <svg lucideStore [size]="17" />
+                }
+                @case ('garage') {
+                  <svg lucideWrench [size]="17" />
+                }
+                @default {
+                  <svg lucideAppWindow [size]="17" />
+                }
+              }
+              {{ app.label }}
+            </div>
+          } @empty {
+            <span>No connected products</span>
+          }
+        </div>
+        @if (store.saving()) {
+          <p role="status">Checking the result…</p>
+        } @else if (!store.uncertain() && p.state !== 'closed') {
+          @if (review(); as action) {
+            <div class="review">
+              <h3>{{ 'action.' + action | transloco }} · {{ p.name }}</h3>
+              @if (target(); as contact) {
+                <strong>{{ contact.kind | titlecase }} {{ contact.masked }}</strong>
+              }
+              <p>{{ 'impact.' + action | transloco }}</p>
+              <label
+                >Reason or case reference<input
+                  #why
+                  [value]="reason()"
+                  (input)="reason.set(why.value)"
+                  required
+                  minlength="4"
+                  maxlength="120"
+                  autocomplete="off"
+              /></label>
+              <small>4–120 characters. Leave out links, credentials and contact details.</small>
+              @if (action === 'close') {
+                <label
+                  >Type the full account ID to confirm permanent closure
+                  <input #confirm [value]="confirmation()" (input)="confirmation.set(confirm.value)" autocomplete="off"
+                /></label>
+              }
+              <div class="buttons">
+                <button ibButton (click)="clear()">Cancel</button>
+                <button
+                  ibButton
+                  [disabled]="!valid()"
+                  [variant]="action === 'enable' ? 'primary' : 'danger'"
+                  (click)="submit()"
+                >
+                  {{ 'action.' + action | transloco }}
+                </button>
+              </div>
+            </div>
+          } @else {
+            @if (canChange()) {
+              <p>{{ 'impact.' + primary() | transloco }}</p>
+              <button
+                ibButton
+                [variant]="primary() === 'enable' ? 'primary' : 'danger-soft'"
+                (click)="begin(primary())"
+              >
+                @if (primary() === 'enable') {
+                  <svg lucideLockKeyholeOpen [size]="16" />Review enable
+                } @else {
+                  <svg lucideLockKeyhole [size]="16" />Review disable
+                }
+              </button>
+            }
+            <details>
+              <summary>Contacts and account closure</summary>
+              @for (c of p.contacts; track c.id) {
+                <p>{{ c.kind | titlecase }} {{ c.masked }} · {{ c.verified ? 'Verified' : 'Unverified' }}</p>
+                @if (c.verified && canWithdraw()) {
+                  <button ibButton (click)="begin('withdraw-contact-verification', c.id)">Withdraw verification</button>
+                }
+              }
+              @if (canClose()) {
+                <button ibButton variant="danger-soft" (click)="begin('close')">Review permanent closure</button>
+              }
+            </details>
+          }
+        }
+        @if (canAudit()) {
+          <a class="auditLink" href="#/audit">View audit log <svg lucideArrowUpRight [size]="16" /></a>
+        }
+      </div>
+    </section>
+  }
+</div>

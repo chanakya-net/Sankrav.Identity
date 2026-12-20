@@ -142,7 +142,7 @@
   "review.close_product.body": "সংক্রভ অ্যাকাউন্ট রেখে নির্দিষ্ট পণ্যের সম্পর্ক বন্ধ করুন।",
   "review.whole_account.title": "সম্পূর্ণ অ্যাকাউন্ট পর্যালোচনা ও মুছে ফেলা",
   "review.whole_account.body": "সব পণ্য জুড়ে অ্যাকাউন্ট মুছে ফেলার অনুরোধ করুন।",
-  "review.whole_account.note": "পূর্ণ কেস জমা ধাপ ৭-এ খুলবে।",
+  "review.whole_account.note": "সম্পূর্ণ অ্যাকাউন্টের অনুরোধ এখনও উপলব্ধ নয়।",
   "mail.enrollment.code": "সংক্রভ যাচাইকরণ কোড: {0}",
   "mail.enrollment.link": "অথবা নিবন্ধন নিশ্চিত করুন: {0}",
   "sms.otp": "সংক্রভ কোড: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "সেশন বিবরণ সাময়িকভাবে অনুপলব্ধ। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।",
   "err.Portal.EmailCannotBeAdded": "এই ইমেল ঠিকানাটি এই অ্যাকাউন্টে যোগ করা যাবে না।",
   "err.Portal.PasskeysDisabled": "পাসকি সক্রিয় নয়।",
-  "err.Portal.MfaLockedOutUntil": "অনেকগুলো ভুল যাচাইকরণ কোড দেওয়া হয়েছে। {0}-এর পরে আবার চেষ্টা করুন।"
+  "err.Portal.MfaLockedOutUntil": "অনেকগুলো ভুল যাচাইকরণ কোড দেওয়া হয়েছে। {0}-এর পরে আবার চেষ্টা করুন।",
+  "devices.linked_products": "সংযুক্ত পণ্যসমূহ",
+  "devices.pending_deliveries": "{0}টি বাকি",
+  "theme.appearance": "চেহারা",
+  "theme.light": "হালকা",
+  "theme.dark": "গাঢ়",
+  "theme.system": "সিস্টেম",
+  "theme.palette": "রং",
+  "home.personal": "নাম, ভাষা ও যোগাযোগের তথ্য বদলান।",
+  "home.security": "পাসওয়ার্ড ও দুই ধাপে যাচাইকরণ পরিচালনা করুন।",
+  "home.devices": "কোথায় সাইন ইন করেছেন দেখুন ও সেশন শেষ করুন।",
+  "home.review": "ব্যবসা ছাড়া বা অ্যাকাউন্ট বন্ধের বিকল্প দেখুন।",
+  "audit.generic": "অ্যাকাউন্টের কার্যকলাপ",
+  "audit.recorded": "নথিভুক্ত"
 }

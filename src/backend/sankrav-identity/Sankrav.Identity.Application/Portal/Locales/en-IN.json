@@ -142,7 +142,7 @@
   "review.close_product.body": "Close your profile or billing relationship with a specific Sankrav product while keeping your Sankrav Account.",
   "review.whole_account.title": "Whole-account review and deletion",
   "review.whole_account.body": "Request a full Sankrav Account review and deletion across all connected products. Protected business history and owner obligations are reviewed before closure.",
-  "review.whole_account.note": "Full case submission opens in the account recovery and review workflow (Stage 7).",
+  "review.whole_account.note": "Whole-account requests are not available yet.",
   "mail.enrollment.code": "Sankrav verification code: {0}",
   "mail.enrollment.link": "Or confirm your registration at {0}",
   "sms.otp": "Sankrav sign-in code: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "Session details are temporarily unavailable. Please try again shortly.",
   "err.Portal.EmailCannotBeAdded": "This email address cannot be added to this account.",
   "err.Portal.PasskeysDisabled": "Passkeys are not enabled.",
-  "err.Portal.MfaLockedOutUntil": "Too many incorrect verification codes. Try again after {0}."
+  "err.Portal.MfaLockedOutUntil": "Too many incorrect verification codes. Try again after {0}.",
+  "devices.linked_products": "Connected products",
+  "devices.pending_deliveries": "{0} pending",
+  "theme.appearance": "Appearance",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "theme.system": "System",
+  "theme.palette": "Palette",
+  "home.personal": "Update your name, language and contact details.",
+  "home.security": "Manage your password and two-step verification.",
+  "home.devices": "Check where you’re signed in and end sessions.",
+  "home.review": "Review your options for leaving a business or closing an account.",
+  "audit.generic": "Account activity",
+  "audit.recorded": "Recorded"
 }

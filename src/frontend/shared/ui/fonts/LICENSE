@@ -1,0 +1,31 @@
+# Font Licenses
+
+The WOFF2 files are lossless format conversions of the upstream releases named below.
+
+## Plus Jakarta Sans (font-family: 'Plus Jakarta Sans')
+
+Plus Jakarta Sans is licensed under the SIL Open Font License, Version 1.1.
+
+Source: https://fonts.google.com/specimen/Plus+Jakarta+Sans
+Copyright: (c) 2020-2024 Tokotype Foundry (info@tokotype.com)
+
+Files: plus-jakarta-sans-500.woff2, plus-jakarta-sans-600.woff2, plus-jakarta-sans-700.woff2, plus-jakarta-sans-800.woff2
+
+## IBM Plex Sans (font-family: 'IBM Plex Sans')
+
+IBM Plex Sans is licensed under the SIL Open Font License, Version 1.1.
+
+Source: https://fonts.google.com/specimen/IBM+Plex+Sans
+Copyright: (c) 2017-2024 IBM Corp. and contributors
+
+Files: ibm-plex-sans-400.woff2, ibm-plex-sans-500.woff2, ibm-plex-sans-600.woff2, ibm-plex-sans-700.woff2
+
+---
+
+## SIL Open Font License (OFL 1.1)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+No modification of the license is permitted, only verbatim copy is allowed.
+
+This license is copied below, and is also available with a FAQ at:
+https://opensource.org/licenses/OFL-1.1

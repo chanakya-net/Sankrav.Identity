@@ -7,6 +7,7 @@ using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Domain.Common.Errors;
 using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Infrastructure.Events;
 using Sankrav.Identity.Infrastructure.Observability;
 
 namespace Sankrav.Identity.Infrastructure.Portal;

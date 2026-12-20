@@ -227,6 +227,9 @@ Degraded and total-loss signing-key states (active key unreadable/denied/withdra
 | `deploy`, `seed-clients --env <test\|production>` | `caj-id-migrate-<env>` | `identity_deployer` (DDL & full client registry seeding) |
 | `list-switches`, `set-switch`, `list-clients`, `set-client-disabled` | `caj-id-switches-<env>` | `identity_host_runtime` (no DDL; column-level `UPDATE` on `disabled` only) |
 | `list-keys`, `register-next-key`, `promote-key`, `retire-key`, `deny-key` | `caj-id-switches-<env>` | `identity_host_runtime` (append/roll-forward on `identity_key_references`) |
+| `list-event-keys`, `register-event-key`, `promote-event-key`, `retire-event-key`, `deny-event-key` | `caj-id-switches-<env>` | `identity_host_runtime` (append/roll-forward on `identity_event_key_references`) |
+| `list-delivery-controls`, `set-delivery-control`, `replay-events` | `caj-id-switches-<env>` | `identity_host_runtime` (event outbox controls & replay) |
+| `disable-account`, `enable-account`, `close-account`, `withdraw-contact-verification`, `request-deletion-review` | `caj-id-switches-<env>` | `identity_host_runtime` (audited lifecycle transitions & outbox enqueue) |
 
 ### Routine RS256 signing key rotation
 
@@ -300,9 +303,87 @@ After running `deny-key`, **confirm `<compromised-kid>` has disappeared from `/.
   dotnet Sankrav.Identity.Migrations.dll seed-clients --env <local|test|production>
   dotnet Sankrav.Identity.Migrations.dll list-clients
   ```
-- **Emergency disable vs. enabling at cutover (run via `caj-id-switches-<env>` as `identity_host_runtime`):** `seed-clients` preserves `disabled = true` on existing rows so a redeploy cannot accidentally re-enable an emergency-disabled client, and automatically disables any client removed from that environment's seed file. To intentionally disable a client in an emergency or enable a client for Phase 2/3 product cutover, run the audited command:
+- **Emergency disable vs. enabling at cutover (run via `caj-id-switches-<env>` as `identity_host_runtime`, or via the admin page):** `seed-clients` preserves `disabled = true` on existing rows so a redeploy cannot accidentally re-enable an emergency-disabled client, and automatically disables any client removed from that environment's seed file. Disabling an app stops new sign-ins only: disabled apps continue receiving back-channel logout calls so active sessions can still be revoked, and product lifecycle events continue even if all of a product's apps are disabled. If an app is retired or compromised and must not receive logout or event traffic, pause its `client_logout` delivery control as well (and pause `product_events` if needed) using the CLI below or the admin page. To intentionally disable a client in an emergency or enable a client for Phase 2/3 product cutover, run the audited command:
   ```sh
   dotnet Sankrav.Identity.Migrations.dll set-client-disabled <clientId> true --reason "INC-1234 compromise"
   dotnet Sankrav.Identity.Migrations.dll set-client-disabled <clientId> false --reason "CHG-5678 product cutover"
   ```
 - **Deployment prerequisite:** `deploy` requires `SecretStore__ActiveSigningKeyId` outside `Development`/`Local`/`Testing` and fails closed if missing. OpenTofu wires `var.active_signing_key_id` into both the Host and `caj-id-migrate-<env>`. Run `seed-clients --env <env>` on `caj-id-migrate-<env>` after `deploy` on fresh environments so the reviewed clients are registered.
+
+## 7. Event Signing Keys, Delivery Controls, Replay, and Account Lifecycle
+
+In Azure / Production (`IdentityPlatform__ExposeInternalEndpoints=false`), all `/internal/*` endpoints return `404` on Host. Run all event-key, delivery-control, replay, and account-lifecycle operations through the non-DDL Container Apps Job `caj-id-switches-<env>` (`identity_host_runtime`).
+
+### Worker egress for product receivers
+
+Configure `product_egress_cidrs` in OpenTofu (`infra/tofu/variables.tf`) with the HTTPS CIDR ranges of product event-receiver and back-channel logout endpoints. OpenTofu creates Worker-only outbound port 443 NSG rules (`AllowProductReceiver-*`), keeping Host egress isolated from product endpoints and keeping email/SMS provider CIDRs separate under `approved_egress_cidrs`.
+
+### Event & back-channel logout signing key rotation (`/.well-known/event-jwks`)
+
+Event signing keys are isolated from OIDC ID-token keys: private keys live in Key Vault under `identity--event-key--<ekid>` (Worker-only read access; Host reads only public JWKs from PostgreSQL).
+
+```sh
+# Inspect event signing keys
+dotnet Sankrav.Identity.Migrations.dll list-event-keys
+
+# 1. Store private RSA key in Key Vault as identity--event-key--<new-ekid> and grant Worker read access
+#    (var.active_event_signing_key_id / var.worker_extra_secret_names).
+# 2. Register public JWK as Next (published on /.well-known/event-jwks immediately without signing yet)
+dotnet Sankrav.Identity.Migrations.dll register-event-key <new-ekid> --public-jwk '<jwk-json>'
+
+# 3. Wait for product verifiers to cache /.well-known/event-jwks, then promote Next -> Current
+dotnet Sankrav.Identity.Migrations.dll promote-event-key <new-ekid>
+
+# 4. After overlap window, retire Previous key (removes it from /.well-known/event-jwks)
+dotnet Sankrav.Identity.Migrations.dll retire-event-key <old-ekid>
+
+# Emergency denial (irreversible; optionally promotes a pre-staged Next replacement atomically)
+dotnet Sankrav.Identity.Migrations.dll deny-event-key <compromised-ekid> --replacement <next-ekid>
+```
+
+### Delivery controls, pause/resume, replay, and alert triage
+
+Azure Monitor alert `identity-<env>-worker-event-delivery-degraded` fires whenever Worker logs `Event outbox lag alert` (pending age exceeds threshold) or `Event outbox quarantine alert` (non-zero quarantined rows).
+
+- **Pausing product event delivery (`product_events`)**: pauses all outbox claiming for that product; pending rows remain queued and deliver when re-enabled.
+- **Pausing back-channel logout (`client_logout`)**: signed lifecycle events still deliver once and transition to `logout_paused` (avoiding duplicate event posts and false lag alerts); re-enabling `client_logout` immediately schedules all remaining `logout_paused` rows for logout-only delivery without needing a manual replay. Logouts paused longer than the retention period (37 days by default, once any associated session tombstone has expired) are dropped by scheduled cleanup and are not sent on resume.
+- **Disabling vs. pausing a retired or compromised app:** disabling an app (`set-client-disabled` or the admin page) blocks new sign-ins only — back-channel logout calls still deliver to disabled apps and product events still deliver even when all apps for a product are disabled. For a retired or compromised app, also pause its `client_logout` delivery control (and `product_events` if the whole product should stop receiving events).
+- **Replaying outbox rows (`replay-events`)**: resets `status = 'pending'`, `attempts = 0`, `event_delivered_at_utc = NULL`, and schedules immediate delivery for the given product and stream-position range.
+
+```sh
+# List current pause/resume overrides
+dotnet Sankrav.Identity.Migrations.dll list-delivery-controls
+
+# Pause or resume event delivery for a product
+dotnet Sankrav.Identity.Migrations.dll set-delivery-control product_events retail false --reason "INC-101 receiver maintenance"
+dotnet Sankrav.Identity.Migrations.dll set-delivery-control product_events retail true --reason "INC-101 receiver restored"
+
+# Pause or resume back-channel logout for an OIDC client (resuming immediately wakes logout_paused rows)
+dotnet Sankrav.Identity.Migrations.dll set-delivery-control client_logout retail-web-local false --reason "INC-102 logout bug"
+dotnet Sankrav.Identity.Migrations.dll set-delivery-control client_logout retail-web-local true --reason "INC-102 logout fixed"
+
+# Replay delivered or quarantined events in a position range (resets attempts to 0)
+dotnet Sankrav.Identity.Migrations.dll replay-events --product retail --from-position 100 --to-position 150
+```
+
+### Account lifecycle, contact verification withdrawal, and deletion review
+
+Every command runs transactionally, appends an audit row attributed to `job:<db_role>@<execution_id>`, and enqueues signed lifecycle events for every linked product. `disable-account`, `close-account`, and `withdraw-contact-verification` increment `security_revision`, regenerate `SecurityStamp`, and revoke active sessions; `enable-account` increments `security_revision` without restoring prior sessions; `request-deletion-review` records a case event without changing `security_revision`.
+
+```sh
+# Disable an active or pending account (revokes all sessions; remembers pre-disable state so re-enable cannot skip verification)
+dotnet Sankrav.Identity.Migrations.dll disable-account <accountId> --reason "INC-201 fraud hold"
+
+# Re-enable a disabled account (restores active or pending based on contact verification state)
+dotnet Sankrav.Identity.Migrations.dll enable-account <accountId> --reason "INC-201 hold cleared"
+
+# Permanently close an account (irreversible; revokes all sessions, tombstones sessions, emits AccountClosed)
+dotnet Sankrav.Identity.Migrations.dll close-account <accountId> --reason "USR-301 account closure"
+
+# Withdraw verification on a contact (refuses removing an active account's last verified sign-in contact; disable first if needed;
+# bumps contact_version and security_revision, revokes active sessions, and emits VerificationWithdrawn + SecurityRevisionChanged)
+dotnet Sankrav.Identity.Migrations.dll withdraw-contact-verification <accountId> <contactId> --reason "SEC-401 bounce/reassignment"
+
+# Record an audited deletion-review case ID (does not alter security_revision or sessions)
+dotnet Sankrav.Identity.Migrations.dll request-deletion-review <accountId> --case-id "DEL-2026-0042"
+```

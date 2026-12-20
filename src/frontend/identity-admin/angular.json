@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "cli": {
+    "analytics": false,
+    "cache": {
+      "enabled": false
+    }
+  },
+  "projects": {
+    "identity": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "outputPath": "dist",
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.json",
+            "optimization": {
+              "scripts": true,
+              "styles": {
+                "minify": true,
+                "inlineCritical": false
+              },
+              "fonts": false
+            },
+            "styles": [
+              "../shared/ui/styles/fonts.css",
+              "../shared/ui/styles/tokens.css",
+              "../shared/ui/styles/ui-kit-layer-order.css",
+              "../shared/ui/styles/base.css",
+              "../shared/ui/styles/ib-controls.css",
+              "../shared/ui/styles/ib-segmented.css",
+              "src/admin.css",
+              "src/responsive.css"
+            ],
+            "sourceMap": false,
+            "extractLicenses": true,
+            "assets": [
+              {
+                "glob": "*.js",
+                "input": "node_modules/@identity/ui/bootstrap",
+                "output": "/"
+              },
+              {
+                "glob": "*.woff2",
+                "input": "node_modules/@identity/ui/fonts",
+                "output": "/fonts"
+              },
+              {
+                "glob": "**/*",
+                "input": "public",
+                "output": "/"
+              }
+            ],
+            "outputHashing": "all",
+            "budgets": [
+              {
+                "type": "initial",
+                "maximumWarning": "625kB",
+                "maximumError": "750kB"
+              },
+              {
+                "type": "anyComponentStyle",
+                "maximumWarning": "10kB",
+                "maximumError": "16kB"
+              }
+            ]
+          },
+          "configurations": {
+            "development": {
+              "optimization": false,
+              "sourceMap": true
+            }
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "buildTarget": "identity:build"
+          }
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "tsconfig.spec.json"
+          }
+        }
+      }
+    }
+  }
+}

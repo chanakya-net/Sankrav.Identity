@@ -1,14 +1,18 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Domain.ValueObjects;
 using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Host.Middleware;
 using Sankrav.Identity.Host.Serialization;
 using Sankrav.Identity.Host.Services;
+using Sankrav.Identity.Infrastructure.Observability;
 using Sankrav.Identity.Infrastructure.Serialization;
 
 namespace Sankrav.Identity.Host.Extensions;
@@ -37,33 +41,30 @@ public static class IdentityHostExtensions
         var oidcOptions = new OidcServerOptions();
         configuration.GetSection(OidcServerOptions.SectionName).Bind(oidcOptions);
 
+        var eventsOptions = new SessionsEventsOptions();
+        configuration.GetSection(SessionsEventsOptions.SectionName).Bind(eventsOptions);
+
         services.AddIdentityBrowserSecurity();
         services.AddIdentityAccountsAndOidc(issuerResult.Value.Value, environment, oidcOptions);
-        AddHostWebServices(services);
+        AddHostWebServices(services, eventsOptions);
         return services;
     }
 
-    private static void AddHostWebServices(IServiceCollection services)
+    private static void AddHostWebServices(IServiceCollection services, SessionsEventsOptions eventsOptions)
     {
         services.AddSingleton<InternalServiceCredentialCache>();
         services.AddSingleton<CachedDiscoveryDocumentService>();
+        services.AddSingleton<EventJwksCache>();
         services.AddScoped<AntiforgeryValidationFilter>();
         services.AddHostedService<KeyRingWarmupHostedService>();
+        services.AddHostedService<SessionExpirySweeperService>();
 
         services.AddOpenTelemetry()
             .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation(o => o.RecordException = false))
             .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation());
 
         services.AddRazorPages();
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddConcurrencyLimiter("account-pages", limiter =>
-            {
-                limiter.PermitLimit = 64;
-                limiter.QueueLimit = 0;
-            });
-        });
+        AddHostRateLimiters(services, eventsOptions);
 
         services.AddControllers(options =>
             {
@@ -74,6 +75,47 @@ public static class IdentityHostExtensions
             {
                 opts.JsonSerializerOptions.TypeInfoResolverChain.Insert(0, HostJsonContext.Default);
                 opts.JsonSerializerOptions.TypeInfoResolverChain.Insert(1, IdentityJsonContext.Default);
+                opts.JsonSerializerOptions.TypeInfoResolverChain.Insert(2, ContractJson.Default);
             });
+    }
+
+    private static void AddHostRateLimiters(IServiceCollection services, SessionsEventsOptions eventsOptions)
+    {
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = HandleRateLimitRejectedAsync;
+            options.AddConcurrencyLimiter("account-pages", limiter =>
+            {
+                limiter.PermitLimit = 64;
+                limiter.QueueLimit = 0;
+            });
+            options.AddConcurrencyLimiter("status-api", limiter =>
+            {
+                limiter.PermitLimit = Math.Max(1, eventsOptions.StatusMaxConcurrency);
+                limiter.QueueLimit = Math.Max(0, eventsOptions.StatusQueueLimit);
+            });
+        });
+    }
+
+    private static async ValueTask HandleRateLimitRejectedAsync(
+        OnRejectedContext ctx,
+        CancellationToken ct)
+    {
+        if (ctx.HttpContext.Request.Path.StartsWithSegments("/api/v1/status", StringComparison.OrdinalIgnoreCase))
+        {
+            IdentityTelemetry.StatusShedCounter.Add(1);
+            ctx.HttpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            ctx.HttpContext.Response.Headers.RetryAfter = "1";
+            ctx.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+            await JsonSerializer.SerializeAsync(
+                ctx.HttpContext.Response.Body,
+                new Problem("unavailable", ctx.HttpContext.TraceIdentifier),
+                ContractJson.Default.Problem,
+                ct);
+            return;
+        }
+
+        ctx.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
     }
 }

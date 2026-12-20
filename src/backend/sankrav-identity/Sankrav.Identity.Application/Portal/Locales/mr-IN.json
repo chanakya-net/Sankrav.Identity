@@ -142,7 +142,7 @@
   "review.close_product.body": "तुमचे संक्रव खाते ठेवून विशिष्ट उत्पादन संबंध बंद करा.",
   "review.whole_account.title": "संपूर्ण खाते पुनरावलोकन आणि हटवणे",
   "review.whole_account.body": "सर्व उत्पादनांमध्ये खाते हटवण्याची विनंती करा.",
-  "review.whole_account.note": "पूर्ण केस सबमिशन टप्पा 7 मध्ये सुरू होईल.",
+  "review.whole_account.note": "संपूर्ण खात्यासाठी विनंत्या अद्याप उपलब्ध नाहीत.",
   "mail.enrollment.code": "संक्रव पडताळणी कोड: {0}",
   "mail.enrollment.link": "किंवा नोंदणीची पुष्टी करा: {0}",
   "sms.otp": "संक्रव कोड: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "सत्र तपशील तात्पुरते अनुपलब्ध आहेत. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
   "err.Portal.EmailCannotBeAdded": "हा ईमेल पत्ता या खात्यात जोडला जाऊ शकत नाही.",
   "err.Portal.PasskeysDisabled": "पासकी सक्षम नाहीत.",
-  "err.Portal.MfaLockedOutUntil": "बरेच चुकीचे पडताळणी कोड प्रविष्ट केले गेले. {0} नंतर पुन्हा प्रयत्न करा."
+  "err.Portal.MfaLockedOutUntil": "बरेच चुकीचे पडताळणी कोड प्रविष्ट केले गेले. {0} नंतर पुन्हा प्रयत्न करा.",
+  "devices.linked_products": "जोडलेली उत्पादने",
+  "devices.pending_deliveries": "{0} प्रलंबित",
+  "theme.appearance": "दिसणे",
+  "theme.light": "फिकट",
+  "theme.dark": "गडद",
+  "theme.system": "सिस्टम",
+  "theme.palette": "रंग",
+  "home.personal": "नाव, भाषा आणि संपर्क तपशील बदला.",
+  "home.security": "पासवर्ड आणि द्वि-चरण पडताळणी व्यवस्थापित करा.",
+  "home.devices": "साइन इन केलेली साधने पहा आणि सत्रे समाप्त करा.",
+  "home.review": "व्यवसाय सोडण्याचे किंवा खाते बंद करण्याचे पर्याय पहा.",
+  "audit.generic": "खात्यावरील हालचाल",
+  "audit.recorded": "नोंद झाली"
 }

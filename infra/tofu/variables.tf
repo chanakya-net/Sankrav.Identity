@@ -74,6 +74,18 @@ variable "active_dp_key_id" {
   description = "Active Data Protection master key ID in Key Vault."
 }
 
+variable "active_event_signing_key_id" {
+  type        = string
+  description = "Active RS256 event & back-channel logout signing key ID in Key Vault (worker-scoped)."
+  default     = "ekid-prod-2026-01"
+}
+
+variable "event_delivery_products" {
+  type        = list(string)
+  description = "Products receiving signed lifecycle events and calling Status/Signals APIs."
+  default     = ["retail", "garage"]
+}
+
 variable "host_extra_secret_names" {
   type        = list(string)
   description = "Additional Key Vault secret names the Host UAMI may read (e.g. validation keys or service credentials)."
@@ -89,6 +101,12 @@ variable "worker_extra_secret_names" {
 variable "approved_egress_cidrs" {
   type        = list(string)
   description = "Worker-only external CIDR ranges for email/SMS provider HTTPS egress (empty by default)."
+  default     = []
+}
+
+variable "product_egress_cidrs" {
+  type        = list(string)
+  description = "Worker-only external CIDR ranges for product lifecycle-event receiver and back-channel logout HTTPS egress (empty by default)."
   default     = []
 }
 

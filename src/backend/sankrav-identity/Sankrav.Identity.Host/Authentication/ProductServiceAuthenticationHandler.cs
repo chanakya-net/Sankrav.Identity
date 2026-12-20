@@ -1,0 +1,150 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.Options;
+using Sankrav.Identity.Application.Oidc;
+using Sankrav.Identity.Contracts;
+using Sankrav.Identity.Domain.Enums;
+
+namespace Sankrav.Identity.Host.Authentication;
+
+public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions;
+
+public sealed class ProductServiceAuthenticationHandler(
+    IOptionsMonitor<ProductServiceAuthenticationOptions> options,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    IClientRegistryReader registry,
+    InternalServiceCredentialCache credentialCache)
+    : AuthenticationHandler<ProductServiceAuthenticationOptions>(options, logger, encoder)
+{
+    public const string SchemeName = "ProductService";
+    public const string StatusPolicy = "ProductStatusPolicy";
+    public const string SignalPolicy = "ProductSignalPolicy";
+    public const string ProductClaimType = "sankrav_product";
+    public const string PurposeClaimType = "sankrav_service_purpose";
+    public const string StatusPurposeValue = "status-query";
+    public const string SignalPurposeValue = "product-signal";
+    public const string ServiceKeyHeaderName = "X-Sankrav-Service-Key";
+
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        var purpose = ResolveRequiredPurpose(Request.Path);
+        if (purpose is null)
+        {
+            return AuthenticateResult.NoResult();
+        }
+
+        var token = ExtractCredential(Request);
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return AuthenticateResult.Fail("Missing product service credential.");
+        }
+
+        var activeClients = await registry.GetActiveClientsAsync(Context.RequestAborted);
+        var products = activeClients
+            .Select(c => c.Product)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (products.Length == 0)
+        {
+            return AuthenticateResult.Fail("No active products registered.");
+        }
+
+        var providedBytes = Encoding.UTF8.GetBytes(token);
+        string? matchedProduct = null;
+        foreach (var product in products)
+        {
+            var secretResult = await credentialCache.GetCredentialAsync(
+                purpose.Value,
+                product,
+                Context.RequestAborted);
+            if (secretResult.IsError)
+            {
+                continue;
+            }
+
+            var expectedBytes = Encoding.UTF8.GetBytes(secretResult.Value);
+            if (CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes))
+            {
+                matchedProduct = product;
+            }
+        }
+
+        if (matchedProduct is null)
+        {
+            return AuthenticateResult.Fail("Invalid product service credential.");
+        }
+
+        var purposeValue = purpose.Value == ServiceCredentialPurpose.ProductSignal
+            ? SignalPurposeValue
+            : StatusPurposeValue;
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.Name, $"product:{matchedProduct}"),
+            new Claim(ProductClaimType, matchedProduct),
+            new Claim(PurposeClaimType, purposeValue),
+        };
+        var identity = new ClaimsIdentity(claims, SchemeName);
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
+        return AuthenticateResult.Success(ticket);
+    }
+
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        Response.StatusCode = StatusCodes.Status401Unauthorized;
+        Response.ContentType = "application/json; charset=utf-8";
+        var problem = new Problem("invalid_client", Context.TraceIdentifier);
+        await JsonSerializer.SerializeAsync(
+            Response.Body,
+            problem,
+            ContractJson.Default.Problem,
+            Context.RequestAborted);
+    }
+
+    protected override async Task HandleForbiddenAsync(AuthenticationProperties properties)
+    {
+        Response.StatusCode = StatusCodes.Status403Forbidden;
+        Response.ContentType = "application/json; charset=utf-8";
+        var problem = new Problem("invalid_client", Context.TraceIdentifier);
+        await JsonSerializer.SerializeAsync(
+            Response.Body,
+            problem,
+            ContractJson.Default.Problem,
+            Context.RequestAborted);
+    }
+
+    private static ServiceCredentialPurpose? ResolveRequiredPurpose(PathString path)
+    {
+        if (path.StartsWithSegments("/api/v1/signals", StringComparison.OrdinalIgnoreCase))
+        {
+            return ServiceCredentialPurpose.ProductSignal;
+        }
+
+        if (path.StartsWithSegments("/api/v1/status", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v1/snapshot", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v1/sessions/terminate", StringComparison.OrdinalIgnoreCase))
+        {
+            return ServiceCredentialPurpose.StatusQuery;
+        }
+
+        return null;
+    }
+
+    private static string? ExtractCredential(HttpRequest request)
+    {
+        var auth = request.Headers.Authorization.ToString();
+        if (!string.IsNullOrWhiteSpace(auth)
+            && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var bearer = auth[7..].Trim();
+            return string.IsNullOrEmpty(bearer) ? null : bearer;
+        }
+
+        var header = request.Headers[ServiceKeyHeaderName].ToString().Trim();
+        return string.IsNullOrEmpty(header) ? null : header;
+    }
+}

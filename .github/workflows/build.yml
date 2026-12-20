@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "package.json"
+      - "bun.lock"
+      - "eslint.config.mjs"
+      - "stylelint.config.mjs"
+      - "docker-compose.admin.yml"
       - "tests/**"
       - "scripts/**"
       - "infra/**"
@@ -29,6 +34,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  identity_admin_ui:
+    name: Angular operator console
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: python3 scripts/dev/sync-account-assets.py --check
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
+
   build_and_test:
     name: Build, test, coverage (>90%), plans, and contracts
     runs-on: ubuntu-latest

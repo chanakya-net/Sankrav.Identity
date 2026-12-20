@@ -1,0 +1,150 @@
+<ng-template #paletteField>
+  <div class="ib-theme-field">
+    <div class="ib-theme-field__header">
+      <span class="ib-theme-field__label">{{ paletteLabel() }}</span>
+      <span class="ib-theme-field__value">{{ selectedPaletteName() }}</span>
+    </div>
+    <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -- Focus stays on child controls. -->
+    <div
+      brnToggleGroup
+      type="single"
+      [nullable]="false"
+      [value]="theme.palette()"
+      class="ib-palette-bar"
+      [attr.aria-label]="paletteLabel()"
+      (keydown)="onPaletteKeydown($event)"
+      (valueChange)="onPaletteChange($event)"
+    >
+      @for (swatch of paletteSwatches(); track swatch.id) {
+        <button
+          brnToggleGroupItem
+          type="button"
+          class="ib-palette-bar__item"
+          [value]="swatch.id"
+          [aria-label]="swatch.name"
+          [attr.title]="swatch.name"
+        >
+          <span
+            class="ib-palette-bar__swatch"
+            [style.--ib-swatch-primary]="swatch.primary"
+            [style.--ib-swatch-canvas]="swatch.canvas"
+            [style.--ib-swatch-border]="swatch.border"
+            [style.--ib-swatch-check]="swatch.check"
+            aria-hidden="true"
+          >
+            @if (theme.palette() === swatch.id) {
+              <svg
+                class="ib-palette-bar__check"
+                viewBox="0 0 16 16"
+                width="11"
+                height="11"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3.25 8.25 6.5 11.5 12.75 4.75"
+                  stroke="var(--ib-swatch-primary)"
+                  stroke-width="4.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M3.25 8.25 6.5 11.5 12.75 4.75"
+                  stroke="var(--ib-swatch-check)"
+                  stroke-width="2.35"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            }
+          </span>
+        </button>
+      }
+    </div>
+  </div>
+</ng-template>
+
+@if (mode() === 'segmented') {
+  @if (showPalettePicker()) {
+    <div class="ib-theme-inline">
+      <ib-segmented-control
+        [options]="options()"
+        [value]="theme.preference()"
+        [ariaLabel]="resolvedModeLabel()"
+        (valueChange)="theme.setPreference($event)"
+      />
+      <ng-container [ngTemplateOutlet]="paletteField" />
+    </div>
+  } @else {
+    <ib-segmented-control
+      [options]="options()"
+      [value]="theme.preference()"
+      [ariaLabel]="ariaLabel()"
+      (valueChange)="theme.setPreference($event)"
+    />
+  }
+} @else if (showPalettePicker()) {
+  <brn-popover
+    [align]="align()"
+    [sideOffset]="6"
+    [role]="null"
+    [attachTo]="appearanceTrigger"
+    [state]="popoverOpen() ? 'open' : 'closed'"
+    (stateChanged)="onPopoverStateChanged($event)"
+    (closed)="onPopoverClosed()"
+  >
+    <button
+      #appearanceTrigger
+      brnPopoverTrigger
+      type="button"
+      class="ib-btn ib-btn--ghost ib-btn--icon ib-theme-trigger"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="popoverOpen()"
+      [attr.aria-label]="resolvedAppearanceLabel()"
+      [attr.title]="resolvedAppearanceLabel()"
+    >
+      @if (theme.preference() === 'system') {
+        <svg lucideMonitor [size]="18" />
+      } @else if (theme.preference() === 'dark') {
+        <svg lucideMoon [size]="18" />
+      } @else {
+        <svg lucideSun [size]="18" />
+      }
+    </button>
+
+    <ng-template brnPopoverContent class="ib-popover-pane">
+      <div
+        class="ib-theme-popover"
+        role="dialog"
+        [attr.aria-label]="resolvedAppearanceLabel()"
+      >
+        <div class="ib-theme-field">
+          <span class="ib-theme-field__label">{{ resolvedModeLabel() }}</span>
+          <ib-segmented-control
+            [options]="options()"
+            [value]="theme.preference()"
+            [ariaLabel]="resolvedModeLabel()"
+            (valueChange)="theme.setPreference($event)"
+          />
+        </div>
+        <ng-container [ngTemplateOutlet]="paletteField" />
+      </div>
+    </ng-template>
+  </brn-popover>
+} @else {
+  <button
+    type="button"
+    class="ib-btn ib-btn--ghost ib-btn--icon"
+    [attr.aria-label]="cycleAriaLabel()"
+    [attr.title]="cycleAriaLabel()"
+    (click)="theme.cyclePreference()"
+  >
+    @if (theme.preference() === 'system') {
+      <svg lucideMonitor [size]="18" />
+    } @else if (theme.preference() === 'dark') {
+      <svg lucideMoon [size]="18" />
+    } @else {
+      <svg lucideSun [size]="18" />
+    }
+  </button>
+}

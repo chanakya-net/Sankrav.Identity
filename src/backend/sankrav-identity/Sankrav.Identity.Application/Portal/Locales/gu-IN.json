@@ -142,7 +142,7 @@
   "review.close_product.body": "તમારું સંક્રવ ખાતું રાખીને ચોક્કસ ઉત્પાદન સંબંધ બંધ કરો.",
   "review.whole_account.title": "સંપૂર્ણ ખાતાની સમીક્ષા અને કાઢી નાખવું",
   "review.whole_account.body": "બધા ઉત્પાદનોમાં ખાતું કાઢી નાખવાની વિનંતી કરો.",
-  "review.whole_account.note": "સંપૂર્ણ કેસ સબમિશન તબક્કા 7 માં ખુલશે.",
+  "review.whole_account.note": "આખા ખાતા માટે વિનંતી હજુ ઉપલબ્ધ નથી.",
   "mail.enrollment.code": "સંક્રવ ચકાસણી કોડ: {0}",
   "mail.enrollment.link": "અથવા નોંધણીની પુષ્ટિ કરો: {0}",
   "sms.otp": "સંક્રવ કોડ: {0}",
@@ -218,5 +218,18 @@
   "err.Portal.SessionsUnavailable": "સત્રની વિગતો અસ્થાયી રૂપે અનુપલબ્ધ છે. કૃપા કરીને થોડી વાર પછી પ્રયાસ કરો.",
   "err.Portal.EmailCannotBeAdded": "આ ઇમેઇલ સરનામું આ ખાતામાં ઉમેરી શકાતું નથી.",
   "err.Portal.PasskeysDisabled": "પાસકી સક્રિય નથી.",
-  "err.Portal.MfaLockedOutUntil": "ઘણા ખોટા ચકાસણી કોડ દાખલ થયા છે. {0} પછી ફરી પ્રયાસ કરો."
+  "err.Portal.MfaLockedOutUntil": "ઘણા ખોટા ચકાસણી કોડ દાખલ થયા છે. {0} પછી ફરી પ્રયાસ કરો.",
+  "devices.linked_products": "જોડાયેલા ઉત્પાદનો",
+  "devices.pending_deliveries": "{0} બાકી",
+  "theme.appearance": "દેખાવ",
+  "theme.light": "હળવું",
+  "theme.dark": "ઘાટું",
+  "theme.system": "સિસ્ટમ",
+  "theme.palette": "રંગ",
+  "home.personal": "નામ, ભાષા અને સંપર્ક વિગતો બદલો.",
+  "home.security": "પાસવર્ડ અને બે પગલાંની ચકાસણી સંભાળો.",
+  "home.devices": "સાઇન ઇન કરેલાં ઉપકરણો જુઓ અને સત્રો સમાપ્ત કરો.",
+  "home.review": "વ્યવસાય છોડવા અથવા ખાતું બંધ કરવાના વિકલ્પો જુઓ.",
+  "audit.generic": "ખાતાની પ્રવૃત્તિ",
+  "audit.recorded": "નોંધાયું"
 }

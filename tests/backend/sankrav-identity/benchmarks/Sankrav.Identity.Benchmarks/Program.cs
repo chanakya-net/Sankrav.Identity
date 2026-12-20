@@ -179,6 +179,7 @@ public static class Program
         {
             BenchmarkRunner.Run<PlatformHotPathBenchmarks>();
             BenchmarkRunner.Run<OidcHotPathBenchmarks>();
+            BenchmarkRunner.Run<Stage6HotPathBenchmarks>();
             return 0;
         }
 
@@ -190,7 +191,8 @@ public static class Program
         var platformOk = MeasurePlatformHotPaths();
         var oidcOk = MeasureOidcHotPaths();
         var portalOk = MeasurePortalHotPaths();
-        if (!platformOk || !oidcOk || !portalOk)
+        var stage6Ok = Stage6HotPathBenchmarks.RunAllocationGate(Measure);
+        if (!platformOk || !oidcOk || !portalOk || !stage6Ok)
         {
             Console.Error.WriteLine("Allocation gate exceeded.");
             return 1;

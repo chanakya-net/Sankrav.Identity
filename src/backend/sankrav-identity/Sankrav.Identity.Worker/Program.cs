@@ -42,6 +42,8 @@ public sealed class Program
         builder.Services.AddScoped<IDeliveryOutboxProcessor, AccountDelivery>();
         builder.Services.AddSingleton<DeliveryLoopWorker>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DeliveryLoopWorker>());
+        builder.Services.AddSingleton<EventDeliveryWorkerService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<EventDeliveryWorkerService>());
         builder.Services.AddSankravIdentityWolverine(
             typeof(Program).Assembly,
             builder.Environment,

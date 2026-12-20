@@ -40,3 +40,15 @@ These rules apply to every code change. Keep this file under 12,000 characters (
 - Construct the system under test through a single helper per test class (`CreateSut()` / `setup()`), share realistic fake helpers instead of duplicating setup, and name tests/fixtures for behaviour rather than ticket, phase or slice codes.
 - Keep pure refactors separate from behaviour changes when practical. A behaviour-preserving refactor never alters test assertions, arranged data, lock/await/write order, transaction/`try` scope, cancellation tokens, query evaluation timing, or decimal rounding order.
 - Run the build and affected unit and integration tests before finishing; changes to shared locking, transactions, DI registration or persistence infrastructure require the relevant integration suite.
+
+## 7. Identity web applications
+
+- Keep feature code in its feature directory, shared API and session logic in core, and reusable controls, themes and tokens
+  in src/frontend/shared/ui. This source is owned by Identity. Never depend on another product checkout.
+- Use OnPush and separate HTML templates for every Angular component. Use stable list identities, computed presentation state,
+  Angular signals for local state and NgRx Signal Store for server-backed feature state. No HTTP or unmanaged subscriptions in views.
+  Load features lazily. Use Transloco for user-facing text and local semantic theme tokens for colors.
+- Handwritten frontend sources are limited to 500 lines, 140 columns except URLs, 80 lines per function, 20 functions per TypeScript file,
+  6 parameters, 4 levels of nesting, complexity 15 and one statement per line. Use two spaces and external HTML.
+- Run bun install --frozen-lockfile --ignore-scripts, bun run lint, bun run test and bun run build from the Identity repository.
+  Preserve keyboard focus, appearance before first paint, masked data, least privilege and CSRF checks.
