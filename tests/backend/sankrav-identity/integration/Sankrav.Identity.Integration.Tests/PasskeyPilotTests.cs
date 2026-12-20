@@ -62,7 +62,8 @@ public sealed class PasskeyPilotTests(SharedPostgresFixture fixture)
             await ManageAsync(owner, csrf, id, false);
             Assert.Contains("New label", await owner.GetStringAsync(Route), StringComparison.Ordinal);
             await ManageAsync(owner, csrf, id, true);
-            Assert.DoesNotContain("New label", await owner.GetStringAsync(Route), StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Redirect, (await owner.GetAsync(Route)).StatusCode);
+            Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/Account/Security")).StatusCode);
             cmd.CommandText = """
                 SELECT count(*) FROM account_delivery d JOIN identity_passkey k ON k.actor=d.actor
                 WHERE d.challenge IS NULL AND d.due>=k.created AND k.id=$1

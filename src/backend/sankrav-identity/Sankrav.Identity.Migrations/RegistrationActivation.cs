@@ -27,7 +27,8 @@ internal static class RegistrationActivation
               SELECT client_id,active_revision,@now,@actor,@evidence FROM eligible
               ON CONFLICT DO NOTHING RETURNING client_id
             ), released AS (
-              UPDATE public.identity_client_registrations r SET disabled=false,updated_by=@actor,updated_at_utc=@now
+              UPDATE public.identity_client_registrations r SET disabled=false,service_retained_during_publication=false,
+                updated_by=@actor,updated_at_utc=@now
               FROM activated a WHERE r.client_id=a.client_id RETURNING r.client_id
             )
             SELECT EXISTS(SELECT 1 FROM released CROSS JOIN LATERAL pg_notify('identity_client_registry_changed',client_id))

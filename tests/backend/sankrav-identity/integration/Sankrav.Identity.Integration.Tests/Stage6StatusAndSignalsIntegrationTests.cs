@@ -16,7 +16,6 @@ namespace Sankrav.Identity.Integration.Tests;
 public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture fixture) : IDisposable
 {
     private readonly string _tempDir = Directory.CreateTempSubdirectory().FullName;
-
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))
@@ -158,7 +157,6 @@ public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture
         var garageStatusKey = (await creds.GetCredentialAsync(ServiceCredentialPurpose.StatusQuery, "garage", default)).Value;
         var actorId = Guid.Parse("20000000-0000-0000-0000-000000000001");
         var sub = actorId.ToString("D");
-
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await PostSignalAsync(client, new Signal("sig-wrong", sub, SignalTypes.LinkEstablished), retailStatusKey)).StatusCode);
         var unlinkedResp = await PostSignalAsync(
@@ -216,9 +214,11 @@ public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture
     {
         var sub = actorId.ToString("D");
         var caseId = Guid.NewGuid();
-        var reviewSignal = new Signal("sig-rev-1", sub, SignalTypes.ReviewStatus, caseId.ToString("D"), "Ready");
+        var reviewSignal = new Signal("sig-rev-1", sub, SignalTypes.ReviewStatus, caseId.ToString("D").ToUpperInvariant(), "Ready");
         Assert.Equal(HttpStatusCode.Forbidden, (await PostSignalAsync(client, reviewSignal, retailSigKey)).StatusCode);
         await SeedReviewCaseAsync(owner, actorId, caseId);
+        var waiting = reviewSignal with { Id = "sig-wait", Status = "Pending" };
+        Assert.Equal(HttpStatusCode.OK, (await PostSignalAsync(client, waiting, retailSigKey)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostSignalAsync(client, reviewSignal, garageSigKey)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostSignalAsync(client, reviewSignal, retailSigKey)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostSignalAsync(client, reviewSignal, retailSigKey)).StatusCode);

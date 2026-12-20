@@ -53,7 +53,8 @@ GRANT SELECT (actor,challenge), INSERT, DELETE ON account_delivery TO identity_a
 GRANT INSERT ON account_event, account_audit, identity_session_tombstones TO identity_admin_runtime;
 GRANT SELECT (session_id) ON identity_session_tombstones TO identity_admin_runtime;
 GRANT SELECT ON account_audit, identity_client_registrations TO identity_admin_runtime;
-GRANT UPDATE (disabled,updated_by,updated_at_utc) ON identity_client_registrations TO identity_admin_runtime;
+GRANT UPDATE (disabled,updated_by,updated_at_utc,service_retained_during_publication)
+    ON identity_client_registrations TO identity_admin_runtime;
 GRANT SELECT, UPDATE (state,disconnected_at_utc,updated_at_utc) ON identity_product_links TO identity_admin_runtime;
 GRANT SELECT, UPDATE (revoked_at_utc,security_revision,last_issued_at_utc) ON identity_session_client_bindings TO identity_admin_runtime;
 GRANT SELECT, UPDATE (revoked_at_utc,revocation_reason,security_revision,last_seen_at_utc,amr)

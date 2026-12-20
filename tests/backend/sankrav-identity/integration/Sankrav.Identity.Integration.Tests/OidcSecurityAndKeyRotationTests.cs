@@ -161,8 +161,11 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
     {
         var secretsPath = SecretsPath();
         var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: secretsPath);
+        // Count only the two admission requests. The asynchronous LISTEN refresh can otherwise
+        // race the process-wide Npgsql listener. Admission must still fail without notifications.
         await using var factory = new IdentityHostFactory(
-            db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor());
+            db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor(),
+            enableRegistryNotifications: false);
         var (stub, browser, secret, actorId) = await SetupSignedInWebAsync(factory, db.HostRuntimeConnectionString, "race@sankrav.test");
         using var _ = browser;
 

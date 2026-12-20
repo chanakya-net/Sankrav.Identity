@@ -37,7 +37,8 @@ WORKDIR /app
 
 RUN rm -f /usr/bin/pebble \
     && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgssapi-krb5-2 curl \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libc6 libc-bin libc-gconv-modules-extra passwd login.defs libgssapi-krb5-2 curl \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /operator-keys \
     && chown $APP_UID:$APP_UID /operator-keys

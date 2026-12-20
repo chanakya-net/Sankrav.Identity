@@ -54,7 +54,7 @@ public sealed class CustomerCases(NpgsqlDataSource database, TimeProvider clock)
         insert.Parameters.AddWithValue(now);
         if (await insert.ExecuteNonQueryAsync(ct) == 1 && kind == "closure")
         {
-            await RecordDependenciesAsync(connection, session.AccountId, id, now, ct);
+            await RecordDependenciesAsync(connection, session.AccountId, id, now, null, ct);
         }
         await transaction.CommitAsync(ct);
         return true;
@@ -125,7 +125,7 @@ public sealed class CustomerCases(NpgsqlDataSource database, TimeProvider clock)
         return updated;
     }
 
-    private static async Task SupersedeStaleCasesAsync(
+    internal static async Task SupersedeStaleCasesAsync(
         NpgsqlConnection connection, Guid actor, long revision, string kind, DateTimeOffset now, CancellationToken ct)
     {
         await using var cmd = connection.CreateCommand();
@@ -173,8 +173,8 @@ public sealed class CustomerCases(NpgsqlDataSource database, TimeProvider clock)
         return await cmd.ExecuteScalarAsync(ct) is not null;
     }
 
-    private static async Task RecordDependenciesAsync(
-        NpgsqlConnection connection, Guid actor, Guid id, DateTimeOffset now, CancellationToken ct)
+    internal static async Task RecordDependenciesAsync(
+        NpgsqlConnection connection, Guid actor, Guid id, DateTimeOffset now, string? audit, CancellationToken ct)
     {
         await using var dependency = connection.CreateCommand();
         dependency.CommandText = """
@@ -194,7 +194,7 @@ public sealed class CustomerCases(NpgsqlDataSource database, TimeProvider clock)
         publish.Parameters.AddWithValue("actor", actor);
         publish.Parameters.AddWithValue("now", now);
         publish.Parameters.AddWithValue("payload_json", EventPayloadBuilder.DeletionReviewRequested(id.ToString("D")).Value.PayloadJson);
-        publish.Parameters.AddWithValue("audit_outcome", $"deletion_review:{id:D}");
+        publish.Parameters.AddWithValue("audit_outcome", audit ?? $"deletion_review:{id:D}");
         await publish.ExecuteScalarAsync(ct);
     }
 }

@@ -82,6 +82,7 @@ public interface IClientRegistryReader
     ValueTask<ClientRegistration?> FindByClientIdAsync(string clientId, CancellationToken cancellationToken);
     ValueTask<ClientRegistration?> FindByApplicationIdAsync(string applicationId, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<ClientRegistration>> GetActiveClientsAsync(CancellationToken cancellationToken);
+    ValueTask<IReadOnlyList<string>> GetServiceProductsAsync(CancellationToken cancellationToken);
     ValueTask<bool> IsPostLogoutRedirectAllowedAsync(
         string postLogoutRedirectUri,
         string? clientId,

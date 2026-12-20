@@ -249,7 +249,7 @@ public static class DatabaseOperations
             """
             WITH changed AS (
               UPDATE public.identity_client_registrations
-              SET disabled = @disabled, updated_by = @actor, updated_at_utc = @now
+              SET disabled = @disabled, service_retained_during_publication=false, updated_by = @actor, updated_at_utc = @now
               WHERE client_id = @client_id
                 AND (@disabled OR management_authority='seed' OR EXISTS (
                   SELECT 1 FROM public.identity_registration_activations a

@@ -15,7 +15,7 @@ using static OpenIddict.Server.OpenIddictServerEvents;
 namespace Sankrav.Identity.Host.Oidc;
 
 internal sealed class ValidateTokenGrantHandler(
-    IClientRegistryReader registry,
+    OidcRequestClientRegistry registry,
     OidcRequestStoreContext storeContext)
     : IOpenIddictServerHandler<ValidateTokenRequestContext>
 {
@@ -80,6 +80,7 @@ internal sealed class ValidateTokenGrantHandler(
             return;
         }
 
+        registry.Accepted = client;
         if (http is not null)
         {
             http.Items[OidcHttpContextKeys.ValidatedClient] = client;

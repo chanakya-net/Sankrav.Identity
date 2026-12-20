@@ -299,6 +299,7 @@ run "messaging_test_credentials" {
   }
   assert {
     condition = (
+      anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "SessionsEvents__ApplicationReceivers__1" && e.value == "messages-metatest"]) &&
       contains(local.host_secret_names, "identity--code-redemption--messages-sim-web-test") &&
       contains(local.host_secret_names, "identity--code-redemption--messages-metatest-web-test") &&
       contains(local.host_secret_names, "identity--status-query--messages-sim") &&

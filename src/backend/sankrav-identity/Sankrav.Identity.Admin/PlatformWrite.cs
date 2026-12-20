@@ -15,8 +15,10 @@ internal sealed class PlatformWrite(NpgsqlConnection connection, PlatformChange 
         var column = change.Action is "hold" or "release" ? "admission_held" : "disabled";
         cmd.CommandText = $"""
             WITH changed AS (
-              UPDATE identity_client_registrations SET {column}=$1, updated_by=$2, updated_at_utc=$3
-              WHERE client_id=$4 AND xmin::text=$5 AND {column}<>$1
+              UPDATE identity_client_registrations SET {column}=$1, updated_by=$2, updated_at_utc=$3,
+                service_retained_during_publication=CASE WHEN $7 THEN service_retained_during_publication ELSE false END
+              WHERE client_id=$4 AND xmin::text=$5
+                AND ({column}<>$1 OR ($1 AND NOT $7 AND service_retained_during_publication))
                 AND ($7 OR $1 OR management_authority='seed' OR EXISTS (
                   SELECT 1 FROM public.identity_registration_activations a
                   WHERE a.client_id=$4 AND a.revision=identity_client_registrations.active_revision))

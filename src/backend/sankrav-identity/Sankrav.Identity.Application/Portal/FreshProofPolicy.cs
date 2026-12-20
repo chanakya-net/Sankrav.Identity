@@ -12,7 +12,7 @@ public sealed record AssuranceRequirement(
 
 public static class FreshProofPolicy
 {
-    private static readonly string[] PrimaryMethods = ["password", "phone", "otp", "enrollment"];
+    private static readonly string[] PrimaryMethods = ["password", "phone", "otp", "enrollment", "passkey"];
 
     public static IReadOnlyList<AssuranceRequirement> AssuranceMatrix(int recentSeconds = 300)
     {

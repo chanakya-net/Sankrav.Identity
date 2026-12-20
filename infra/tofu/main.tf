@@ -584,6 +584,13 @@ resource "azurerm_container_app" "host" {
         value = local.host_allowed_hosts
       }
       dynamic "env" {
+        for_each = { for i, product in local.messaging_products : tostring(i) => product }
+        content {
+          name  = "SessionsEvents__ApplicationReceivers__${env.key}"
+          value = env.value
+        }
+      }
+      dynamic "env" {
         for_each = local.runtime_env.host
         content {
           name  = env.key

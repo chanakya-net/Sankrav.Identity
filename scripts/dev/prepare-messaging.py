@@ -39,7 +39,8 @@ def main():
         read(args.project, 'worker', ['identity--event-delivery--' + product], dest)
         ca = Path('.local-certs/sankrav-local-ca.pem')
         (dest / 'ca.pem').write_bytes(ca.read_bytes())
-        (dest / 'ext').write_text('extendedKeyUsage=serverAuth\nsubjectAltName=DNS:' + dns + ',DNS:localhost\n')
+        (dest / 'ext').write_text('authorityKeyIdentifier=keyid,issuer\nbasicConstraints=CA:FALSE\n'
+                                  'keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:' + dns + ',DNS:localhost\n')
         subprocess.run(['openssl', 'req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=' + dns,
                         '-keyout', dest / 'tls.key', '-out', dest / 'leaf.csr'], check=True, stderr=subprocess.DEVNULL)
         subprocess.run(['openssl', 'x509', '-req', '-in', dest / 'leaf.csr', '-CA', ca,

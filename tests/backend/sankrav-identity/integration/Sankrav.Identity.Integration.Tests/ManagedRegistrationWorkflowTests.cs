@@ -44,7 +44,13 @@ public sealed class ManagedRegistrationWorkflowTests(SharedPostgresFixture fixtu
             var replacementDigest = await SeedApprovedDraftAsync(connection, replacement);
             await VerifyWithSyntheticTransportAsync(host.Owner, replacement);
             Assert.Equal(0, await Migrations.Program.Main(["publish-client-draft", replacement.ToString("D"), replacementDigest]));
+            cmd.CommandText = """
+                SELECT disabled AND service_retained_during_publication FROM identity_client_registrations WHERE client_id='stub-web'
+                """;
+            Assert.True((bool)(await cmd.ExecuteScalarAsync())!);
             Assert.Equal(1, await Migrations.Program.Main(["set-client-disabled", "stub-web", "false", "--reason", "not ready"]));
+            Assert.Equal(0, await Migrations.Program.Main(["set-client-disabled", "stub-web", "true", "--reason", "explicit shutdown"]));
+            Assert.False((bool)(await cmd.ExecuteScalarAsync())!);
             Assert.Equal(0, await Migrations.Program.Main(["activate-client-revision", "stub-web", "2", "synthetic-test"]));
 
             cmd.CommandText = """

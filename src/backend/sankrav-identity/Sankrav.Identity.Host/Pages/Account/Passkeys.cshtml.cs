@@ -7,6 +7,8 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Sankrav.Identity.Infrastructure.Portal;
 using Sankrav.Identity.Application.Accounts;
+using Sankrav.Identity.Application.Events;
+using Sankrav.Identity.Infrastructure.Events;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Infrastructure.Persistence;
@@ -307,7 +309,16 @@ public sealed class PasskeysModel(
             """;
         cmd.Parameters.AddWithValue("action", key is not null ? "enrolled" : label is null ? "removed" : "renamed");
         await cmd.ExecuteNonQueryAsync(Aborted);
+        if (label is null)
+        {
+            var retention = HttpContext.RequestServices.GetRequiredService<IOptions<SessionsEventsOptions>>().Value.TombstoneRetention;
+            var now = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            if (!await EventOutboxSql.RevokeForPasskeyRemovalAsync(db, active.AccountId, active.SecurityRevision, now, retention, Aborted))
+            {
+                return StatusCode(409);
+            }
+        }
         await tx.CommitAsync(Aborted);
-        return RedirectToPage("/Account/Passkeys");
+        return RedirectToPage(label is null ? "/Account/SignIn" : "/Account/Passkeys");
     }
 }

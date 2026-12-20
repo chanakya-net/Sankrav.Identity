@@ -6,12 +6,13 @@ internal static class WorkspaceQueries
 {
     private const string Clients = """
         SELECT client_id,display_name,product || ' / ' || platform,
-            CASE WHEN disabled THEN 'Disabled' WHEN admission_held THEN 'Admission held' ELSE 'Enabled' END,
+            CASE WHEN service_retained_during_publication THEN 'Published disabled / services retained'
+                WHEN disabled THEN 'Disabled' WHEN admission_held THEN 'Admission held' ELSE 'Enabled' END,
             concat_ws(E'\n', 'Client ' || client_id, 'Owner ' || owner, environment || ' / ' || client_type,
                 'Authority ' || management_authority, 'Published revision ' || active_revision,
                 'Redirects ' || array_to_string(redirect_uris, ', '), 'Logout ' || array_to_string(logout_uris, ', '),
                 'Back-channel ' || backchannel_logout_uri, 'Events ' || event_endpoint_uri, 'Scopes ' || array_to_string(scopes, ', ')),
-            xmin::text,ARRAY[CASE WHEN disabled THEN 'enable' ELSE 'disable' END,
+            xmin::text,ARRAY[CASE WHEN disabled AND NOT service_retained_during_publication THEN 'enable' ELSE 'disable' END,
                 CASE WHEN admission_held THEN 'release' ELSE 'hold' END]
         FROM identity_client_registrations ORDER BY product, client_id
         """;

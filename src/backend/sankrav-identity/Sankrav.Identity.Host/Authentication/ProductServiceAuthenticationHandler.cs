@@ -44,12 +44,8 @@ public sealed class ProductServiceAuthenticationHandler(
             return AuthenticateResult.Fail("Missing product service credential.");
         }
 
-        var activeClients = await registry.GetActiveClientsAsync(Context.RequestAborted);
-        var products = activeClients
-            .Select(c => c.Product)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (products.Length == 0)
+        var products = await registry.GetServiceProductsAsync(Context.RequestAborted);
+        if (products.Count == 0)
         {
             return AuthenticateResult.Fail("No active products registered.");
         }

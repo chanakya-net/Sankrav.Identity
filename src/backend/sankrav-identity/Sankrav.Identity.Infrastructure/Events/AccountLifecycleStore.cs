@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ErrorOr;
 using Npgsql;
 using Sankrav.Identity.Application.Events;
@@ -131,14 +133,43 @@ internal sealed class AccountLifecycleStore(
 
         try
         {
-            await using var cmd = database.CreateCommand(RequestDeletionReviewSql);
-            cmd.Parameters.AddWithValue("actor", accountId);
-            cmd.Parameters.AddWithValue("now", clock.GetUtcNow());
-            cmd.Parameters.AddWithValue("payload_json", payload.Value.PayloadJson);
-            cmd.Parameters.AddWithValue("audit_outcome", LifecycleCommand.FormatOutcome("deletion_review", caseId, actor));
-            return await cmd.ExecuteScalarAsync(cancellationToken) is true
-                ? Result.Success
-                : Errors.Events.AccountTransitionInvalid;
+            var now = clock.GetUtcNow();
+            // Existing CLI callers may supply an opaque case name. Publish the canonical durable UUID to products.
+            var id = Guid.TryParseExact(caseId, "D", out var supplied) ? supplied
+                : new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"closure:{accountId:D}:{caseId}")).AsSpan(0, 16));
+            await using var conn = await database.OpenConnectionAsync(cancellationToken);
+            await using var tx = await conn.BeginTransactionAsync(cancellationToken);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT security_revision FROM "AspNetUsers" WHERE "Id"=$1 AND "Status" IN ('active','disabled') FOR UPDATE
+                """;
+            cmd.Parameters.AddWithValue(accountId);
+            if (await cmd.ExecuteScalarAsync(cancellationToken) is not long revision)
+            {
+                return Errors.Events.AccountTransitionInvalid;
+            }
+            cmd.Parameters.AddWithValue(id);
+            cmd.CommandText = "SELECT 1 FROM identity_cases WHERE id=$2 AND actor=$1 AND kind='closure'";
+            if (await cmd.ExecuteScalarAsync(cancellationToken) is not null)
+            {
+                return Result.Success;
+            }
+            await Cases.CustomerCases.SupersedeStaleCasesAsync(conn, accountId, revision, "closure", now, cancellationToken);
+            cmd.CommandText = """
+                INSERT INTO identity_cases(id,actor,kind,state,security_revision,created_at,updated_at)
+                VALUES ($2,$1,'closure','pending',$3,$4,$4)
+                ON CONFLICT DO NOTHING
+                """;
+            cmd.Parameters.AddWithValue(revision);
+            cmd.Parameters.AddWithValue(now);
+            if (await cmd.ExecuteNonQueryAsync(cancellationToken) == 0)
+            {
+                return Errors.Events.AccountTransitionInvalid;
+            }
+            var audit = LifecycleCommand.FormatOutcome("deletion_review", id.ToString("D"), actor);
+            await Cases.CustomerCases.RecordDependenciesAsync(conn, accountId, id, now, audit, cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+            return Result.Success;
         }
         catch (NpgsqlException)
         {

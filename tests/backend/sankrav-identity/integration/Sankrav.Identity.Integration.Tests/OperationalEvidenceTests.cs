@@ -125,9 +125,13 @@ public sealed class OperationalEvidenceTests(SharedPostgresFixture fixture)
             await cmd.ExecuteNonQueryAsync();
             cmd.CommandText = "SELECT id FROM identity_event_outbox WHERE stream_position=43 AND product='retail'";
             var id = (Guid)(await cmd.ExecuteScalarAsync())!;
-            var receipt = new ApplicationReceipt(Guid.NewGuid(), id, 43, DateTimeOffset.UtcNow, "applied");
+            var receipt = new ApplicationReceipt(Guid.NewGuid(), id, 43, DateTimeOffset.UtcNow.AddSeconds(40), "applied");
             var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
             var body = JsonSerializer.Serialize(receipt, options);
+            var future = JsonSerializer.Serialize(receipt with { AppliedAt = DateTimeOffset.UtcNow.AddMinutes(2) }, options);
+            Assert.Equal(HttpStatusCode.BadRequest, (await PostJsonAsync(client, Endpoint, future, retail)).StatusCode);
+            var early = JsonSerializer.Serialize(receipt with { AppliedAt = DateTimeOffset.UtcNow.AddMinutes(-8) }, options);
+            Assert.Equal(HttpStatusCode.Conflict, (await PostJsonAsync(client, Endpoint, early, retail)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await PostJsonAsync(client, Endpoint, body, garage)).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await PostJsonAsync(client, Endpoint, "{}", retail)).StatusCode);
             var invalid = JsonSerializer.Serialize(receipt with { Outcome = "received" }, options);

@@ -10,9 +10,10 @@ No production approvals are recorded here. Use the same immutable source and pac
 1. Back up PostgreSQL and the independent Host, Worker and Admin key stores. Validate the intended environment,
    database, issuer, operator origin, private ingress, trusted proxy addresses and authenticated deployment identity.
    Use restricted secret mounts. Do not redirect credentials or rendered operator SQL to logs.
-2. Apply the provider deployment through `Sankrav.Identity.Migrations deploy`. The six additional provider migrations
-   are RegistrationOwnership, Casework, ApplicationReceipts, PasskeyPilot, FactorRecovery and MfaEnrollmentInvariant. Set the expected
-   migration to `20261220160000_MfaEnrollmentInvariant`. Instances used during pre-release development must be rebuilt
+2. Apply the provider deployment through `Sankrav.Identity.Migrations deploy`. The seven additional provider migrations
+   are RegistrationOwnership, Casework, ApplicationReceipts, PasskeyPilot, FactorRecovery, MfaEnrollmentInvariant
+   and RegistrationServiceAdmission. Set the expected
+   migration to `20261220170000_RegistrationServiceAdmission`. Instances used during pre-release development must be rebuilt
    from scratch if they ran an earlier draft of these migrations. Preserve real data by preparing a separately
    reviewed forward repair before upgrading any such persistent instance.
 3. Provision the two DB logins using `scripts/db/bootstrap-admin-roles.sql` as a database administrator with

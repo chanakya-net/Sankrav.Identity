@@ -96,7 +96,7 @@ internal sealed class CredentialWriter(
         ), recovery_completed AS (
           DELETE FROM identity_mfa_recovery_requirements r USING recovered c WHERE r.case_id=c.id
         ),
-        """ + Consequences + """
+        """ + CredentialWriterFragments.MfaConsequences + """
         , audit AS (
           INSERT INTO account_audit(actor,method,outcome,recorded) SELECT actor,'totp','enrolled',@now FROM changed
         )

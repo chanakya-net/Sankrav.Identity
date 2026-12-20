@@ -6,6 +6,7 @@ using OpenIddict.Server;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Domain.Entities;
 using Sankrav.Identity.Infrastructure.Observability;
+using Sankrav.Identity.Infrastructure.Oidc;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
@@ -21,7 +22,7 @@ internal static class OidcHttpContextKeys
     public const string LogoutOriginProduct = "Sankrav.Identity.Oidc.LogoutOriginProduct";
 }
 
-internal sealed class ValidateAuthorizeRequestHandler(IClientRegistryReader registry)
+internal sealed class ValidateAuthorizeRequestHandler(OidcRequestClientRegistry registry)
     : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
 {
     public static OpenIddictServerHandlerDescriptor Descriptor { get; } =
@@ -64,6 +65,7 @@ internal sealed class ValidateAuthorizeRequestHandler(IClientRegistryReader regi
             return;
         }
 
+        registry.Accepted = client;
         if (http is not null)
         {
             http.Items[OidcHttpContextKeys.ValidatedClient] = client;

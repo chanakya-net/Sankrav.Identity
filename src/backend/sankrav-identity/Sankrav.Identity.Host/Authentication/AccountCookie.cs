@@ -102,7 +102,8 @@ internal sealed class AccountCookie(
         ArgumentNullException.ThrowIfNull(context);
         if (context.Request.Path.StartsWithSegments("/connect/token", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase)
-            || context.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase))
+            || context.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.StartsWithSegments("/api/v2", StringComparison.OrdinalIgnoreCase))
         {
             context.RejectPrincipal();
             return;

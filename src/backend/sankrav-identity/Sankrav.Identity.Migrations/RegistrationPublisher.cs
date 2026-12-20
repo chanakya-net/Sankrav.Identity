@@ -140,6 +140,10 @@ internal static class RegistrationPublisher
                 display_name=excluded.display_name, redirect_uris=excluded.redirect_uris, logout_uris=excluded.logout_uris,
                 backchannel_logout_uri=excluded.backchannel_logout_uri,event_endpoint_uri=excluded.event_endpoint_uri,
                 scopes=excluded.scopes,key_references=excluded.key_references,owner=excluded.owner,disabled=true,
+                service_retained_during_publication=identity_client_registrations.service_retained_during_publication
+                  OR (NOT identity_client_registrations.disabled AND EXISTS (
+                    SELECT 1 FROM public.identity_registration_activations a
+                    WHERE a.client_id=@client AND a.revision=@base)),
                 shared_device_default=excluded.shared_device_default,updated_by=excluded.updated_by,
                 updated_at_utc=excluded.updated_at_utc,active_revision=excluded.active_revision
               RETURNING *

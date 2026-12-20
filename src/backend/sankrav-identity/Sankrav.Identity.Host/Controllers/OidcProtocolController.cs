@@ -46,7 +46,8 @@ public sealed class OidcProtocolController(
             HttpContext,
             client.ClientId,
             request.State ?? string.Empty,
-            cookieState);
+            cookieState,
+            now);
         var continueConfirmed = OidcReauthChallenge.ConsumeContinueConfirmation(
             HttpContext,
             client.ClientId,
@@ -116,6 +117,17 @@ public sealed class OidcProtocolController(
                 request.State ?? string.Empty,
                 cookieState?.SessionId,
                 now);
+        }
+        else if (decision == InteractionOutcome.RequireMfaEnrollment)
+        {
+            // Enrollment proves the new authenticator on the same session, so preserve an earlier
+            // request-bound fresh primary proof or require enrollment to advance auth_time.
+            OidcReauthChallenge.Issue(
+                HttpContext,
+                client.ClientId,
+                request.State ?? string.Empty,
+                cookieState?.SessionId,
+                interaction.ReauthenticatedAfterUtc ?? now);
         }
         else if (decision == InteractionOutcome.RequireVerifiedEmail
             && interaction.ReauthenticatedAfterUtc is { } priorReauth)

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Admin;
 using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Infrastructure.Events;
@@ -11,6 +13,48 @@ namespace Sankrav.Identity.Integration.Tests;
 [Collection(PostgresIntegrationGroup.Name)]
 public sealed class CaseworkTests(SharedPostgresFixture fixture)
 {
+    [Fact]
+    public async Task NewClosureSupersedesStaleRevisionWhileDuplicateRequestsLeaveCurrentCaseAlone()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var secrets = Path.Combine(directory.FullName, "closure.json");
+            var db = await fixture.CreateMigratedDatabaseAsync(hostSecretsPath: secrets);
+            await using var host = new IdentityHostFactory(
+                db.HostRuntimeConnectionString, secrets, db.LatestMigrationId, new QueryCountInterceptor());
+            await AssertSupersessionAsync(host, db.HostRuntimeConnectionString);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task AssertSupersessionAsync(IdentityHostFactory host, string connection)
+    {
+        var user = await OidcProtocolIntegrationTests.EnrollVerifiedEmailUserAsync(
+            host, connection, "closure@sankrav.test", "Closure review");
+        using var scope = host.Services.CreateScope();
+        var lifecycle = scope.ServiceProvider.GetRequiredService<IAccountLifecycleService>();
+        var previous = Guid.NewGuid().ToString("D");
+        var current = Guid.NewGuid().ToString("D");
+        Assert.False((await lifecycle.RequestDeletionReviewAsync(user, previous, "operator", default)).IsError);
+        Assert.False((await lifecycle.DisableAccountAsync(user, "Hold", "operator", default)).IsError);
+        Assert.False((await lifecycle.RequestDeletionReviewAsync(user, previous, "operator", default)).IsError);
+        Assert.False((await lifecycle.RequestDeletionReviewAsync(user, current, "operator", default)).IsError);
+        Assert.False((await lifecycle.RequestDeletionReviewAsync(user, previous, "operator", default)).IsError);
+        Assert.True((await lifecycle.RequestDeletionReviewAsync(user, "other", "operator", default)).IsError);
+        await using var check = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>().CreateCommand("""
+            SELECT count(*) FROM identity_cases WHERE actor=$1 AND kind='closure'
+                AND ((id=$2 AND state='withdrawn') OR (id=$3 AND state='pending'))
+            """);
+        check.Parameters.AddWithValue(user);
+        check.Parameters.AddWithValue(Guid.Parse(previous));
+        check.Parameters.AddWithValue(Guid.Parse(current));
+        Assert.Equal(2L, await check.ExecuteScalarAsync());
+    }
+
     [Fact]
     public async Task ClosureActivation_RequiresSwitchAndDelayedNoticeAndCurrentIndependentAuthority()
     {
@@ -33,6 +77,10 @@ public sealed class CaseworkTests(SharedPostgresFixture fixture)
             """);
         Assert.Equal(HttpStatusCode.Conflict, await ActivateCaseAsync(app, browser));
         await app.SqlAsync("UPDATE admin.operator_account SET state='active' WHERE name='case-approver'");
+        await app.SqlAsync("""
+            UPDATE identity_product_links SET state='disconnected',protected_history=true,disconnected_at_utc=now()
+            WHERE product='retail' AND actor='20000000-0000-0000-0000-000000000001'
+            """);
         await ActivateAndReplayAsync(app, browser, "activate");
         await using var connection = new NpgsqlConnection(app.Owner);
         await connection.OpenAsync();
@@ -40,6 +88,8 @@ public sealed class CaseworkTests(SharedPostgresFixture fixture)
         check.CommandText = """
             SELECT count(*) FROM identity_cases c JOIN "AspNetUsers" u ON u."Id"=c.actor
                 WHERE c.id='90000000-0000-0000-0000-000000000005' AND c.state='closed' AND u."Status"='closed'
+                AND EXISTS (SELECT 1 FROM identity_event_outbox o WHERE o.actor=c.actor AND o.product='retail'
+                    AND o.event_type='AccountClosed')
             """;
         Assert.Equal(1L, await check.ExecuteScalarAsync());
     }

@@ -22,7 +22,7 @@ public sealed class SignInModel(
     public bool SignedOutAll { get; private set; }
     public string? SignedOutAllPending { get; private set; }
 
-    public async Task OnGetAsync(
+    public async Task<IActionResult> OnGetAsync(
         bool complete,
         [FromQuery(Name = "login_hint")] string? loginHint = null,
         [FromQuery(Name = "contact_required")] bool contactRequired = false,
@@ -31,7 +31,10 @@ public sealed class SignInModel(
         [FromQuery(Name = "pending")] string? pending = null)
     {
         SharedDeviceMode = shared;
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         if (SharedDeviceMode)
         {
             Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
@@ -55,6 +58,7 @@ public sealed class SignInModel(
             ? await Oidc.OidcReauthChallenge.ResolveTrustedClientNamesAsync(registry, pending, HttpContext.RequestAborted)
             : null;
         RecordScreen("sign_in");
+        return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(
@@ -99,7 +103,10 @@ public sealed class SignInModel(
 
     public async Task<IActionResult> OnPostResetAsync([FromForm] string destination)
     {
-        await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        {
+            return blocked;
+        }
         return await StartAsync(new ProofRequest(ProofPurpose.Reset, destination, Origin), ContactMasker.Mask("email", destination));
     }
 

@@ -39,19 +39,19 @@ public sealed class EventApplicationsController(NpgsqlDataSource db, IConfigurat
         }
         catch (JsonException)
         {
-            return BadRequest();
+            return BadRequest(new Contracts.Problem("invalid_proof", HttpContext.TraceIdentifier));
         }
         if (input is null || input.Outcome != "applied" || input.ReceiptId == Guid.Empty || input.EventId == Guid.Empty
-            || input.Position <= 0 || input.AppliedAt > clock.GetUtcNow())
+            || input.Position <= 0 || input.AppliedAt > clock.GetUtcNow().AddSeconds(60))
         {
-            return BadRequest();
+            return BadRequest(new Contracts.Problem("invalid_proof", HttpContext.TraceIdentifier));
         }
         // Each position stands alone. Never infer application of missing positions from a later receipt.
         await using var cmd = db.CreateCommand("""
             INSERT INTO identity_event_applications(product,position,event_id,receipt_id,applied_at)
             SELECT product,stream_position,id,$4,$5 FROM identity_event_outbox
             WHERE product=$1 AND stream_position=$2 AND id=$3 AND event_delivered_at_utc IS NOT NULL
-              AND occurred_at_utc<=$5 AND origin_product IS DISTINCT FROM product
+              AND occurred_at_utc - interval '60 seconds'<=$5 AND origin_product IS DISTINCT FROM product
             ON CONFLICT DO NOTHING
             """);
         cmd.Parameters.AddWithValue(product);
@@ -67,6 +67,21 @@ public sealed class EventApplicationsController(NpgsqlDataSource db, IConfigurat
             SELECT 1 FROM identity_event_applications
             WHERE product=$1 AND position=$2 AND event_id=$3 AND receipt_id=$4 AND applied_at=$5
             """;
-        return await cmd.ExecuteScalarAsync(ct) is null ? Conflict() : NoContent();
+        if (await cmd.ExecuteScalarAsync(ct) is not null)
+        {
+            return NoContent();
+        }
+        cmd.Parameters.RemoveAt(4);
+        cmd.Parameters.RemoveAt(3);
+        cmd.CommandText = """
+            SELECT 1 FROM identity_event_outbox WHERE product=$1 AND stream_position=$2 AND id=$3
+                AND event_delivered_at_utc IS NULL AND origin_product IS DISTINCT FROM product
+            """;
+        if (await cmd.ExecuteScalarAsync(ct) is not null)
+        {
+            Response.Headers.RetryAfter = "1";
+            return StatusCode(503, new Contracts.Problem("unavailable", HttpContext.TraceIdentifier));
+        }
+        return Conflict(new Contracts.Problem("invalid_proof", HttpContext.TraceIdentifier));
     }
 }

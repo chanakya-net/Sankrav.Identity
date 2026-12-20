@@ -45,7 +45,7 @@ internal sealed class SignalStore(
           FROM public.identity_cases c
           JOIN subject s ON s.actor=c.actor
           JOIN public.identity_case_dependencies d ON d.case_id=c.id AND d.product=@product
-          WHERE @signal_type='ReviewStatus' AND c.id::text=@case_id AND c.kind='closure'
+          WHERE @signal_type='ReviewStatus' AND c.id=@case_id::uuid AND c.kind='closure'
             AND c.state IN ('pending','review','blocked','approved')
           FOR UPDATE OF c,d
         ), open_review AS (
@@ -79,7 +79,9 @@ internal sealed class SignalStore(
           ON CONFLICT (product, signal_id) DO NOTHING
           RETURNING actor
         ), review_updated AS (
-          UPDATE public.identity_case_dependencies d SET status=@review_status, product_revision=COALESCE(@review_revision,0)
+          UPDATE public.identity_case_dependencies d SET status=@review_status,
+            product_revision=CASE WHEN @review_revision IS NULL AND @review_status='Pending' THEN d.product_revision
+                ELSE COALESCE(@review_revision,0) END
           FROM inserted_receipt ir,open_review r
           WHERE d.case_id=r.id AND d.product=@product
           RETURNING d.case_id
@@ -237,7 +239,8 @@ internal sealed class SignalStore(
         cmd.Parameters.AddWithValue("signal_id", signal.Id);
         cmd.Parameters.AddWithValue("actor", actorId);
         cmd.Parameters.AddWithValue("signal_type", signal.Type);
-        cmd.Parameters.AddWithValue("case_id", NpgsqlDbType.Varchar, (object?)signal.CaseId ?? DBNull.Value);
+        var reviewId = signal.CaseId is null ? null : Guid.ParseExact(signal.CaseId, "D").ToString("D");
+        cmd.Parameters.AddWithValue("case_id", NpgsqlDbType.Varchar, (object?)reviewId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("review_status", NpgsqlDbType.Varchar, (object?)signal.Status ?? DBNull.Value);
         cmd.Parameters.AddWithValue("review_revision", NpgsqlDbType.Bigint, (object?)attempt.ReviewRevision ?? DBNull.Value);
         cmd.Parameters.AddWithValue("final_attempt", attempt.Final);

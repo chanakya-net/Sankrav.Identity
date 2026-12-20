@@ -45,7 +45,8 @@ REVOKE UPDATE, DELETE, TRUNCATE ON public.identity_feature_switch_audits FROM id
 REVOKE DELETE, TRUNCATE ON public.identity_key_references FROM identity_host_runtime;
 -- Client registry is deployment-seeded only: Host can read and toggle emergency disable only (no URI/scope edits).
 GRANT SELECT ON public.identity_client_registrations TO identity_host_runtime;
-GRANT UPDATE (disabled, updated_by, updated_at_utc) ON public.identity_client_registrations TO identity_host_runtime;
+GRANT UPDATE (disabled, updated_by, updated_at_utc, service_retained_during_publication)
+    ON public.identity_client_registrations TO identity_host_runtime;
 
 -- Worker runtime: delivery/outbox tables + read-only switches, clients, controls, event keys & migration history. Zero access to credentials/users.
 GRANT SELECT ON public."__EFMigrationsHistory" TO identity_worker_runtime;
@@ -77,6 +78,7 @@ REVOKE ALL ON account_sms_budget FROM PUBLIC, identity_host_runtime, identity_re
 GRANT SELECT, UPDATE ON account_sms_budget TO identity_worker_runtime;
 
 GRANT SELECT, INSERT ON public.identity_event_applications TO identity_host_runtime;
+GRANT SELECT (event_id), DELETE ON public.identity_event_applications TO identity_worker_runtime;
 GRANT SELECT, INSERT, UPDATE (label,sign_count,backed_up,revoked)
     ON public.identity_passkey TO identity_host_runtime;
 GRANT SELECT, INSERT, DELETE ON public.identity_passkey_challenge TO identity_host_runtime;
