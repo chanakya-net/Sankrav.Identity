@@ -1,4 +1,5 @@
 using Npgsql;
+using Sankrav.Identity.Infrastructure.Portal;
 using Sankrav.Identity.Application.Portal;
 
 namespace Sankrav.Identity.Admin;
@@ -16,14 +17,21 @@ internal sealed class AccountDirectory(NpgsqlDataSource database, OperatorContex
         """;
     private const string Filter = """
         FROM public."AspNetUsers" u
-        WHERE (@query='' OR strpos(lower(u.display_name),lower(@query))>0 OR starts_with(u."Id"::text,lower(@query)))
+        WHERE (@global OR (
+          EXISTS (SELECT 1 FROM identity_product_links l WHERE l.actor=u."Id" AND l.state='active' AND l.product=ANY(@scope))
+          AND NOT EXISTS (SELECT 1 FROM identity_product_links l
+            WHERE l.actor=u."Id" AND l.state='active' AND NOT (l.product=ANY(@scope)))
+          AND NOT EXISTS (SELECT 1 FROM identity_session_client_bindings b
+            WHERE b.subject=u."Id" AND NOT (b.product=ANY(@scope)))))
+          AND (@query='' OR strpos(lower(u.display_name),lower(@query))>0 OR starts_with(u."Id"::text,lower(@query)))
         """;
-    private const string Fields = """
+    private const string Fields = $"""
         SELECT u."Id",coalesce(nullif(u.display_name,''),'Unnamed account'),u.security_revision,
             u."Email",u."PhoneNumber",
             ARRAY(SELECT l.product FROM identity_product_links l WHERE l.actor=u."Id" AND l.state='active' ORDER BY l.product),
-            (SELECT count(*)::int FROM identity_provider_sessions s WHERE s.actor=u."Id" AND s.revoked_at_utc IS NULL
-              AND s.security_revision=u.security_revision AND s.idle_expires_at_utc>now() AND s.absolute_expires_at_utc>now()),
+            (SELECT count(*)::int FROM identity_provider_sessions ps WHERE ps.actor=u."Id" AND ps.revoked_at_utc IS NULL
+              AND ps.security_revision=u.security_revision AND ps.idle_expires_at_utc>now() AND ps.absolute_expires_at_utc>now()
+              AND ({SessionLifetimePolicySql.Expiry})>now()),
         """ + State;
     private const string Contacts = """
         SELECT actor,id,kind,original,state='verified' FROM account_contact
@@ -53,6 +61,8 @@ internal sealed class AccountDirectory(NpgsqlDataSource database, OperatorContex
         cmd.Parameters.AddWithValue("query", input.Query.Trim());
         cmd.Parameters.AddWithValue("state", input.State);
         cmd.Parameters.AddWithValue("cursor", cursor);
+        cmd.Parameters.AddWithValue("global", actor.Global);
+        cmd.Parameters.AddWithValue("scope", actor.ProductScopes);
         var counts = States.ToDictionary(state => state, _ => 0L, StringComparer.Ordinal);
         var items = new List<DirectoryAccount>();
         await using (var reader = await cmd.ExecuteReaderAsync(ct))

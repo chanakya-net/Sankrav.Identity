@@ -31,6 +31,12 @@ Use separate authenticated service credentials per product and purpose over TLS.
 - GET /api/v1/snapshot takes after and limit as query parameters, returns up to 500 ordered changes for that caller including outstanding revocations. The position is a unique per-product cursor. Resume strictly after nextKey. Absent nextKey ends paging. Only advance the durable checkpoint after applying a contiguous set and reconciling gaps.
 - Identity signs each delivery for one product with typ sankrav-events+jwt. Deliver 1 to 100 events with at most 4096 UTF-8 bytes per raw payload. Check the byte bound before deserialization, including whitespace. The nine named schemas define payloads. Preserve id, occurredAt and position across retries. The envelope iat and exp may change. Validate the entire batch before durable receipt. Deduplicate per issuer and event ID. Acknowledge durable receipt separately from application. Apply security revocations immediately across gaps, mark uncertainty and reconcile via snapshots. Keep session tombstones. Never let a profile change override revocation.
 - POST /api/v1/signals handles LinkEstablished, ProtectedBusinessHistoryEstablished, ReviewStatus and ApplicationDisconnect. Scope to the caller's own binding. Deduplicate by authenticated product and signal ID. Reject conflicting reuse. Return committed true only after durable commit, including retries. Protection only moves to true. Block first business authority until acknowledged. A disconnect cannot clear protection.
+- POST /api/v2/review-responses accepts a strict JSON object with `id`, `sub`, `caseId`, `status` and positive integer
+  `revision`. The authenticated product must have an open dependency for the subject and case. Use a strictly increasing
+  revision per case and product for Ready, Pending or Blocked. Exact retries preserve the original commitment; stale revisions
+  and conflicting reuse return conflict. Legacy v1 Ready is accepted only as an initial decision and cannot clear a hold.
+  Once v2 is used, new review responses must use v2. Every accepted change invalidates previous case approval.
+
 - Logout uses typ logout+jwt and the back-channel event member with an empty object. Require unique jti, iat, exp, issuer, audience and sid or sub. Require both to match if both supplied. Reject nonce, replay and ordinary ID tokens. Revoke only the addressed bindings, idempotently alongside lifecycle events. Signing out here follows the central session across products. Signing out everywhere revokes all bindings and advances the revision.
 
 ## Proof and errors
@@ -55,3 +61,10 @@ Return only code and opaque traceId. Never expose secrets, account lookup result
 ## Configuration ownership
 
 The 21 named defaults in v1/defaults.json mirror spec section 14. Stage 3 owns SMS spend, shared network and client rate limits. Stage 4 owns key warm-up time and the proposed discovery cache lifetime. Stage 6 measures the proposed 200 status, 100 event, 500 snapshot and 4096-byte limits. Operations sets alert thresholds and operator session lifetime in stage 7. Later switches cover SMS per deployment, individual client disable, delivery per destination and account closure. Signing-key denial must take immediate precedence.
+
+- POST `/api/v2/event-applications` accepts an application receipt only for a negotiated product using its
+  signal credential. The receiver sends a stable UUID for each applied event after durable receipt. Send
+  the original event UUID, position and UTC instant. An exact retry returns 204. Conflicting claims return
+  409. Wait for the provider to record durable receipt before retrying an early acknowledgement. A later
+  applied position never acknowledges an earlier gap. A v1 transport acknowledgement alone leaves
+  application status unknown.

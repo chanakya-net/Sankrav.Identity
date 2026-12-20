@@ -63,7 +63,7 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
     protected bool IsAllowedAuthorizeReturnUrl(string? candidate) =>
         !string.IsNullOrWhiteSpace(candidate)
         && Url.IsLocalUrl(candidate)
-        && candidate.StartsWith("/connect/authorize", StringComparison.Ordinal);
+        && (candidate == "/connect/authorize" || candidate.StartsWith("/connect/authorize?", StringComparison.Ordinal));
 
     protected string? SafeReturnUrl => IsAllowedAuthorizeReturnUrl(ReturnUrl) ? ReturnUrl : null;
 
@@ -91,12 +91,13 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             return null;
         }
 
-        var client = await registry.FindByClientIdAsync(clientId, HttpContext.RequestAborted);
-        if (client is not { Disabled: false })
+        var admission = await registry.FindForAdmissionAsync(clientId, HttpContext.RequestAborted);
+        if (admission is not { EmergencyStop: false, Registration.Disabled: false })
         {
             return null;
         }
 
+        var client = admission.Registration;
         ProductDisplayName = client.DisplayName;
         if (client.SharedDeviceDefault
             || (parsed.TryGetValue("shared_device", out var sharedValues)
@@ -119,6 +120,9 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
 
         return client;
     }
+
+    protected IActionResult? AdmissionRedirect(ClientRegistration? client) =>
+        client is null && SafeReturnUrl is { } resume ? LocalRedirect(resume) : null;
 
     protected async Task<string?> ResolveTrustedClientContextAsync(IClientRegistryReader registry)
     {

@@ -1,3 +1,24 @@
+# Identity platform completion query budgets
+
+The following changes supersede the historical stage tables below. `QueryBudgetInfrastructure.cs`
+is the executable limit. Production counters and SQL plans remain the basis for tuning.
+
+| Path | Prior limit | Current limit | Reason |
+| --- | ---: | ---: | --- |
+| Authorization without / with cookie | 0 / 2 | 1 / 3 | Read committed client and policy controls before admission |
+| Code redemption and replay | 2 | 4 | Check registration authority and credential readiness before conditional consumption |
+| Disabled client | 0 | 2 | Check current admission and the in-flight redemption boundary |
+| Sign-in and creation with client context | 0 | 1 | Check current admission for the supplied return context |
+| Continue as current customer | 1 | 2 | Revalidate the requesting client |
+| TOTP and recovery code | 2 | 3 | Include the continuation admission check |
+| Add and verify contact | 2 | 3 | Include the continuation admission check |
+| Batch Status | 1 | 1 | Keep a single read, including the lifetime policy |
+| Session expiry | 1 | 1 | Use independent partial indexes for natural and policy expiry |
+| Product review response | 1 | 1 normally, 2 on possible receipt race | One fresh snapshot resolves a concurrent duplicate or true stale revision |
+
+The optional passkey pilot adds a switch check when sign-in presents that option. The default pilot is off.
+See [local measurements](evidence/platform-completion/README.md) for latency, throughput and limitations.
+
 # Stage 2 Query Budgets (Spec §13.4 / PM1 / PM10)
 
 Single authoritative Stage 2 query budget table enforced by `QueryBudgets` in `Sankrav.Identity.Integration.Tests`. Exceeding any budget fails the test suite and CI build.
@@ -17,7 +38,7 @@ Single authoritative Stage 2 query budget table enforced by `QueryBudgets` in `S
 
 ## Stage 4 OIDC Server & Client Registry Query Budgets (Spec §13.4 / PM1)
 
-Authoritative Stage 4 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `Sankrav.Identity.Integration.Tests`. Exceeding any budget fails tests and CI.
+Historical Stage 4 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `Sankrav.Identity.Integration.Tests`. Exceeding any budget fails tests and CI.
 
 | Operation | Stage 1 Baseline | Stage 4 Budget | Measured | Mechanism |
 |---|---:|---:|---:|---|
@@ -33,7 +54,7 @@ Authoritative Stage 4 query budgets enforced by `QueryBudgets` and `CommandMonit
 
 ## Stage 5 Account Portal & MFA Query Budgets (Spec §13.4 / PM1)
 
-Authoritative Stage 5 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `PortalQueryBudgetAndPlanTests`, `PortalMfaAndSecurityIntegrationTests`, and `PortalJourneysAndOidcIntegrationTests`. Exceeding any budget fails tests and CI.
+Historical Stage 5 query budgets enforced by `QueryBudgets` and `CommandMonitor` in `PortalQueryBudgetAndPlanTests`, `PortalMfaAndSecurityIntegrationTests`, and `PortalJourneysAndOidcIntegrationTests`. Exceeding any budget fails tests and CI.
 
 | Operation | Budget (DB round trips) | Measured | Mechanism |
 |---|---:|---:|---|

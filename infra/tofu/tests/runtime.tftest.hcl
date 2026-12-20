@@ -82,9 +82,10 @@ variables {
 run "scale" {
   command = plan
   variables {
-    runtime_cpu           = { host = 2, worker = 1 }
-    approved_egress_cidrs = ["192.0.2.0/24"]
-    product_egress_cidrs  = ["198.51.100.0/24"]
+    operational_observer_name = "identity-production-observer"
+    runtime_cpu               = { host = 2, worker = 1 }
+    approved_egress_cidrs     = ["192.0.2.0/24"]
+    product_egress_cidrs      = ["198.51.100.0/24"]
   }
   assert {
     condition = (
@@ -98,6 +99,8 @@ run "scale" {
       azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].scopes[0] == azurerm_log_analytics_workspace.identity.id &&
       strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].criteria[0].query, "Signing key unavailable:") &&
       length(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded) == 1 &&
+      length(azurerm_monitor_scheduled_query_rules_alert_v2.operational_sample) == 1 &&
+      strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.operational_sample[0].criteria[0].query, "heartbeat < ago(5m)") &&
       strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded[0].criteria[0].query, "Event outbox quarantine alert") &&
       contains(local.worker_secret_names, "identity--event-key--ekid-prod-2026-01") &&
       contains(local.worker_secret_names, "identity--event-delivery--retail") &&

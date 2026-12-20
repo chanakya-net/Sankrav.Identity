@@ -86,7 +86,7 @@ public sealed class SecretStoreApplicationManager(
             return false;
         }
 
-        var reg = await registry.FindByClientIdAsync(application.ClientId, cancellationToken);
+        var reg = (await registry.FindForAdmissionAsync(application.ClientId, cancellationToken))?.Registration;
         if (reg is null || !reg.IsConfidential || reg.Disabled)
         {
             return false;

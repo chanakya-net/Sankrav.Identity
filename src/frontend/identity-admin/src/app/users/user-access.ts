@@ -1,3 +1,4 @@
+import { SessionPanel } from './session-panel';
 import { productName } from '../core/labels';
 import { TitleCasePipe, SlicePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -27,6 +28,7 @@ type Action = Transition['action'];
   selector: 'identity-users',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    SessionPanel,
     SlicePipe,
     TitleCasePipe,
     TranslocoPipe,
@@ -67,8 +69,9 @@ export class Directory {
     () => this.store.person()?.products.map((id) => ({ id, label: productName(id) })) ?? [],
   );
   readonly target = computed(() => this.store.person()?.contacts.find((c) => c.id === this.selectedContact()));
+  readonly canInspect = computed(() => this.session.can('sessions.read'));
   readonly canAudit = computed(() => this.session.can('audit.read'));
-  readonly canClose = computed(() => this.session.can('users.close'));
+  readonly canClose = computed(() => false);
   readonly canWithdraw = computed(() => this.session.can('users.withdraw-contact-verification'));
   readonly primary = computed(() => (this.store.person()?.state === 'disabled' ? 'enable' : 'disable'));
   readonly canChange = computed(() => this.session.can('users.' + this.primary()));
@@ -113,7 +116,7 @@ export class Directory {
     }
     if (e.key === 'Escape' && !this.store.locked()) this.clear();
   }
-  submit() {
+  submit(password: HTMLInputElement, code: HTMLInputElement) {
     const p = this.store.person();
     const action = this.review();
     if (!action || !this.valid() || this.store.locked() || !p || !this.session.can('users.' + action)) return;
@@ -125,7 +128,10 @@ export class Directory {
       reason: this.reason().trim(),
       contactId: this.target()?.id,
     };
+    const proof = { password: password.value, code: code.value };
+    password.value = '';
+    code.value = '';
     this.clear();
-    void this.transition.resolve(command, false);
+    void this.transition.resolve(command, false, proof);
   }
 }

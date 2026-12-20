@@ -61,6 +61,8 @@ public interface ISignalService
         string product,
         Signal signal,
         CancellationToken cancellationToken);
+
+    Task<ErrorOr<Receipt>> ProcessReviewAsync(string product, ProductReviewResponse response, CancellationToken cancellationToken);
 }
 
 public interface ISnapshotService

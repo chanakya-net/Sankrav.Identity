@@ -22,7 +22,7 @@ internal sealed class AccountLifecycleStore(
           FROM (
             SELECT l.product FROM public.identity_product_links l
             JOIN changed ch ON l.actor = ch.actor
-            WHERE l.state = 'active'
+            WHERE l.state = 'active' OR l.protected_history
             UNION
             SELECT b.product FROM public.identity_session_client_bindings b
             JOIN changed ch ON b.subject = ch.actor
@@ -87,10 +87,7 @@ internal sealed class AccountLifecycleStore(
         string reason,
         string actor,
         CancellationToken cancellationToken) =>
-        RunRevisionTransitionAsync(
-            accountId, reason, actor,
-            LifecycleCommand.Close(accountId, reason, actor),
-            cancellationToken);
+        Task.FromResult<ErrorOr<AccountLifecycleOutcome>>(Errors.Events.AccountTransitionInvalid);
 
     public async Task<ErrorOr<long>> WithdrawContactVerificationAsync(
         Guid accountId,

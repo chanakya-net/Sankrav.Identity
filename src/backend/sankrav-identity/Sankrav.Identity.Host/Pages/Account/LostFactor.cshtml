@@ -1,0 +1,16 @@
+@page
+@model LostFactorModel
+@{
+    ViewData["Title"] = Model.T("review.recovery");
+}
+@if (Model.Submitted)
+{
+    <p>@Model.T("review.state.pending")</p>
+    <p><a asp-page="/Account/SignIn">@Model.T("signin.title")</a></p>
+}
+else
+{
+    <form method="post">
+        <button type="submit">@Model.T("review.submit")</button>
+    </form>
+}

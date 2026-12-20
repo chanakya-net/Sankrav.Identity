@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { AdminApi, RequestFailure, type Receipt, type Transition } from '../core/contracts';
 import { Session } from '../core/session';
+import { accountIntent } from '../core/command-intent';
 import { DirectoryService } from './directory.service';
 
 @Injectable()
@@ -11,11 +12,11 @@ export class Transitions {
   private readonly store = this.directory.store;
   private readonly destroy = inject(DestroyRef);
 
-  async resolve(cmd: Transition, check: boolean) {
+  async resolve(cmd: Transition, check: boolean, proof?: { password: string; code: string }) {
     if (this.store.saving() || (!check && this.store.uncertain())) return;
     this.store.update({ saving: true, notice: '' });
     try {
-      const receipt = check ? await this.api.receipt(cmd.operationId) : await this.api.transition(cmd);
+      const receipt = await this.request(cmd, check, proof);
       if (this.destroy.destroyed) return;
       this.verify(receipt, cmd);
       const delivery = {
@@ -46,6 +47,19 @@ export class Transitions {
     } finally {
       if (!this.destroy.destroyed) this.store.update({ saving: false });
     }
+  }
+  private async request(cmd: Transition, check: boolean, proof?: { password: string; code: string }) {
+    if (check) return this.api.receipt(cmd.operationId);
+    if (proof) {
+      await this.session.stepUp(
+        proof.password,
+        proof.code,
+        'users.' + cmd.action,
+        cmd.operationId,
+        await accountIntent(cmd),
+      );
+    }
+    return this.api.transition(cmd);
   }
   private failure(status: number) {
     if (status === 403) return 'Access denied. Sign in with a fresh code and check that this action is enabled.';

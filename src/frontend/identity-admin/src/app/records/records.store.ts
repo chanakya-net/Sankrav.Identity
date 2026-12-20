@@ -2,6 +2,7 @@ import { displayRow } from '../core/labels';
 import { inject } from '@angular/core';
 import { signalStore, withState, withMethods, patchState } from '@ngrx/signals';
 import { AdminApi, RequestFailure, type Listing, type Workspace, type Change } from '../core/contracts';
+import { workspaceIntent } from '../core/command-intent';
 import { Session } from '../core/session';
 
 interface State {
@@ -11,7 +12,13 @@ interface State {
   notice: string;
   pending: Change | null;
 }
-const initial: State = { page: { items: [] }, busy: false, error: '', notice: '', pending: null };
+const initial: State = {
+  page: { items: [] },
+  busy: false,
+  error: '',
+  notice: '',
+  pending: null,
+};
 
 export const RecordsStore = signalStore(
   withState(initial),
@@ -33,11 +40,20 @@ export const RecordsStore = signalStore(
         if (request === epoch) patchState(store, { busy: false });
       }
     }
-    async function update(key: Workspace, change: Change) {
+    async function update(key: Workspace, change: Change, proof?: { password: string; code: string }) {
       if (store.busy()) return;
       const request = ++epoch;
       patchState(store, { busy: true, notice: '' });
       try {
+        if (proof) {
+          await session.stepUp(
+            proof.password,
+            proof.code,
+            key + '.manage',
+            change.operationId,
+            await workspaceIntent(key, change),
+          );
+        }
         const receipt = await api.update(key, change);
         if (epoch !== request) return;
         if (receipt?.operationId !== change.operationId) throw new Error();

@@ -119,7 +119,9 @@ public sealed class ProductServiceAuthenticationHandler(
 
     private static ServiceCredentialPurpose? ResolveRequiredPurpose(PathString path)
     {
-        if (path.StartsWithSegments("/api/v1/signals", StringComparison.OrdinalIgnoreCase))
+        if (path.StartsWithSegments("/api/v1/signals", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v2/event-applications", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v2/review-responses", StringComparison.OrdinalIgnoreCase))
         {
             return ServiceCredentialPurpose.ProductSignal;
         }

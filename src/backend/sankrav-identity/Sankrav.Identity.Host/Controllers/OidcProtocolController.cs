@@ -32,6 +32,7 @@ public sealed class OidcProtocolController(
     [HttpPost("/connect/authorize")]
     public IActionResult Authorize()
     {
+        var mandatoryMfa = HttpContext.Items[OidcHttpContextKeys.MandatoryMfa] is true;
         var request = HttpContext.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("OpenID Connect authorization request cannot be retrieved.");
         var client = HttpContext.Items[OidcHttpContextKeys.ValidatedClient] as ClientRegistration
@@ -55,6 +56,7 @@ public sealed class OidcProtocolController(
         var sharedDevice = client.SharedDeviceDefault
             || string.Equals(request.GetParameter("shared_device")?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
         var interaction = BuildInteractionRequest(request, reauthenticatedAfter, sharedDevice, continueConfirmed);
+        interaction = interaction with { MandatoryMfa = mandatoryMfa };
         var decision = AuthorizationInteractionPolicy.Evaluate(interaction, cookieState, now);
 
         if (HandleInteractionDecision(decision, request, client, cookieState, interaction, now) is { } earlyResult)
@@ -425,6 +427,7 @@ public sealed class OidcProtocolController(
             InteractionOutcome.RequireContinueAs => "/Account/ContinueAs",
             InteractionOutcome.RequireVerifiedEmail => "/Account/AddEmail",
             InteractionOutcome.RequireStepUp => "/Account/VerifyAdditional",
+            InteractionOutcome.RequireMfaEnrollment => "/Account/Security",
             _ => "/Account/SignIn",
         };
         if (decision == InteractionOutcome.RequireStepUp)

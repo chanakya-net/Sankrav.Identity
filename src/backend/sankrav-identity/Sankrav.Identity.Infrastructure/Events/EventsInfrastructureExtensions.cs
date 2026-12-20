@@ -68,6 +68,7 @@ public static class EventsInfrastructureExtensions
         {
             services.AddScoped<IStatusQueryService, StatusQueryStore>();
             services.AddScoped<ISignalService, SignalStore>();
+            services.AddScoped<Sankrav.Identity.Infrastructure.Cases.CustomerCases>();
             services.AddScoped<ISnapshotService, SnapshotStore>();
             services.AddScoped<IBackendSessionService, BackendSessionStore>();
             services.AddScoped<ISessionExpirySweeper, SessionExpirySweeper>();

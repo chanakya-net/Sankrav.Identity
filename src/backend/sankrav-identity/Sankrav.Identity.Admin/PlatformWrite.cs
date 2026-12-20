@@ -7,33 +7,39 @@ internal sealed class PlatformWrite(NpgsqlConnection connection, PlatformChange 
 {
     internal async Task<bool> SetClientAsync(CancellationToken ct)
     {
-        if (change.Action is not ("enable" or "disable"))
+        if (change.Action is not ("enable" or "disable" or "hold" or "release"))
         {
             return false;
         }
         await using var cmd = connection.CreateCommand();
-        cmd.CommandText = """
+        var column = change.Action is "hold" or "release" ? "admission_held" : "disabled";
+        cmd.CommandText = $"""
             WITH changed AS (
-              UPDATE identity_client_registrations SET disabled=$1, updated_by=$2, updated_at_utc=$3
-              WHERE client_id=$4 AND xmin::text=$5 AND disabled<>$1 RETURNING client_id
+              UPDATE identity_client_registrations SET {column}=$1, updated_by=$2, updated_at_utc=$3
+              WHERE client_id=$4 AND xmin::text=$5 AND {column}<>$1
+                AND ($7 OR $1 OR management_authority='seed' OR EXISTS (
+                  SELECT 1 FROM public.identity_registration_activations a
+                  WHERE a.client_id=$4 AND a.revision=identity_client_registrations.active_revision))
+              RETURNING client_id
             ), audit AS (
               INSERT INTO account_audit(actor,method,outcome,recorded)
               SELECT NULL,'client_registry',left($6,120),$3 FROM changed
             )
             SELECT client_id FROM changed CROSS JOIN LATERAL pg_notify('identity_client_registry_changed',client_id)
             """;
-        cmd.Parameters.AddWithValue(change.Action == "disable");
+        cmd.Parameters.AddWithValue(change.Action is "disable" or "hold");
         cmd.Parameters.AddWithValue(actor);
         cmd.Parameters.AddWithValue(now);
         cmd.Parameters.AddWithValue(change.Id);
         cmd.Parameters.AddWithValue(change.Version);
         cmd.Parameters.AddWithValue($"{change.Action}:{change.Id}");
+        cmd.Parameters.AddWithValue(column == "admission_held");
         return await cmd.ExecuteScalarAsync(ct) is string;
     }
 
     internal async Task<bool> SetSwitchAsync(CancellationToken ct)
     {
-        if (change.Id is not ("sms_delivery" or "event_delivery" or "mfa_enrollment_available")
+        if (change.Id is not ("sms_delivery" or "event_delivery" or "mfa_enrollment_available" or "client_emergency_disable")
             || change.Action is not ("enable" or "disable"))
         {
             return false;
@@ -42,7 +48,10 @@ internal sealed class PlatformWrite(NpgsqlConnection connection, PlatformChange 
         cmd.CommandText = """
             WITH changed AS (
               UPDATE identity_feature_switches SET enabled=$1,updated_by=$2,updated_at_utc=$3
-              WHERE name=$4 AND xmin::text=$5 AND enabled<>$1 RETURNING name,enabled
+              WHERE name=$4 AND xmin::text=$5 AND enabled<>$1
+                AND NOT (name='mfa_enrollment_available' AND NOT $1 AND EXISTS (
+                  SELECT 1 FROM identity_feature_switches WHERE name='mfa_customer_mandatory' AND enabled))
+              RETURNING name,enabled
             )
             INSERT INTO identity_feature_switch_audits(id,switch_name,previous_value,new_value,actor,reason,occurred_at_utc)
             SELECT gen_random_uuid(),name,NOT enabled,enabled,$2,$6,$3 FROM changed
@@ -110,33 +119,14 @@ internal sealed class PlatformWrite(NpgsqlConnection connection, PlatformChange 
             return false;
         }
         await using var cmd = connection.CreateCommand();
-        cmd.CommandText = """
-            SELECT status FROM identity_event_outbox WHERE product=@product
-            AND stream_position BETWEEN @from_position AND @to_position ORDER BY stream_position FOR UPDATE
-            """;
+        // The shared statement locks the bounded range and enforces continuity, lease and origin checks.
         cmd.Parameters.AddWithValue("product", product);
         cmd.Parameters.AddWithValue("from_position", start);
         cmd.Parameters.AddWithValue("to_position", end);
-        var count = 0;
-        await using (var reader = await cmd.ExecuteReaderAsync(ct))
-        {
-            while (await reader.ReadAsync(ct))
-            {
-                if (reader.GetString(0) is not ("delivered" or "quarantined"))
-                {
-                    return false;
-                }
-                count++;
-            }
-        }
-        if (count != end - start + 1)
-        {
-            return false;
-        }
         cmd.CommandText = EventOutboxAdminStore.ReplaySql;
         cmd.Parameters.AddWithValue("now", now);
         cmd.Parameters.AddWithValue("audit_outcome", Outcome());
-        return await cmd.ExecuteScalarAsync(ct) is int affected && affected == count;
+        return await cmd.ExecuteScalarAsync(ct) is int affected && affected == end - start + 1;
     }
 
     private string Outcome()

@@ -48,7 +48,8 @@ internal sealed class ValidateTokenGrantHandler(
             return;
         }
 
-        var client = await registry.FindByClientIdAsync(context.ClientId, context.CancellationToken);
+        var admission = await registry.FindForAdmissionAsync(context.ClientId, context.CancellationToken);
+        var client = admission?.Registration;
         if (client is null)
         {
             context.Reject(error: Errors.InvalidClient, description: "Unknown client.");
@@ -58,7 +59,7 @@ internal sealed class ValidateTokenGrantHandler(
         // Only registered client IDs enter telemetry and store state (bounded metric cardinality).
         storeContext.RequestClientId = client.ClientId;
 
-        if (client.Disabled)
+        if (client.Disabled || admission!.EmergencyStop)
         {
             IdentityTelemetry.OidcDisabledClientCounter.Add(
                 1,

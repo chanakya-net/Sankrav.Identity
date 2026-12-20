@@ -35,6 +35,8 @@ internal sealed class OperatorSessions(
         api.MapGet("/session", (HttpContext ctx, OperatorSessions sessions) => sessions.Describe(ctx)).RequireGrant(SessionGrant);
         api.MapPost("/session/logout", (HttpContext ctx, OperatorSessions sessions) => sessions.LogoutAsync(ctx))
             .RequireGrant(SessionGrant);
+        api.MapPost("/session/step-up", (HttpContext ctx, StepUp input, OperatorSessions sessions) =>
+            sessions.StepUpAsync(ctx, input)).RequireGrant(SessionGrant).RequireRateLimiting("operator-step-up");
     }
 
     internal static async ValueTask<object?> AuthorizeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
@@ -73,12 +75,19 @@ internal sealed class OperatorSessions(
 
     private Task<bool> ValidateAsync(HttpContext ctx) => antiforgery.IsRequestValidAsync(ctx);
 
-    private bool Permitted(string? grant) => grant == SessionGrant || (grant is not null && actor.Grants.Contains(grant));
+    private bool Permitted(string? grant) => grant == SessionGrant
+        || (grant is not null && actor.Grants.Contains(grant)
+            && (actor.Global || grant == "users.read" || grant.StartsWith("sessions.", StringComparison.Ordinal)
+                || grant.StartsWith("cases.", StringComparison.Ordinal)));
 
     private IResult Describe(HttpContext ctx) => Results.Ok(new
     {
         actor.Name,
+        actor.Id,
+        actor.Version,
+        actor.SessionId,
         actor.Grants,
+        actor.ProductScopes,
         environment = ctx.RequestServices.GetRequiredService<IHostEnvironment>().EnvironmentName,
         accountOrigin = config["AccountOrigin"],
         csrf = antiforgery.GetAndStoreTokens(ctx).RequestToken
@@ -90,40 +99,98 @@ internal sealed class OperatorSessions(
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
-        if (login.Name is not { Length: > 0 and <= 50 } || login.Password is not { Length: >= 12 and <= 256 }
-            || login.Code is not { Length: 6 } || !login.Code.All(char.IsAsciiDigit))
+        if (!Valid(login))
         {
             return Results.Unauthorized();
         }
         var now = clock.GetUtcNow();
         var ct = ctx.RequestAborted;
-        var account = directory.Verify(login, now, out var step);
-        await using var connection = await database.OpenConnectionAsync(ct);
+        await using var connection = await directory.Database.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
-        var name = directory.Find(login.Name)?.Name ?? "unknown";
-        var handle = RandomNumberGenerator.GetBytes(32);
-        var session = Guid.NewGuid();
-        if (account is null || !await ClaimStepAsync(connection, name, step, ct))
+        var (account, step) = await directory.VerifyAsync(connection, login, now, ct);
+        if (account is null || !await ClaimStepAsync(connection, account.Name, step, ct))
         {
-            await OperatorAudit.WriteAsync(connection, name, "login", "Rejected", ct);
+            await OperatorAudit.WriteAsync(connection, account?.Name ?? "unknown", "login", "Rejected", ct);
             await tx.CommitAsync(ct);
             return Results.Unauthorized();
         }
+        var issued = await IssueAsync(connection, account, now, now, ct);
+        await OperatorAudit.WriteAsync(connection, account.Name, "login", "Authenticated with MFA", ct);
+        await tx.CommitAsync(ct);
+        return Complete(ctx, account, issued);
+    }
+
+    private static bool Valid(Login login) => login.Name is { Length: > 0 and <= 50 }
+        && login.Password is { Length: >= 12 and <= 256 }
+        && login.Code is { Length: 6 } && login.Code.All(char.IsAsciiDigit);
+
+    private async Task<IResult> StepUpAsync(HttpContext ctx, StepUp input)
+    {
+        var login = new Login(actor.Name, input.Password, input.Code);
+        if (!Valid(login) || !actor.Grants.Contains(input.Grant) || input.OperationId == Guid.Empty
+            || input.Intent is not { Length: > 0 and <= 4096 })
+        {
+            return Results.BadRequest();
+        }
+        var now = clock.GetUtcNow();
+        var ct = ctx.RequestAborted;
+        await using var connection = await directory.Database.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        var (account, step) = await directory.VerifyAsync(connection, login, now, ct);
+        if (account is null || !await actor.LockGrantAsync(connection, input.Grant, ct)
+            || !await ClaimStepAsync(connection, account.Name, step, ct))
+        {
+            await OperatorAudit.WriteAsync(connection, actor.Name, "step-up", "Rejected", ct);
+            await tx.CommitAsync(ct);
+            return Results.StatusCode(403);
+        }
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE admin.session SET revoked=$1 WHERE id=$2 RETURNING created";
+        cmd.Parameters.AddWithValue(now);
+        cmd.Parameters.AddWithValue(actor.SessionId);
+        var created = (DateTime)(await cmd.ExecuteScalarAsync(ct))!;
+        var issued = await IssueAsync(connection, account, created, now, ct);
+        await using var proof = connection.CreateCommand();
+        proof.CommandText = """
+            INSERT INTO admin.operator_proof(session_id,operation_id,grant_name,intent_hash,expires)
+            VALUES ($1,$2,$3,$4,$5)
+            """;
+        proof.Parameters.AddWithValue(issued.Id);
+        proof.Parameters.AddWithValue(input.OperationId);
+        proof.Parameters.AddWithValue(input.Grant);
+        proof.Parameters.AddWithValue(OperatorContext.IntentHash(input.Intent));
+        proof.Parameters.AddWithValue(now.AddMinutes(5));
+        await proof.ExecuteNonQueryAsync(ct);
+        await OperatorAudit.WriteAsync(connection, account.Name, "step-up", input.Grant, ct);
+        await tx.CommitAsync(ct);
+        return Complete(ctx, account, issued);
+    }
+
+    private static async Task<IssuedSession> IssueAsync(NpgsqlConnection connection, OperatorAccount account,
+        DateTimeOffset created, DateTimeOffset now, CancellationToken ct)
+    {
+        var handle = RandomNumberGenerator.GetBytes(32);
+        var session = Guid.NewGuid();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO admin.session(id,digest,operator_name,version,created,last_seen)
-            VALUES ($1,$2,$3,$4,$5,$5)
+            INSERT INTO admin.session(id,digest,operator_name,version,created,last_seen,operator_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7)
             """;
         command.Parameters.AddWithValue(session);
         command.Parameters.AddWithValue(SHA256.HashData(handle));
-        command.Parameters.AddWithValue(name);
+        command.Parameters.AddWithValue(account.Name);
         command.Parameters.AddWithValue(account.Version);
+        command.Parameters.AddWithValue(created);
         command.Parameters.AddWithValue(now);
+        command.Parameters.AddWithValue(account.Id);
         await command.ExecuteNonQueryAsync(ct);
-        await OperatorAudit.WriteAsync(connection, name, "login", "Authenticated with MFA", ct);
-        await tx.CommitAsync(ct);
-        actor.Attach(ctx, account, session);
-        ctx.Response.Cookies.Append(Cookie, Convert.ToHexString(handle), Options);
+        return new IssuedSession(session, handle);
+    }
+
+    private IResult Complete(HttpContext ctx, OperatorAccount account, IssuedSession issued)
+    {
+        actor.Attach(ctx, account, issued.Id);
+        ctx.Response.Cookies.Append(Cookie, Convert.ToHexString(issued.Handle), Options);
         return Describe(ctx);
     }
 
@@ -147,19 +214,21 @@ internal sealed class OperatorSessions(
             return false;
         }
         await using var cmd = database.CreateCommand("""
-            SELECT id,operator_name,version FROM admin.session
-            WHERE digest=$1 AND revoked IS NULL AND last_seen > $2-interval '15 minutes' AND created > $2-interval '4 hours'
+            SELECT s.id,o.id,o.name,o.version,o.grants,o.product_scopes FROM admin.session s
+            JOIN admin.operator_account o ON o.id=s.operator_id AND o.version=s.version AND o.state='active'
+            WHERE s.digest=$1 AND s.revoked IS NULL
+                AND s.last_seen>$2-interval '15 minutes' AND s.created>$2-interval '4 hours'
             """);
         cmd.Parameters.AddWithValue(SHA256.HashData(Convert.FromHexString(cookie)));
         cmd.Parameters.AddWithValue(now);
         await using var reader = await cmd.ExecuteReaderAsync(ctx.RequestAborted);
-        if (!await reader.ReadAsync(ctx.RequestAborted) || directory.Find(reader.GetString(1)) is not { } account
-            || reader.GetGuid(2) != account.Version)
+        if (!await reader.ReadAsync(ctx.RequestAborted))
         {
             ctx.Response.Cookies.Delete(Cookie, Options);
             return false;
         }
-        actor.Attach(ctx, account, reader.GetGuid(0));
+        actor.Attach(ctx, new OperatorAccount(reader.GetGuid(1), reader.GetString(2), reader.GetGuid(3),
+            reader.GetFieldValue<string[]>(4), reader.GetFieldValue<string[]>(5)), reader.GetGuid(0));
         return true;
     }
 
@@ -178,4 +247,10 @@ internal sealed class OperatorSessions(
         ctx.Response.Cookies.Delete(Cookie, Options);
         return Results.NoContent();
     }
+}
+
+internal sealed record IssuedSession(Guid Id, byte[] Handle);
+internal sealed record StepUp(string Password, string Code, string Grant, Guid OperationId, string Intent)
+{
+    public override string ToString() => nameof(StepUp);
 }

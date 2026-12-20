@@ -27,7 +27,8 @@ public sealed record InteractionRequest(
     string? UiLocales,
     DateTimeOffset? ReauthenticatedAfterUtc = null,
     bool SharedDeviceMode = false,
-    bool ContinueConfirmed = false);
+    bool ContinueConfirmed = false,
+    bool MandatoryMfa = false);
 
 public enum InteractionOutcome
 {
@@ -39,6 +40,7 @@ public enum InteractionOutcome
     RejectUnmetRequirements = 5,
     RequireContinueAs = 6,
     RequireStepUp = 7,
+    RequireMfaEnrollment = 8,
 }
 
 public static class AuthorizationInteractionPolicy
@@ -56,6 +58,17 @@ public static class AuthorizationInteractionPolicy
         if (cookie is null || RequiresSignIn(request, cookie, prompts, hasFreshReauth, nowUtc))
         {
             return promptNone ? InteractionOutcome.RejectInteractionRequired : InteractionOutcome.RequireFreshSignIn;
+        }
+
+        if (request.MandatoryMfa && !HasMfa(cookie.Amr))
+        {
+            if (promptNone || hasFreshReauth && cookie.TwoFactorEnabled)
+            {
+                return InteractionOutcome.RejectUnmetRequirements;
+            }
+            return cookie.TwoFactorEnabled
+                ? InteractionOutcome.RequireStepUp
+                : InteractionOutcome.RequireMfaEnrollment;
         }
 
         if (request.RequiredMethods.Count > 0 && !SatisfiesMethods(cookie.Amr, request.RequiredMethods))
@@ -79,6 +92,10 @@ public static class AuthorizationInteractionPolicy
 
         return InteractionOutcome.AllowIssue;
     }
+
+    public static bool HasMfa(IReadOnlyList<string> methods) =>
+        methods.Contains("mfa", StringComparer.Ordinal)
+        && (methods.Contains("totp", StringComparer.Ordinal) || methods.Contains("recovery", StringComparer.Ordinal));
 
     private static bool HasFreshReauth(InteractionRequest request, AuthenticatedCookieState? cookie) =>
         cookie is not null

@@ -1,0 +1,103 @@
+<section class="workspace" aria-label="Registration drafts">
+  <h2>Registration drafts</h2>
+  @if (store.notice()) {
+    <p role="status">{{ store.notice() }}</p>
+  }
+  @if (store.error()) {
+    <p role="alert">{{ store.error() }}</p>
+  }
+  <div class="buttons">
+    <button ibButton [disabled]="store.busy()" (click)="store.load()">Refresh drafts</button>
+    @if (session.can('applications.manage')) {
+      <button ibButton (click)="showProposal.set(!showProposal())">New confidential web draft</button>
+    }
+  </div>
+  @if (showProposal()) {
+    <form (submit)="propose($event)">
+      <p>
+        Use reviewed HTTPS destinations and credential references. Publication requires deployment-owner verification.
+      </p>
+      <label>Client ID<input name="clientId" maxlength="128" required /></label>
+      <label>Application ID<input name="applicationId" maxlength="128" required /></label>
+      <label>Product<input name="product" maxlength="128" required /></label>
+      <label>Environment<input name="environment" maxlength="128" required /></label>
+      <label>Deployment owner<input name="owner" maxlength="128" required /></label>
+      <label>Display name<input name="displayName" maxlength="128" required /></label>
+      <label>Published base revision<input name="baseRevision" type="number" min="0" value="0" required /></label>
+      <label>Exact callback URIs, one per line<textarea name="redirects" required maxlength="4096"></textarea></label>
+      <label>Exact logout URIs, one per line<textarea name="logouts" required maxlength="4096"></textarea></label>
+      <label>Back-channel logout endpoint<input name="backchannel" type="url" required maxlength="1024" /></label>
+      <label>Event endpoint<input name="events" type="url" required maxlength="1024" /></label>
+      <label>Scopes, one per line<textarea name="scopes" required maxlength="128">openid</textarea></label>
+      <label
+        >Code-redemption references, one per line<textarea name="references" required maxlength="512"></textarea>
+      </label>
+      <label><input type="checkbox" name="sharedDevice" /> Shared device by default</label>
+      <label>Reason<input name="reason" minlength="4" maxlength="120" required /></label>
+      <button ibButton variant="primary" [disabled]="store.busy()" type="submit">Record draft</button>
+    </form>
+  }
+  <form (submit)="$event.preventDefault(); store.loadHistory(historyClient.value)">
+    <label>Client revision history<input #historyClient name="historyClient" maxlength="128" required /></label>
+    <button ibButton type="submit" [disabled]="store.busy()">Load history</button>
+  </form>
+  @for (revision of store.history(); track revision.revision) {
+    <details>
+      <summary>
+        Revision {{ revision.revision }} · {{ revision.candidate.ClientId }} · {{ revision.recordedAt }}
+      </summary>
+      <p>Callbacks {{ revision.candidate.RedirectUris.join(', ') }}</p>
+      <p>Logout {{ revision.candidate.LogoutUris.join(', ') }}</p>
+      <p>Events {{ revision.candidate.EventEndpointUri }}</p>
+      <p>Credential references {{ revision.candidate.KeyReferences.join(', ') }}</p>
+      @if (session.can('applications.manage') && revision.revision < revision.activeRevision) {
+        <form
+          (submit)="
+            $event.preventDefault(); store.propose(revision.candidate, revision.activeRevision, rollbackReason.value)
+          "
+        >
+          <label>Rollback reason<input #rollbackReason minlength="4" maxlength="120" required /></label>
+          <button ibButton type="submit" [disabled]="store.busy()">Propose rollback as new revision</button>
+        </form>
+      }
+    </details>
+  }
+  @for (draft of store.items(); track draft.id) {
+    <details>
+      <summary>
+        {{ draft.clientId }} · {{ draft.product }} ·
+        {{ draft.published ? 'Published' : draft.approved ? 'Approved' : 'Pending review' }}
+      </summary>
+      <p>Base revision {{ draft.baseRevision }} · Owner {{ draft.registration.Owner }}</p>
+      <p>Environment {{ draft.registration.Environment }} · {{ draft.registration.DisplayName }}</p>
+      <p>Callback URIs {{ draft.registration.RedirectUris.join(', ') }}</p>
+      <p>Logout URIs {{ draft.registration.LogoutUris.join(', ') }}</p>
+      <p>Back-channel {{ draft.registration.BackchannelLogoutUri }}</p>
+      <p>Events {{ draft.registration.EventEndpointUri }}</p>
+      <p>Scopes {{ draft.registration.Scopes.join(', ') }}</p>
+      <p>Credential references {{ draft.registration.KeyReferences.join(', ') }}</p>
+      <p>Candidate SHA-256 {{ draft.candidateDigest }}</p>
+      @if (draft.verifiedAt) {
+        <p>Deployment verification recorded {{ draft.verifiedAt }}</p>
+      } @else {
+        <p>Awaiting deployment DNS, TLS, credential and synthetic-test checks.</p>
+      }
+      @if (!draft.approved && !draft.published && session.can('applications.approve')) {
+        <button ibButton (click)="review.set(draft.id)">Review and approve</button>
+        @if (review() === draft.id) {
+          <form (submit)="approve($event, draft.id)">
+            <label>Approval reason<input name="reason" minlength="4" maxlength="120" required /></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
+            <label
+              >Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" required
+            /></label>
+            <label><input type="checkbox" required /> I reviewed this immutable candidate.</label>
+            <button ibButton variant="primary" type="submit" [disabled]="store.busy()">Approve draft</button>
+          </form>
+        }
+      }
+    </details>
+  } @empty {
+    <p>No registration drafts available.</p>
+  }
+</section>

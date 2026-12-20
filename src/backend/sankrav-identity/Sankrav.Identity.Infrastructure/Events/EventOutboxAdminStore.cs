@@ -11,7 +11,17 @@ public sealed class EventOutboxAdminStore(
     TimeProvider clock) : IEventOutboxAdminService
 {
     internal const string ReplaySql = """
-        WITH requeued AS (
+        WITH candidates AS MATERIALIZED (
+          SELECT id, stream_position, status, lease_id, origin_product FROM public.identity_event_outbox
+          WHERE product=@product AND stream_position>=@from_position
+            AND (@to_position IS NULL OR stream_position<=@to_position)
+          ORDER BY stream_position LIMIT 501 FOR UPDATE
+        ), eligible AS (
+          SELECT count(*) AS total FROM candidates
+          HAVING count(*) BETWEEN 1 AND 500
+            AND count(*) = coalesce(@to_position,max(stream_position))-@from_position+1
+            AND bool_and(status IN ('delivered','quarantined') AND lease_id IS NULL AND origin_product IS DISTINCT FROM @product)
+        ), requeued AS (
           UPDATE public.identity_event_outbox
           SET status = 'pending',
               attempts = 0,
@@ -21,13 +31,11 @@ public sealed class EventOutboxAdminStore(
               event_delivered_at_utc = NULL,
               logout_delivered_client_ids = NULL,
               last_error_code = 'operator_replay'
-          WHERE product = @product
-            AND stream_position >= @from_position
-            AND (@to_position IS NULL OR stream_position <= @to_position)
+          WHERE id IN (SELECT id FROM candidates CROSS JOIN eligible)
           RETURNING id
         ), audit AS (
           INSERT INTO public.account_audit (actor, method, outcome, recorded)
-          VALUES (NULL, 'event_replay', @audit_outcome, @now)
+          SELECT NULL, 'event_replay', @audit_outcome, @now FROM eligible
         )
         SELECT c.cnt
         FROM (SELECT count(*)::int AS cnt FROM requeued) c
@@ -37,11 +45,15 @@ public sealed class EventOutboxAdminStore(
         """;
 
     internal const string UpsertControlSql = """
-        WITH upserted AS (
+        WITH eligible AS MATERIALIZED (
+          SELECT client_id FROM public.identity_client_registrations
+          WHERE (@scope_kind='product_events' AND product=@scope_key)
+             OR (@scope_kind='client_logout' AND client_id=@scope_key AND backchannel_logout_uri IS NOT NULL)
+          ORDER BY client_id LIMIT 1 FOR SHARE
+        ), upserted AS (
           INSERT INTO public.identity_delivery_controls
             (scope_kind, scope_key, enabled, updated_by, updated_at_utc, reason)
-          VALUES
-            (@scope_kind, @scope_key, @enabled, @actor, @now, @reason)
+          SELECT @scope_kind, @scope_key, @enabled, @actor, @now, @reason FROM eligible
           ON CONFLICT (scope_kind, scope_key) DO UPDATE
           SET enabled = EXCLUDED.enabled,
               updated_by = EXCLUDED.updated_by,
@@ -55,6 +67,7 @@ public sealed class EventOutboxAdminStore(
               attempts = 0,
               last_error_code = NULL
           WHERE status = 'logout_paused'
+            AND EXISTS (SELECT 1 FROM upserted)
             AND @scope_kind = 'client_logout'
             AND @enabled
             AND (logout_client_ids IS NULL OR @scope_key = ANY(logout_client_ids))
@@ -62,7 +75,7 @@ public sealed class EventOutboxAdminStore(
           RETURNING id
         ), audit AS (
           INSERT INTO public.account_audit (actor, method, outcome, recorded)
-          VALUES (NULL, 'delivery_control', @audit_outcome, @now)
+          SELECT NULL, 'delivery_control', @audit_outcome, @now FROM upserted
         )
         SELECT scope_kind, scope_key, enabled, updated_by, updated_at_utc, reason
         FROM upserted
@@ -87,7 +100,7 @@ public sealed class EventOutboxAdminStore(
     {
         if (string.IsNullOrWhiteSpace(product)
             || fromPosition < 1
-            || (toPosition.HasValue && toPosition.Value < fromPosition)
+            || (toPosition.HasValue && (toPosition.Value < fromPosition || toPosition.Value - fromPosition >= 500))
             || string.IsNullOrWhiteSpace(actor))
         {
             return Errors.Events.ReplayRangeInvalid;
@@ -111,7 +124,7 @@ public sealed class EventOutboxAdminStore(
             cmd.Parameters.AddWithValue("audit_outcome", outcome);
             var scalar = await cmd.ExecuteScalarAsync(cancellationToken);
             var count = scalar is int i ? i : Convert.ToInt32(scalar, System.Globalization.CultureInfo.InvariantCulture);
-            return new ReplayResult(normalizedProduct, fromPosition, toPosition, count);
+            return count > 0 ? new ReplayResult(normalizedProduct, fromPosition, toPosition, count) : Errors.Events.ReplayRangeInvalid;
         }
         catch (NpgsqlException)
         {
@@ -167,7 +180,10 @@ public sealed class EventOutboxAdminStore(
             cmd.Parameters.AddWithValue("audit_outcome", outcome);
 
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-            await reader.ReadAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                return Errors.Events.DeliveryControlInvalid;
+            }
             return new DeliveryControlRecord(
                 reader.GetString(0),
                 reader.GetString(1),

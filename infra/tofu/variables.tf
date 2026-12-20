@@ -229,3 +229,13 @@ variable "enable_signing_key_log_alert" {
   type        = bool
   description = "Required explicit choice: set false only on the initial fresh-workspace apply before ContainerAppConsoleLogs_CL exists, then set true in steady state."
 }
+
+variable "operational_observer_name" {
+  type        = string
+  default     = null
+  description = "Name of the independent one-minute monitoring Container App in this environment. Configure after its log stream is live."
+  validation {
+    condition     = var.operational_observer_name == null || can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.operational_observer_name))
+    error_message = "Use the exact lowercase Container App name."
+  }
+}

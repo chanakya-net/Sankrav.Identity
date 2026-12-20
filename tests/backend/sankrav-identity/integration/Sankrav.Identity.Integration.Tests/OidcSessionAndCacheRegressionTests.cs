@@ -100,6 +100,40 @@ public sealed class OidcSessionAndCacheRegressionTests(SharedPostgresFixture fix
     }
 
     [Fact]
+    public async Task SeedDoesNotOverwriteOrDisableManagedRegistration()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true);
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseNpgsql(db.DeployerConnectionString, n => n.MigrationsAssembly("Sankrav.Identity.Migrations"))
+            .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
+            .Options;
+        await using var ctx = new IdentityDbContext(options);
+        await ctx.Database.ExecuteSqlRawAsync("""
+            UPDATE identity_client_registrations
+              SET management_authority='managed',active_revision=1,display_name='Reviewed managed client'
+              WHERE client_id='stub-web';
+            UPDATE public."OpenIddictApplications" SET "DisplayName"='Reviewed managed client'
+              WHERE "ClientId"='stub-web';
+            """);
+        var seeder = new ClientRegistrySeeder(ctx, TimeProvider.System);
+        Assert.False((await seeder.SeedEnvironmentAsync("local", "system:test", default)).IsError);
+        var localPath = ClientRegistrySeeder.ResolveSeedFilePath("local");
+        var rows = JsonSerializer.Deserialize<JsonElement[]>(await File.ReadAllTextAsync(localPath))!
+            .Where(e => e.GetProperty("clientId").GetString() != "stub-web")
+            .ToArray();
+        var file = Path.Combine(_tempDir, "managed-omission.json");
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(rows));
+        Assert.False((await seeder.SeedEnvironmentAsync("local", "system:test", default, file)).IsError);
+        var managed = await ctx.ClientRegistrations.SingleAsync(c => c.ClientId == "stub-web");
+        Assert.Equal("Reviewed managed client", managed.DisplayName);
+        Assert.False(managed.Disabled);
+        var appName = await ctx.Database.SqlQueryRaw<string>(
+            """SELECT "DisplayName" AS "Value" FROM public."OpenIddictApplications" WHERE "ClientId"='stub-web'""")
+            .SingleAsync();
+        Assert.Equal(managed.DisplayName, appName);
+    }
+
+    [Fact]
     public async Task Replay_RevokesOnlyReplayedSession_AndNeverUnrevokes()
     {
         var secretsPath = SecretsPath();

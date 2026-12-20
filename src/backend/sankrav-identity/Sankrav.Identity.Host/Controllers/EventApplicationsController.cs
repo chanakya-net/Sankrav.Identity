@@ -1,0 +1,72 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Npgsql;
+using Sankrav.Identity.Contracts;
+using Sankrav.Identity.Host.Authentication;
+
+namespace Sankrav.Identity.Host.Controllers;
+
+[ApiController]
+[IgnoreAntiforgeryToken]
+[Authorize(Policy = ProductServiceAuthenticationHandler.SignalPolicy)]
+public sealed class EventApplicationsController(NpgsqlDataSource db, IConfiguration configuration, TimeProvider clock) : ControllerBase
+{
+    private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true,
+        PropertyNameCaseInsensitive = false,
+        NumberHandling = JsonNumberHandling.Strict
+    };
+
+    [HttpPost("/api/v2/event-applications")]
+    [RequestSizeLimit(2048)]
+    public async Task<IActionResult> Confirm(CancellationToken ct)
+    {
+        var product = User.FindFirst(ProductServiceAuthenticationHandler.ProductClaimType)?.Value;
+        var enabled = configuration.GetSection("SessionsEvents:ApplicationReceivers").Get<string[]>() ?? [];
+        if (string.IsNullOrWhiteSpace(product) || !enabled.Contains(product, StringComparer.Ordinal))
+        {
+            return Forbid();
+        }
+        ApplicationReceipt? input;
+        try
+        {
+            input = await JsonSerializer.DeserializeAsync<ApplicationReceipt>(Request.Body, Strict, ct);
+        }
+        catch (JsonException)
+        {
+            return BadRequest();
+        }
+        if (input is null || input.Outcome != "applied" || input.ReceiptId == Guid.Empty || input.EventId == Guid.Empty
+            || input.Position <= 0 || input.AppliedAt > clock.GetUtcNow())
+        {
+            return BadRequest();
+        }
+        // Each position stands alone. Never infer application of missing positions from a later receipt.
+        await using var cmd = db.CreateCommand("""
+            INSERT INTO identity_event_applications(product,position,event_id,receipt_id,applied_at)
+            SELECT product,stream_position,id,$4,$5 FROM identity_event_outbox
+            WHERE product=$1 AND stream_position=$2 AND id=$3 AND event_delivered_at_utc IS NOT NULL
+              AND occurred_at_utc<=$5 AND origin_product IS DISTINCT FROM product
+            ON CONFLICT DO NOTHING
+            """);
+        cmd.Parameters.AddWithValue(product);
+        cmd.Parameters.AddWithValue(input.Position);
+        cmd.Parameters.AddWithValue(input.EventId);
+        cmd.Parameters.AddWithValue(input.ReceiptId);
+        cmd.Parameters.AddWithValue(input.AppliedAt.ToUniversalTime());
+        if (await cmd.ExecuteNonQueryAsync(ct) == 1)
+        {
+            return NoContent();
+        }
+        cmd.CommandText = """
+            SELECT 1 FROM identity_event_applications
+            WHERE product=$1 AND position=$2 AND event_id=$3 AND receipt_id=$4 AND applied_at=$5
+            """;
+        return await cmd.ExecuteScalarAsync(ct) is null ? Conflict() : NoContent();
+    }
+}

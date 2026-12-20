@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "receiptId": { "type": "string", "format": "uuid" },
+    "eventId": { "type": "string", "format": "uuid" },
+    "position": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
+    "appliedAt": { "type": "string", "format": "date-time" },
+    "outcome": { "const": "applied" }
+  },
+  "required": ["receiptId", "eventId", "position", "appliedAt", "outcome"],
+  "additionalProperties": false
+}

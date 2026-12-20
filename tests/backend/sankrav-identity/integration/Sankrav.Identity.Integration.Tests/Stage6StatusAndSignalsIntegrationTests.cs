@@ -10,7 +10,6 @@ using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Domain.Enums;
-
 namespace Sankrav.Identity.Integration.Tests;
 
 [Collection(PostgresIntegrationGroup.Name)]
@@ -157,7 +156,6 @@ public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture
         var garageSigKey = (await creds.GetCredentialAsync(ServiceCredentialPurpose.ProductSignal, "garage", default)).Value;
         var retailStatusKey = (await creds.GetCredentialAsync(ServiceCredentialPurpose.StatusQuery, "retail", default)).Value;
         var garageStatusKey = (await creds.GetCredentialAsync(ServiceCredentialPurpose.StatusQuery, "garage", default)).Value;
-
         var actorId = Guid.Parse("20000000-0000-0000-0000-000000000001");
         var sub = actorId.ToString("D");
 
@@ -189,9 +187,7 @@ public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture
 
         Assert.Equal(HttpStatusCode.Conflict,
             (await PostSignalAsync(client, new Signal("sig-prot-1", sub, SignalTypes.ApplicationDisconnect), retailSigKey)).StatusCode);
-        var reviewResp = await PostSignalAsync(
-            client, new Signal("sig-rev-1", sub, SignalTypes.ReviewStatus, "case-42", "pending"), retailSigKey);
-        Assert.Equal(HttpStatusCode.OK, reviewResp.StatusCode);
+        await VerifyReviewResponsesAsync(db.DeployerConnectionString, client, actorId, retailSigKey, garageSigKey);
 
         await SeedSessionAndBindingAsync(
             db.DeployerConnectionString, new SessionSeed(actorId, "sid-shared-disc", "retail-web-local", "retail", 1));
@@ -213,6 +209,48 @@ public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture
         Assert.True(garageAfter.Items[0].Active);
 
         await AssertProtectionCannotBeClearedAsync(db.DeployerConnectionString, actorId);
+    }
+
+    private static async Task VerifyReviewResponsesAsync(
+        string owner, HttpClient client, Guid actorId, string retailSigKey, string garageSigKey)
+    {
+        var sub = actorId.ToString("D");
+        var caseId = Guid.NewGuid();
+        var reviewSignal = new Signal("sig-rev-1", sub, SignalTypes.ReviewStatus, caseId.ToString("D"), "Ready");
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostSignalAsync(client, reviewSignal, retailSigKey)).StatusCode);
+        await SeedReviewCaseAsync(owner, actorId, caseId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostSignalAsync(client, reviewSignal, garageSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostSignalAsync(client, reviewSignal, retailSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostSignalAsync(client, reviewSignal, retailSigKey)).StatusCode);
+        var hold = new ProductReviewResponse("sig-rev-2", sub, caseId.ToString("D"), "Blocked", 2);
+        Assert.Equal(HttpStatusCode.OK, (await PostReviewAsync(client, hold, retailSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostReviewAsync(client, hold, retailSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await PostReviewAsync(client, hold with { Id = "sig-rev-3", Status = "Ready", Revision = 1 }, retailSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await PostSignalAsync(client, reviewSignal with { Id = "legacy-ready" }, retailSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await PostReviewAsync(client, hold with { Status = "Ready" }, retailSigKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await PostReviewAsync(client, hold with { Id = "sig-rev-4", Status = "Ready", Revision = 3 }, retailSigKey)).StatusCode);
+    }
+
+    private static async Task SeedReviewCaseAsync(string cs, Guid actor, Guid id)
+    {
+        await using var connection = new NpgsqlConnection(cs);
+        await connection.OpenAsync();
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            WITH created AS (
+                INSERT INTO identity_cases(id,actor,kind,state,security_revision,created_at,updated_at)
+                VALUES ($1,$2,'closure','pending',1,now(),now()) RETURNING id
+            )
+            INSERT INTO identity_case_dependencies(case_id,product,status) SELECT id,'retail','Pending' FROM created
+
+            """;
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(actor);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     private static async Task AssertProtectionCannotBeClearedAsync(string cs, Guid actorId)
@@ -376,6 +414,9 @@ public sealed class Stage6StatusAndSignalsIntegrationTests(SharedPostgresFixture
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
         return await client.SendAsync(req);
     }
+
+    private static Task<HttpResponseMessage> PostReviewAsync(HttpClient client, ProductReviewResponse review, string token) =>
+        PostJsonAsync(client, "/api/v2/review-responses", JsonSerializer.Serialize(review, JsonSerializerOptions.Web), token);
 
     private static Task<HttpResponseMessage> PostSignalAsync(HttpClient client, Signal signal, string token) =>
         PostJsonAsync(client, "/api/v1/signals", JsonSerializer.Serialize(signal, ContractJson.Default.Signal), token);

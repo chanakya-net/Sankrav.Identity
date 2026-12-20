@@ -31,6 +31,23 @@ public sealed class OidcApplicationPolicyTests
                 "system:seed"),
             Now).Value;
 
+    [Theory]
+    [InlineData(false, false, null, InteractionOutcome.RequireMfaEnrollment)]
+    [InlineData(true, false, null, InteractionOutcome.RequireStepUp)]
+    [InlineData(true, true, null, InteractionOutcome.AllowIssue)]
+    [InlineData(false, false, "none", InteractionOutcome.RejectUnmetRequirements)]
+    public void MandatoryCustomerMfaRequiresActualSecondFactor(
+        bool enrolled,
+        bool verified,
+        string? prompt,
+        InteractionOutcome expected)
+    {
+        var state = new AuthenticatedCookieState(Guid.NewGuid(), "sid", Now,
+            verified ? ["password", "totp", "mfa"] : ["password"], 1, true, TwoFactorEnabled: enrolled);
+        var request = new InteractionRequest(prompt, null, [], false, null, null, MandatoryMfa: true);
+        Assert.Equal(expected, AuthorizationInteractionPolicy.Evaluate(request, state, Now));
+    }
+
     [Fact]
     public void SubjectAndSessionProviders_ReturnStableSubjectsAndDistinctSessions()
     {

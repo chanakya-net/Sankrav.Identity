@@ -1,0 +1,87 @@
+<section class="workspace">
+  <h2>{{ 'auditSearch.title' | transloco }}</h2>
+  <form (submit)="search($event)" (input)="store.clear()">
+    <fieldset [disabled]="store.busy()">
+      <label
+        >{{ 'auditSearch.from' | transloco }}
+        <input type="datetime-local" name="from" [value]="from" required />
+      </label>
+      <label
+        >{{ 'auditSearch.until' | transloco }}
+        <input type="datetime-local" name="until" [value]="until" required />
+      </label>
+      <label>{{ 'auditSearch.operator' | transloco }} <input name="operator" maxlength="50" /></label>
+      <label>{{ 'auditSearch.action' | transloco }} <input name="action" maxlength="80" /></label>
+      <label>{{ 'auditSearch.product' | transloco }} <input name="product" maxlength="128" /></label>
+      <label>{{ 'auditSearch.correlation' | transloco }} <input name="correlation" maxlength="36" /></label>
+      <label>{{ 'auditSearch.target' | transloco }} <input name="target" maxlength="36" /></label>
+      <label
+        >{{ 'auditSearch.outcome' | transloco }}
+        <select name="outcome">
+          <option value="">{{ 'auditSearch.any' | transloco }}</option>
+          <option value="recorded">{{ 'auditSearch.recorded' | transloco }}</option>
+          <option value="denied">{{ 'auditSearch.denied' | transloco }}</option>
+          <option value="legacy">{{ 'auditSearch.legacy' | transloco }}</option>
+        </select>
+      </label>
+      <button ibButton type="submit" [disabled]="store.busy()">{{ 'auditSearch.search' | transloco }}</button>
+    </fieldset>
+  </form>
+  @if (invalid()) {
+    <p role="alert">{{ 'auditSearch.invalid' | transloco }}</p>
+  }
+  @if (store.problem()) {
+    <p role="alert">{{ 'auditSearch.error' | transloco }}</p>
+  }
+  @if (store.filter()) {
+    <table>
+      <thead>
+        <tr>
+          <th>{{ 'auditSearch.timestamp' | transloco }}</th>
+          <th>{{ 'auditSearch.operator' | transloco }}</th>
+          <th>{{ 'auditSearch.action' | transloco }}</th>
+          <th>{{ 'auditSearch.outcome' | transloco }}</th>
+          <th>{{ 'auditSearch.reference' | transloco }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of store.items(); track item.id) {
+          <tr>
+            <td>{{ item.recorded }}</td>
+            <td>{{ item.operator }}</td>
+            <td>{{ item.action }}</td>
+            <td>{{ item.outcome }}</td>
+            <td>{{ item.id }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5">{{ 'auditSearch.empty' | transloco }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    @if (store.next()) {
+      <button ibButton type="button" [disabled]="store.busy()" (click)="next()">
+        {{ 'auditSearch.next' | transloco }}
+      </button>
+    }
+    @if (session.can('audit.export')) {
+      <label
+        >{{ 'auditSearch.reason' | transloco }}
+        <select #reason>
+          <option value="incident">{{ 'auditSearch.incident' | transloco }}</option>
+          <option value="compliance">{{ 'auditSearch.compliance' | transloco }}</option>
+          <option value="access_review">{{ 'auditSearch.accessReview' | transloco }}</option>
+        </select>
+      </label>
+      <button ibButton type="button" [disabled]="store.busy()" (click)="store.export(reason.value)">
+        {{ 'auditSearch.request' | transloco }}
+      </button>
+      @if (store.exportId(); as id) {
+        <p>
+          <a [href]="'/admin/v1/audit/exports/' + id" rel="noreferrer">{{ 'auditSearch.download' | transloco }}</a>
+        </p>
+      }
+    }
+  }
+</section>

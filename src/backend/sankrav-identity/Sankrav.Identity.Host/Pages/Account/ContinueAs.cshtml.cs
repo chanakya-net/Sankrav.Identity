@@ -24,6 +24,11 @@ public sealed class ContinueAsModel(
     public async Task<IActionResult> OnGetAsync()
     {
         var client = await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(client) is { } blocked)
+        {
+            return blocked;
+        }
+
         var active = ValidatedSession;
         if (active is null
             || client is null
@@ -42,6 +47,11 @@ public sealed class ContinueAsModel(
     public async Task<IActionResult> OnPostContinueAsync()
     {
         var client = await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(client) is { } blocked)
+        {
+            return blocked;
+        }
+
         var active = ValidatedSession;
         var (clientId, state) = ExtractAuthorizeClientAndState();
         if (active is null || client is null || string.IsNullOrWhiteSpace(clientId) || SafeReturnUrl is null)

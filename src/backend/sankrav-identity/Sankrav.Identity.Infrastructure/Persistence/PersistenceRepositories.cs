@@ -10,7 +10,11 @@ public sealed class EfUnitOfWork(IdentityDbContext dbContext) : IUnitOfWork
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken) =>
         dbContext.SaveChangesAsync(cancellationToken);
 
-    public bool IsConcurrencyConflict(Exception exception) => exception is DbUpdateConcurrencyException;
+    public bool IsConcurrencyConflict(Exception exception) =>
+        exception is DbUpdateConcurrencyException
+        || exception is DbUpdateException { InnerException: PostgresException error }
+            && error.SqlState == PostgresErrorCodes.UniqueViolation
+            && error.ConstraintName == "ux_mandatory_mfa_requires_enrollment";
 
     public bool IsWriteFailure(Exception exception) =>
         exception is DbUpdateException or PostgresException;

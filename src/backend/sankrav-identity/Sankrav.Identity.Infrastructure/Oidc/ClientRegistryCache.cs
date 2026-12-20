@@ -51,6 +51,29 @@ public sealed partial class ClientRegistryCache(
         return snapshot.ByClientId.TryGetValue(clientId.Trim(), out var found) ? found : null;
     }
 
+    public async ValueTask<ClientAdmission?> FindForAdmissionAsync(string clientId, CancellationToken cancellationToken)
+    {
+        if (await FindByClientIdAsync(clientId, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        // Keep unknown-client traffic bounded by the cache; observe committed control changes for known clients.
+        const string sql = $"""
+            SELECT {SelectColumns},
+                admission_held OR EXISTS(SELECT 1 FROM public.identity_feature_switches WHERE name='client_emergency_disable' AND enabled),
+                EXISTS(SELECT 1 FROM public.identity_feature_switches WHERE name='mfa_customer_mandatory' AND enabled)
+            FROM public.identity_client_registrations
+            WHERE client_id = @client_id
+            """;
+        await using var cmd = databaseFactory().CreateCommand(sql);
+        cmd.Parameters.AddWithValue("client_id", clientId.Trim());
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new ClientAdmission(ReadRegistration(reader), reader.GetBoolean(18), reader.GetBoolean(19))
+            : null;
+    }
+
     public async ValueTask<ClientRegistration?> FindByApplicationIdAsync(
         string applicationId,
         CancellationToken cancellationToken)
@@ -147,6 +170,9 @@ public sealed partial class ClientRegistryCache(
               UPDATE public.identity_client_registrations
               SET disabled = @disabled, updated_by = @actor, updated_at_utc = @now
               WHERE client_id = @client_id
+                AND (@disabled OR management_authority='seed' OR EXISTS (
+                  SELECT 1 FROM public.identity_registration_activations a
+                  WHERE a.client_id=@client_id AND a.revision=identity_client_registrations.active_revision))
               RETURNING {SelectColumns}
             ), audit AS (
               INSERT INTO public.account_audit (actor, method, outcome, recorded)

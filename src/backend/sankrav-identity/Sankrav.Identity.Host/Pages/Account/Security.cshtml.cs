@@ -21,6 +21,7 @@ public sealed class SecurityModel(
     public string? ProtectedEnrollmentToken { get; private set; }
     public IReadOnlyList<string>? ShownOnceRecoveryCodes { get; private set; }
     public string? StatusNotice { get; private set; }
+    public string? ResumeAuthorization => SafeReturnUrl;
 
     public async Task<IActionResult> OnGetAsync(
         DateTimeOffset? beforeTime = null,

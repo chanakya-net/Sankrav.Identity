@@ -76,4 +76,14 @@ CREATE OR REPLACE VIEW account_sms_budget AS
 REVOKE ALL ON account_sms_budget FROM PUBLIC, identity_host_runtime, identity_readonly_ops;
 GRANT SELECT, UPDATE ON account_sms_budget TO identity_worker_runtime;
 
+GRANT SELECT, INSERT ON public.identity_event_applications TO identity_host_runtime;
+GRANT SELECT, INSERT, UPDATE (label,sign_count,backed_up,revoked)
+    ON public.identity_passkey TO identity_host_runtime;
+GRANT SELECT, INSERT, DELETE ON public.identity_passkey_challenge TO identity_host_runtime;
+
+GRANT SELECT, INSERT, UPDATE ON public.identity_cases, public.identity_case_dependencies TO identity_host_runtime;
+
+GRANT SELECT ON public.identity_session_lifetime_policy, public.identity_registration_activations TO identity_host_runtime;
+GRANT SELECT, DELETE ON public.identity_mfa_recovery_requirements TO identity_host_runtime;
+
 COMMIT;

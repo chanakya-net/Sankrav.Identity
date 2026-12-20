@@ -26,28 +26,28 @@ public sealed partial class OperatorAdminTests
             {
                 PublicJwk = PublicKey("baseline")
             };
-            (await browser.PostAsJsonAsync("keys", seed)).EnsureSuccessStatusCode();
+            (await PostPlatformAsync(app, browser, "keys", seed)).EnsureSuccessStatusCode();
             await AgeKeyAsync(app, registry);
             var activate = await KeyCommandAsync(browser, prefix, "Next", "promote");
-            (await browser.PostAsJsonAsync("keys", activate)).EnsureSuccessStatusCode();
+            (await PostPlatformAsync(app, browser, "keys", activate)).EnsureSuccessStatusCode();
         }
         var next = new PlatformChange(Guid.NewGuid(), prefix + "rotation", "register-next", "Test rotation", "new")
         {
             PublicJwk = registry == "event" ? PublicKey("rotation") : null
         };
-        (await browser.PostAsJsonAsync("keys", next)).EnsureSuccessStatusCode();
+        (await PostPlatformAsync(app, browser, "keys", next)).EnsureSuccessStatusCode();
         var premature = await KeyCommandAsync(browser, prefix, "Next", "promote");
-        Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsJsonAsync("keys", premature)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostPlatformAsync(app, browser, "keys", premature)).StatusCode);
         await AgeKeyAsync(app, registry);
         var promote = await KeyCommandAsync(browser, prefix, "Next", "promote");
-        (await browser.PostAsJsonAsync("keys", promote)).EnsureSuccessStatusCode();
+        (await PostPlatformAsync(app, browser, "keys", promote)).EnsureSuccessStatusCode();
         var deny = await KeyCommandAsync(browser, prefix, "Current", "deny");
-        Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsJsonAsync("keys", deny)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostPlatformAsync(app, browser, "keys", deny)).StatusCode);
         var retire = await KeyCommandAsync(browser, prefix, "Previous", "retire");
-        Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsJsonAsync("keys", retire)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostPlatformAsync(app, browser, "keys", retire)).StatusCode);
         await AgeKeyAsync(app, registry);
         retire = await KeyCommandAsync(browser, prefix, "Previous", "retire");
-        (await browser.PostAsJsonAsync("keys", retire)).EnsureSuccessStatusCode();
+        (await PostPlatformAsync(app, browser, "keys", retire)).EnsureSuccessStatusCode();
 
         var replace = next with
         {
@@ -55,10 +55,10 @@ public sealed partial class OperatorAdminTests
             OperationId = Guid.NewGuid(),
             PublicJwk = registry == "event" ? PublicKey("replacement") : null
         };
-        (await browser.PostAsJsonAsync("keys", replace)).EnsureSuccessStatusCode();
+        (await PostPlatformAsync(app, browser, "keys", replace)).EnsureSuccessStatusCode();
         await AgeKeyAsync(app, registry);
         deny = await KeyCommandAsync(browser, prefix, "Current", "deny");
-        (await browser.PostAsJsonAsync("keys", deny with { Replacement = "replacement" })).EnsureSuccessStatusCode();
+        (await PostPlatformAsync(app, browser, "keys", deny with { Replacement = "replacement" })).EnsureSuccessStatusCode();
         var current = await KeyCommandAsync(browser, prefix, "Current", "deny");
         Assert.Equal(prefix + "replacement", current.Id);
     }
@@ -77,7 +77,7 @@ public sealed partial class OperatorAdminTests
             {
                 PublicJwk = payload
             };
-            Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsJsonAsync("keys", cmd)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await PostPlatformAsync(app, browser, "keys", cmd)).StatusCode);
         }
         Assert.DoesNotContain("event-x", await browser.GetStringAsync("keys"), StringComparison.Ordinal);
     }

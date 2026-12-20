@@ -45,13 +45,29 @@ fi
 
 count_tables() {
   docker exec -i "$1" psql -XAtq -U identity_deployer -d sankrav_identity -v ON_ERROR_STOP=1 <<'SQL'
-SELECT format('SELECT %L, count(*) FROM public.%I', tablename, tablename)
-FROM pg_tables WHERE schemaname='public' ORDER BY tablename
+SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname||'.'||tablename, schemaname, tablename)
+FROM pg_tables WHERE schemaname IN ('public','admin') ORDER BY schemaname,tablename
+\gexec
+SQL
+}
+
+# Compare ordered, content-sensitive evidence in a quiescent rehearsal, not only row counts.
+decision_fingerprint() {
+  docker exec -i "$1" psql -XAtq -U identity_deployer -d sankrav_identity -v ON_ERROR_STOP=1 <<'SQL' | openssl dgst -sha256
+SET TIME ZONE 'UTC';
+SELECT format('SELECT %L,encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex'') AS fingerprint FROM %I.%I t ORDER BY fingerprint',
+              schemaname||'.'||tablename, schemaname, tablename)
+FROM pg_tables WHERE (schemaname='admin' AND tablename IN ('operator_account','session_decision','audit','operator_proposal'))
+ OR (schemaname='public' AND tablename IN ('identity_session_tombstones','identity_cases','identity_case_dependencies',
+     'identity_client_registrations','identity_session_lifetime_policy','identity_mfa_recovery_requirements',
+     'identity_event_applications','identity_product_stream_counters'))
+ORDER BY schemaname,tablename
 \gexec
 SQL
 }
 
 BASELINE_COUNTS="$(count_tables "$LIVE_PG")"
+BASELINE_DECISIONS="$(decision_fingerprint "$LIVE_PG")"
 BASELINE_SUMMARY="$(docker exec "${LIVE_PG}" psql -U identity_readonly_ops -d sankrav_identity -tA -c \
   "SELECT concat_ws(',', total_accounts, registered_clients, feature_switch_count, key_reference_count, captured_delivery_count) FROM public.identity_ops_health_summary")"
 BASELINE_MIGRATION="$(docker exec "${LIVE_PG}" psql -U identity_readonly_ops -d sankrav_identity -tA -c \
@@ -175,6 +191,12 @@ docker exec -i "${RESTORE_PG}" psql -U postgres -d sankrav_identity -v ON_ERROR_
   -v ops_password="${IDENTITY_OPS_PASSWORD:-local-dev-ops-password}" \
   < "${REPO_ROOT}/scripts/db/bootstrap-roles.sql" >/dev/null
 
+# Restored Admin grants need their original role names. Never permit interactive Admin sign-in on a rehearsal target.
+docker exec -i "$RESTORE_PG" psql -Xq -U postgres -d sankrav_identity -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE identity_admin_runtime NOLOGIN NOINHERIT;
+CREATE ROLE identity_operator_auth NOLOGIN NOINHERIT;
+SQL
+
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:IDENTITY_BACKUP_PASSPHRASE -in "${BACKUP_FILE}" \
   | docker exec -i "${RESTORE_PG}" psql -U postgres -d sankrav_identity -v ON_ERROR_STOP=1 >/dev/null
 
@@ -182,7 +204,12 @@ docker exec -i "${RESTORE_PG}" psql -U identity_deployer -d sankrav_identity -v 
   < "${REPO_ROOT}/scripts/db/post-migration-grants.sql" >/dev/null
 
 if [[ "$(count_tables "$RESTORE_PG")" != "$BASELINE_COUNTS" ]]; then
-  echo "Restored public table counts differ. Repeat against a quiescent source." >&2
+  echo "Restored provider or operator table counts differ. Repeat against a quiescent source." >&2
+  exit 1
+fi
+
+if [[ "$(decision_fingerprint "$RESTORE_PG")" != "$BASELINE_DECISIONS" ]]; then
+  echo "Decision history differs. Keep traffic closed and reconcile against independent evidence." >&2
   exit 1
 fi
 

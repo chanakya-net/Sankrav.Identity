@@ -1,6 +1,7 @@
 using ErrorOr;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Sankrav.Identity.Infrastructure.Portal;
 using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Domain.Common.Errors;
 
@@ -14,8 +15,8 @@ internal sealed class SessionExpirySweeper(
     // Exactly 1 DB round trip per bounded chunk using partial index ix_identity_provider_sessions_active_expiry.
     // Locks AspNetUsers + session rows via FOR UPDATE OF u, ps SKIP LOCKED BEFORE applying LIMIT @batch_size so
     // a locked user holding many old expired sessions never stalls the sweep and cannot deadlock with SignOutEverywhere.
-    internal const string ExpireDueSessionsSql = """
-        WITH due AS MATERIALIZED (
+    internal const string ExpireDueSessionsSql = $"""
+        WITH natural_due AS MATERIALIZED (
           SELECT ps.ctid AS row_ctid
           FROM public.identity_provider_sessions ps
           JOIN public."AspNetUsers" u ON u."Id" = ps.actor
@@ -24,6 +25,23 @@ internal sealed class SessionExpirySweeper(
           ORDER BY LEAST(ps.idle_expires_at_utc, ps.absolute_expires_at_utc) ASC
           LIMIT @batch_size
           FOR UPDATE OF u, ps SKIP LOCKED
+        ), policy_due AS MATERIALIZED (
+          SELECT ps.ctid AS row_ctid
+          FROM public.identity_provider_sessions ps
+          JOIN public."AspNetUsers" u ON u."Id" = ps.actor
+          WHERE ps.revoked_at_utc IS NULL
+            AND LEAST(ps.idle_expires_at_utc, ps.absolute_expires_at_utc) > @now
+            -- Only sessions created before the next generation could have inherited an older, stricter policy.
+            AND ps.created_at_utc <= (
+              SELECT max(least(next_generation, @now - make_interval(hours => max_age_hours)))
+              FROM (SELECT max_age_hours, lead(effective_at) OVER (ORDER BY effective_at,generation) AS next_generation
+                    FROM public.identity_session_lifetime_policy) history)
+            AND ({SessionLifetimePolicySql.Expiry}) <= @now
+          ORDER BY ps.created_at_utc
+          LIMIT (@batch_size - (SELECT count(*) FROM natural_due))
+          FOR UPDATE OF u, ps SKIP LOCKED
+        ), due AS (
+          SELECT row_ctid FROM natural_due UNION ALL SELECT row_ctid FROM policy_due
         ), revoked AS (
           UPDATE public.identity_provider_sessions ps
           SET revoked_at_utc = @now,

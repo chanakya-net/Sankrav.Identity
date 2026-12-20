@@ -6,18 +6,20 @@ internal static class WorkspaceQueries
 {
     private const string Clients = """
         SELECT client_id,display_name,product || ' / ' || platform,
-            CASE WHEN disabled THEN 'Disabled' ELSE 'Enabled' END,
+            CASE WHEN disabled THEN 'Disabled' WHEN admission_held THEN 'Admission held' ELSE 'Enabled' END,
             concat_ws(E'\n', 'Client ' || client_id, 'Owner ' || owner, environment || ' / ' || client_type,
+                'Authority ' || management_authority, 'Published revision ' || active_revision,
                 'Redirects ' || array_to_string(redirect_uris, ', '), 'Logout ' || array_to_string(logout_uris, ', '),
                 'Back-channel ' || backchannel_logout_uri, 'Events ' || event_endpoint_uri, 'Scopes ' || array_to_string(scopes, ', ')),
-            xmin::text,ARRAY[CASE WHEN disabled THEN 'enable' ELSE 'disable' END]
+            xmin::text,ARRAY[CASE WHEN disabled THEN 'enable' ELSE 'disable' END,
+                CASE WHEN admission_held THEN 'release' ELSE 'hold' END]
         FROM identity_client_registrations ORDER BY product, client_id
         """;
 
     private const string Switches = """
         SELECT name,replace(name,'_',' '),updated_by, CASE WHEN enabled THEN 'On' ELSE 'Off' END,
             description || E'\nUpdated ' || updated_at_utc::text, xmin::text,
-            CASE WHEN name IN ('sms_delivery','event_delivery','mfa_enrollment_available')
+            CASE WHEN name IN ('sms_delivery','event_delivery','mfa_enrollment_available','client_emergency_disable')
             THEN ARRAY[CASE WHEN enabled THEN 'disable' ELSE 'enable' END] ELSE ARRAY[]::text[] END
         FROM identity_feature_switches ORDER BY name
         """;

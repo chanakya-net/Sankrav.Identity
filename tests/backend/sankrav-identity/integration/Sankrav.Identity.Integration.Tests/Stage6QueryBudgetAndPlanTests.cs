@@ -105,7 +105,6 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
         var now = DateTimeOffset.UtcNow;
         var actorId = Guid.Parse("20000000-0000-0000-0000-000000000001");
         await SeedStage6VolumeAsync(db.DeployerConnectionString, actorId, now);
-
         await ExplainHostPlansAsync(db.HostRuntimeConnectionString, actorId, now);
         await ExplainWorkerPlansAsync(db.WorkerRuntimeConnectionString, now);
     }
@@ -196,6 +195,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(expiryPlan, GrowingTables));
         Assert.Contains("ix_identity_provider_sessions_active_expiry", expiryPlan, StringComparison.Ordinal);
 
+        Assert.Contains("ix_provider_unrevoked_created", expiryPlan, StringComparison.Ordinal);
         await ExplainHostMutationPlansAsync(hostConn, hostTx, actorId, now);
         await hostTx.RollbackAsync();
     }
@@ -211,6 +211,8 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
             cmd.Parameters.AddWithValue("signal_type", SignalTypes.ProtectedBusinessHistoryEstablished);
             cmd.Parameters.AddWithValue("case_id", NpgsqlDbType.Varchar, DBNull.Value);
             cmd.Parameters.AddWithValue("review_status", NpgsqlDbType.Varchar, DBNull.Value);
+            cmd.Parameters.AddWithValue("review_revision", NpgsqlDbType.Bigint, DBNull.Value);
+            cmd.Parameters.AddWithValue("final_attempt", false);
             cmd.Parameters.AddWithValue("now", now);
             cmd.Parameters.AddWithValue("audit_accepted", "accepted:retail:plan");
             cmd.Parameters.AddWithValue("audit_conflict", "conflict:retail:plan");
@@ -400,11 +402,9 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private static async Task SeedStage6VolumeAsync(string cs, Guid actorId, DateTimeOffset now)
-    {
-        await using var conn = new NpgsqlConnection(cs);
-        await conn.OpenAsync();
-        const string sql = """
+    private const string VolumeSql = """
+            INSERT INTO identity_session_lifetime_policy(max_age_hours,effective_at)
+            VALUES (1,@now-interval '10 days'),(2160,@now-interval '5 days');
             INSERT INTO public."AspNetUsers"
               ("Id","UserName","NormalizedUserName","Email","NormalizedEmail","EmailConfirmed",
                "PhoneNumberConfirmed","TwoFactorEnabled","LockoutEnabled","AccessFailedCount",
@@ -414,7 +414,6 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
               's6vol-'||g||'@sankrav.test','S6VOL-'||g||'@SANKRAV.TEST',
               true,false,false,true,0,'S6-'||g,'C6-'||g,1,'Vol '||g,@now,'active'
             FROM generate_series(1, 2000) g ON CONFLICT DO NOTHING;
-
             INSERT INTO public.identity_product_links (product, actor, state, linked_at_utc, protected_history, updated_at_utc)
             SELECT 'retail', ('60000000-0000-0000-0000-'||lpad(to_hex(g),12,'0'))::uuid, 'active', @now, false, @now
             FROM generate_series(1, 2000) g ON CONFLICT (product, actor) DO NOTHING;
@@ -423,17 +422,15 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
             INSERT INTO public.identity_signal_receipts (product, signal_id, actor, signal_type, received_at_utc)
             SELECT 'retail', 'vol-sig-' || g, ('60000000-0000-0000-0000-'||lpad(to_hex(g),12,'0'))::uuid, 'LinkEstablished', @now
             FROM generate_series(1, 2000) g ON CONFLICT (product, signal_id) DO NOTHING;
-
             INSERT INTO public.identity_provider_sessions
               (session_id, actor, auth_time_utc, amr, mode, device_label, created_at_utc, last_seen_at_utc,
                idle_expires_at_utc, absolute_expires_at_utc, security_revision)
             SELECT 'vol-s6-sid-' || g,
               CASE WHEN g <= 2 THEN @a ELSE ('60000000-0000-0000-0000-'||lpad(to_hex(g),12,'0'))::uuid END,
               @now, ARRAY['password']::text[], 'remembered', 'Vol ' || g,
-              @now, @now, @now + interval '14 days', @now + interval '90 days', 1
+              @now-interval '3 days', @now, @now + interval '14 days', @now + interval '90 days', 1
             FROM generate_series(1, 2000) AS g
             ON CONFLICT (session_id) DO NOTHING;
-
             INSERT INTO public.identity_session_client_bindings
               (session_id, client_id, product, subject, auth_time_utc, amr, security_revision,
                logout_delivery_needed, created_at_utc, last_issued_at_utc)
@@ -442,7 +439,6 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
               @now, 'password', 1, true, @now, @now
             FROM generate_series(1, 2000) AS g
             ON CONFLICT (session_id, client_id) DO NOTHING;
-
             INSERT INTO public.identity_event_outbox
               (id, product, stream_position, actor, event_type, occurred_at_utc, payload_version,
                payload_json, priority, status, attempts, next_attempt_at_utc, delivered_at_utc)
@@ -453,15 +449,12 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
               @now,
               CASE WHEN g <= 29980 THEN @now - interval '10 days' ELSE NULL END
             FROM generate_series(1, 30000) AS g;
-
             INSERT INTO public.identity_product_stream_counters (product, last_position, updated_at_utc)
             VALUES ('retail', 30001, @now)
             ON CONFLICT (product) DO UPDATE SET last_position = 30001, updated_at_utc = @now;
-
             INSERT INTO public.identity_session_tombstones (session_id, actor, revoked_at_utc, retain_until_utc)
             SELECT 'vol-tomb-' || g, @a, @now - interval '40 days', @now - interval '1 day'
             FROM generate_series(1, 2000) AS g ON CONFLICT (session_id) DO NOTHING;
-
             INSERT INTO public.identity_session_tombstones (session_id, actor, revoked_at_utc, retain_until_utc)
             VALUES ('vol-s6-sid-1', @a, @now - interval '1 hour', @now + interval '36 days') ON CONFLICT (session_id) DO NOTHING;
             INSERT INTO public.identity_event_outbox
@@ -475,7 +468,12 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
                     public.identity_signal_receipts, public.identity_event_outbox,
                     public.identity_session_tombstones;
             """;
-        await using var cmd = new NpgsqlCommand(sql, conn);
+
+    private static async Task SeedStage6VolumeAsync(string cs, Guid actorId, DateTimeOffset now)
+    {
+        await using var conn = new NpgsqlConnection(cs);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(VolumeSql, conn);
         cmd.Parameters.AddWithValue("a", actorId);
         cmd.Parameters.AddWithValue("now", now);
         await cmd.ExecuteNonQueryAsync();

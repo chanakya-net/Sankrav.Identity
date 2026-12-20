@@ -178,7 +178,7 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
         await using (var readSwitches = new NpgsqlCommand("SELECT count(*) FROM public.identity_feature_switches", conn))
         {
             var count = Convert.ToInt64(await readSwitches.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Equal(7, count);
+            Assert.Equal(8, count);
         }
 
         foreach (var forbiddenTable in new[] { "account_factor", "account_recovery_code", "identity_provider_sessions" })

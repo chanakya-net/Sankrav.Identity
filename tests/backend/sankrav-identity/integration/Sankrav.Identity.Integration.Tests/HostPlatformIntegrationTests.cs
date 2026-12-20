@@ -445,7 +445,8 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
         await seeder.SeedFixturesAsync("kid-local-2026-01", CancellationToken.None);
         QueryBudgets.AssertWithinBudget("SeedFixturesBatch", counter.Count, QueryBudgets.SeedBatchTotal);
 
-        Assert.Equal(7, await context.FeatureSwitches.CountAsync());
+        Assert.Equal(8, await context.FeatureSwitches.CountAsync());
+        Assert.False(await context.FeatureSwitches.AnyAsync(item => item.Name == "recovery_activation" && item.Enabled));
         Assert.Equal(1, await context.KeyReferences.CountAsync());
         Assert.Equal(3, await context.Users.CountAsync());
 

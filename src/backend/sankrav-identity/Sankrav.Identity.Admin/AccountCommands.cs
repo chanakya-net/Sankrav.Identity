@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -53,14 +54,7 @@ internal sealed class AccountCommands(
         await using var connection = await database.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
         // Serialize logout, repeated operation IDs, the closure switch and finally the provider subject.
-        await using var guard = connection.CreateCommand();
-        guard.CommandText = """
-            SELECT 1 FROM admin.session
-            WHERE id=$1 AND operator_name=$2 AND revoked IS NULL AND created>now()-interval '5 minutes' FOR UPDATE
-            """;
-        guard.Parameters.AddWithValue(actor.SessionId);
-        guard.Parameters.AddWithValue(actor.Name);
-        if (await guard.ExecuteScalarAsync(ct) is null)
+        if (!actor.Global || !await actor.LockGrantAsync(connection, "users." + action, ct))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -73,14 +67,9 @@ internal sealed class AccountCommands(
         {
             return prior;
         }
-        if (action == "close")
+        if (action == "close" || !await actor.LockProofAsync(connection, "users." + action, input.OperationId, Intent(input), ct))
         {
-            await using var gate = connection.CreateCommand();
-            gate.CommandText = "SELECT enabled FROM identity_feature_switches WHERE name='closure_processing' FOR SHARE";
-            if (await gate.ExecuteScalarAsync(ct) is not true)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
         await using var target = connection.CreateCommand();
         target.CommandText = "SELECT security_revision FROM public.\"AspNetUsers\" WHERE \"Id\"=$1 FOR UPDATE";
@@ -98,6 +87,10 @@ internal sealed class AccountCommands(
         await tx.CommitAsync(ct);
         return result ?? Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
+
+    internal static string Intent(AccountChange input) => OperatorContext.CommandIntent(
+        "users", input.Id.ToString("D"), input.Revision.ToString(CultureInfo.InvariantCulture),
+        input.Action, input.Reason, input.ContactId?.ToString("D"));
 
     private async Task<bool> ChangeLockedAccountAsync(NpgsqlConnection connection, AccountChange input, CancellationToken ct)
     {
@@ -145,6 +138,10 @@ internal sealed class AccountCommands(
 
     private async Task<IResult> ReceiptAsync(Guid operationId, CancellationToken ct)
     {
+        if (!actor.Global)
+        {
+            return Results.StatusCode(403);
+        }
         await using var connection = await database.OpenConnectionAsync(ct);
         return await ReadReceiptAsync(connection, operationId, null, ct) ?? Results.NotFound();
     }

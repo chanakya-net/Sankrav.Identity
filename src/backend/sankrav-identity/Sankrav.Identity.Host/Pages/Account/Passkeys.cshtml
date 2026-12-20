@@ -1,0 +1,38 @@
+@page
+@model PasskeysModel
+@{
+    ViewData["Title"] = Model.T("security.passkeys.heading");
+}
+<section class="card" id="passkeys">
+    @if (!Model.Login)
+    {
+        @foreach (var item in Model.Credentials)
+        {
+            <form method="post" asp-page-handler="Manage">
+                <input type="hidden" name="id" value="@item.Id" />
+                <label>@Model.T("passkey.name") <input name="label" value="@item.Label" maxlength="48" required /></label>
+                <button type="submit">@Model.T("passkey.rename")</button>
+                <button type="submit" name="remove" value="true" class="btn-secondary">@Model.T("security.methods.remove")</button>
+            </form>
+        }
+    }
+    @if (Model.Login || Model.CanEnroll)
+    {
+        <form method="post" asp-page-handler="Finish" asp-route-returnUrl="@Model.ReturnUrl" data-passkey>
+            <input type="hidden" name="login" value="@(Model.Login ? "true" : "false")" />
+            <input type="hidden" name="credential" />
+            @if (!Model.Login)
+            {
+                <label>@Model.T("passkey.name") <input name="label" maxlength="48" autocomplete="off" required /></label>
+            }
+            <button type="submit" disabled>@Model.T(Model.Login ? "passkey.login" : "passkey.add")</button>
+            <p role="alert" hidden>@Model.T("passkey.failure")</p>
+        </form>
+    }
+    <a asp-page="@(Model.Login ? "/Account/SignIn" : "/Account/Security")" asp-route-returnUrl="@Model.ReturnUrl">
+        @Model.T("continue.cancel")
+    </a>
+</section>
+@section Scripts {
+    <script src="/passkeys.js" defer></script>
+}

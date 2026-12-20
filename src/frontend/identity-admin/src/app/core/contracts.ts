@@ -1,5 +1,9 @@
 export interface Operator {
   name: string;
+  id?: string;
+  version?: string;
+  sessionId?: string;
+  productScopes?: string[];
   environment: string;
   grants: string[];
   csrf: string;
@@ -37,7 +41,16 @@ export interface Receipt {
   delivery: 'pending' | 'acknowledged' | 'none';
 }
 
-export type Workspace = 'users' | 'applications' | 'audit' | 'settings' | 'events' | 'keys';
+export type Workspace =
+  | 'users'
+  | 'applications'
+  | 'audit'
+  | 'settings'
+  | 'events'
+  | 'keys'
+  | 'operators'
+  | 'roles'
+  | 'cases';
 export interface Row {
   id: string;
   title: string;
@@ -68,6 +81,14 @@ export class RequestFailure extends Error {
   }
 }
 export abstract class AdminApi {
+  abstract request<T>(path: string, data?: object): Promise<T>;
+  abstract stepUp(
+    password: string,
+    code: string,
+    grant: string,
+    operationId: string,
+    intent: string,
+  ): Promise<Operator>;
   abstract session(): Promise<Operator>;
   abstract login(name: string, password: string, code: string): Promise<Operator>;
   abstract logout(): Promise<void>;

@@ -14,7 +14,7 @@ internal sealed class SignalStore(
     // Exactly 1 round trip for every signal outcome (new, idempotent retry, conflict, not linked).
     internal const string ProcessSignalSql = """
         WITH existing_receipt AS (
-          SELECT product, signal_id, actor, signal_type, case_id, review_status
+          SELECT product, signal_id, actor, signal_type, case_id, review_status, review_revision
           FROM public.identity_signal_receipts
           WHERE product = @product AND signal_id = @signal_id
         ), receipt_match AS (
@@ -26,6 +26,7 @@ internal sealed class SignalStore(
                 AND er.signal_type = @signal_type
                 AND er.case_id IS NOT DISTINCT FROM @case_id
                 AND er.review_status IS NOT DISTINCT FROM @review_status
+                AND er.review_revision IS NOT DISTINCT FROM @review_revision
             ) AS matches
         ), subject AS (
           SELECT u."Id" AS actor, u."Status" AS status, u.security_revision
@@ -39,6 +40,19 @@ internal sealed class SignalStore(
           JOIN subject s ON l.actor = s.actor
           WHERE l.product = @product
           FOR UPDATE OF l
+        ), review_scope AS MATERIALIZED (
+          SELECT c.id, d.status, d.product_revision
+          FROM public.identity_cases c
+          JOIN subject s ON s.actor=c.actor
+          JOIN public.identity_case_dependencies d ON d.case_id=c.id AND d.product=@product
+          WHERE @signal_type='ReviewStatus' AND c.id::text=@case_id AND c.kind='closure'
+            AND c.state IN ('pending','review','blocked','approved')
+          FOR UPDATE OF c,d
+        ), open_review AS (
+          SELECT * FROM review_scope
+          WHERE (@review_revision IS NOT NULL AND @review_revision > COALESCE(product_revision,0))
+             OR (@review_revision IS NULL AND (
+                 product_revision IS NULL OR (product_revision=0 AND @review_status IN ('Blocked','Pending'))))
         ), authorized AS (
           SELECT s.actor, s.status, s.security_revision
           FROM subject s
@@ -56,14 +70,26 @@ internal sealed class SignalStore(
                  ))
              OR (@signal_type IN ('ProtectedBusinessHistoryEstablished', 'ApplicationDisconnect')
                  AND EXISTS (SELECT 1 FROM current_link cl WHERE cl.state = 'active'))
-             OR (@signal_type = 'ReviewStatus' AND EXISTS (SELECT 1 FROM current_link))
+             OR (@signal_type = 'ReviewStatus' AND EXISTS (SELECT 1 FROM open_review))
         ), inserted_receipt AS (
           INSERT INTO public.identity_signal_receipts
-            (product, signal_id, actor, signal_type, case_id, review_status, received_at_utc)
-          SELECT @product, @signal_id, a.actor, @signal_type, @case_id, @review_status, @now
+            (product, signal_id, actor, signal_type, case_id, review_status, review_revision, received_at_utc)
+          SELECT @product, @signal_id, a.actor, @signal_type, @case_id, @review_status, @review_revision, @now
           FROM authorized a
           ON CONFLICT (product, signal_id) DO NOTHING
           RETURNING actor
+        ), review_updated AS (
+          UPDATE public.identity_case_dependencies d SET status=@review_status, product_revision=COALESCE(@review_revision,0)
+          FROM inserted_receipt ir,open_review r
+          WHERE d.case_id=r.id AND d.product=@product
+          RETURNING d.case_id
+        ), case_updated AS (
+          UPDATE public.identity_cases c SET version=c.version+1,updated_at=@now,
+            state=CASE WHEN @review_status='Blocked' OR EXISTS (
+                SELECT 1 FROM identity_case_dependencies d WHERE d.case_id=c.id AND d.product<>@product AND d.status='Blocked'
+              ) THEN 'blocked'
+              WHEN c.state IN ('approved','blocked') THEN 'review' ELSE c.state END
+          FROM review_updated r WHERE c.id=r.case_id
         ), link_upserted AS (
           INSERT INTO public.identity_product_links
             (product, actor, state, linked_at_utc, disconnected_at_utc, protected_history, protected_at_utc, updated_at_utc)
@@ -133,7 +159,8 @@ internal sealed class SignalStore(
             @now
           FROM receipt_match rm
           WHERE (rm.existed AND NOT rm.matches)
-             OR (NOT rm.existed AND NOT EXISTS (SELECT 1 FROM inserted_receipt))
+             OR (NOT rm.existed AND NOT EXISTS (SELECT 1 FROM inserted_receipt)
+                 AND (@final_attempt OR (NOT EXISTS (SELECT 1 FROM authorized) AND NOT EXISTS (SELECT 1 FROM review_scope))))
         )
         SELECT
           CASE
@@ -141,15 +168,29 @@ internal sealed class SignalStore(
             WHEN rm.existed AND NOT rm.matches THEN 'conflict'
             WHEN EXISTS (SELECT 1 FROM inserted_receipt) THEN 'committed'
             WHEN EXISTS (SELECT 1 FROM authorized) THEN 'race'
+            WHEN EXISTS (SELECT 1 FROM review_scope) THEN CASE WHEN @final_attempt THEN 'conflict' ELSE 'race' END
             ELSE 'not_linked'
           END AS outcome
         FROM receipt_match rm
         """;
 
-    public async Task<ErrorOr<Receipt>> ProcessAsync(
-        string product,
-        Signal signal,
-        CancellationToken cancellationToken)
+    public Task<ErrorOr<Receipt>> ProcessAsync(string product, Signal signal, CancellationToken cancellationToken) =>
+        ProcessInternalAsync(product, signal, null, cancellationToken);
+
+    public Task<ErrorOr<Receipt>> ProcessReviewAsync(
+        string product, ProductReviewResponse response, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.Revision <= 0)
+        {
+            return Task.FromResult<ErrorOr<Receipt>>(Errors.Events.SignalInvalid);
+        }
+        var signal = new Signal(response.Id, response.Sub, SignalTypes.ReviewStatus, response.CaseId, response.Status);
+        return ProcessInternalAsync(product, signal, response.Revision, cancellationToken);
+    }
+
+    private async Task<ErrorOr<Receipt>> ProcessInternalAsync(
+        string product, Signal signal, long? reviewRevision, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(signal);
         var validationError = ValidateSignal(product, signal, out var actorId);
@@ -162,10 +203,11 @@ internal sealed class SignalStore(
         var now = clock.GetUtcNow();
         try
         {
-            var outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, now, cancellationToken);
+            var attempt = new SignalAttempt(now, reviewRevision, Final: false);
+            var outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, attempt, cancellationToken);
             if (string.Equals(outcome, "race", StringComparison.Ordinal))
             {
-                outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, now, cancellationToken);
+                outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, attempt with { Final = true }, cancellationToken);
             }
 
             return outcome switch
@@ -181,11 +223,13 @@ internal sealed class SignalStore(
         }
     }
 
+    private sealed record SignalAttempt(DateTimeOffset Now, long? ReviewRevision, bool Final);
+
     private async Task<string?> ExecuteOnceAsync(
         string normalizedProduct,
         Signal signal,
         Guid actorId,
-        DateTimeOffset now,
+        SignalAttempt attempt,
         CancellationToken cancellationToken)
     {
         await using var cmd = database.CreateCommand(ProcessSignalSql);
@@ -195,7 +239,9 @@ internal sealed class SignalStore(
         cmd.Parameters.AddWithValue("signal_type", signal.Type);
         cmd.Parameters.AddWithValue("case_id", NpgsqlDbType.Varchar, (object?)signal.CaseId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("review_status", NpgsqlDbType.Varchar, (object?)signal.Status ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("review_revision", NpgsqlDbType.Bigint, (object?)attempt.ReviewRevision ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("final_attempt", attempt.Final);
+        cmd.Parameters.AddWithValue("now", attempt.Now);
         cmd.Parameters.AddWithValue("audit_accepted", Truncate($"accepted:{normalizedProduct}:{signal.Type}", 120));
         cmd.Parameters.AddWithValue("audit_conflict", Truncate($"conflict:{normalizedProduct}:{signal.Type}", 120));
         cmd.Parameters.AddWithValue("audit_denied", Truncate($"denied:{normalizedProduct}:{signal.Type}", 120));
@@ -219,8 +265,8 @@ internal sealed class SignalStore(
             or SignalTypes.ProtectedBusinessHistoryEstablished
             or SignalTypes.ApplicationDisconnect when signal.CaseId is null && signal.Status is null => null,
             SignalTypes.ReviewStatus
-                when !string.IsNullOrWhiteSpace(signal.CaseId) && signal.CaseId.Length <= 128
-                && !string.IsNullOrWhiteSpace(signal.Status) && signal.Status.Length <= 128 => null,
+                when Guid.TryParseExact(signal.CaseId, "D", out _)
+                && signal.Status is "Pending" or "Ready" or "Blocked" => null,
             _ => Errors.Events.SignalInvalid,
         };
     }

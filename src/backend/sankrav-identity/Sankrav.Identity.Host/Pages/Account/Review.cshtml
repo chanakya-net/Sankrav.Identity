@@ -38,4 +38,28 @@
     <h2 id="whole-account-heading">@Model.T("review.whole_account.title")</h2>
     <p>@Model.T("review.whole_account.body")</p>
     <p class="notice">@Model.T("review.whole_account.note")</p>
+    <form method="post" asp-page-handler="Submit">
+        <input type="hidden" name="kind" value="closure" />
+        <button type="submit" id="submit-review">@Model.T("review.submit")</button>
+    </form>
 </section>
+
+<section class="card">
+    <h2>@Model.T("review.recovery")</h2>
+    <form method="post" asp-page-handler="Submit">
+        <input type="hidden" name="kind" value="lost_factor" />
+        <button type="submit">@Model.T("review.submit")</button>
+    </form>
+</section>
+@foreach (var item in Model.OpenCases)
+{
+    <section class="card">
+        <h2>@Model.T(item.Kind == "closure" ? "review.whole_account.title" : "review.recovery")</h2>
+        <p>@Model.T($"review.state.{item.State}")</p>
+        <form method="post" asp-page-handler="Withdraw">
+            <input type="hidden" name="id" value="@item.Id" />
+            <input type="hidden" name="version" value="@item.Version" />
+            <button type="submit">@Model.T("review.withdraw")</button>
+        </form>
+    </section>
+}

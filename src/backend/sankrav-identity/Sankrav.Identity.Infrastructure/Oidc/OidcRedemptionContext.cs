@@ -5,6 +5,8 @@ using NpgsqlTypes;
 using OpenIddict.EntityFrameworkCore.Models;
 using Sankrav.Identity.Application.Oidc;
 
+using Sankrav.Identity.Infrastructure.Portal;
+
 namespace Sankrav.Identity.Infrastructure.Oidc;
 
 public sealed record AccountRedemptionSnapshot(
@@ -116,8 +118,30 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
         LIMIT 1;
         """;
 
-    public const string ConditionalConsumeAndBindSql = """
-        WITH consumed AS (
+    public const string ConditionalConsumeAndBindSql = $"""
+        WITH active_subject AS MATERIALIZED (
+          SELECT "Id" FROM public."AspNetUsers"
+          WHERE "Id" = @subject AND "Status" = 'active' AND security_revision = @expected_revision
+          FOR SHARE
+        ), active_session AS MATERIALIZED (
+          SELECT ps.session_id FROM public.identity_provider_sessions ps
+          JOIN active_subject u ON u."Id" = ps.actor
+          WHERE ps.session_id = @session_id
+            AND ps.revoked_at_utc IS NULL
+            AND ps.idle_expires_at_utc > @now
+            AND ps.absolute_expires_at_utc > @now
+            AND ({SessionLifetimePolicySql.Expiry}) > @now
+            AND ps.security_revision = @expected_revision
+          FOR SHARE OF ps
+        ), admitted_client AS MATERIALIZED (
+          SELECT client_id FROM public.identity_client_registrations
+          WHERE client_id = @client_id AND NOT disabled AND NOT admission_held
+          FOR SHARE
+        ), admission_controls AS MATERIALIZED (
+          SELECT name,enabled FROM public.identity_feature_switches
+          WHERE name IN ('client_emergency_disable','mfa_customer_mandatory')
+          ORDER BY name FOR SHARE
+        ), consumed AS (
           UPDATE public."OpenIddictTokens"
           SET "Status" = 'redeemed',
               "RedemptionDate" = @now,
@@ -125,18 +149,14 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
           WHERE "Id" = @token_id
             AND "Status" = 'valid'
             AND ("ExpirationDate" IS NULL OR "ExpirationDate" > @now)
-            AND EXISTS (
-              SELECT 1 FROM public."AspNetUsers"
-              WHERE "Id" = @subject AND "Status" = 'active' AND security_revision = @expected_revision
-            )
-            AND EXISTS (
-              SELECT 1 FROM public.identity_provider_sessions ps
-              WHERE ps.session_id = @session_id
-                AND ps.actor = @subject
-                AND ps.revoked_at_utc IS NULL
-                AND ps.idle_expires_at_utc > @now
-                AND ps.absolute_expires_at_utc > @now
-                AND ps.security_revision = @expected_revision
+            AND EXISTS (SELECT 1 FROM active_session)
+            AND EXISTS (SELECT 1 FROM admitted_client)
+            AND NOT EXISTS (
+              SELECT 1 FROM admission_controls
+              WHERE enabled AND (name = 'client_emergency_disable'
+                OR (name = 'mfa_customer_mandatory' AND NOT (
+                  'mfa' = ANY(string_to_array(@amr, ' '))
+                  AND string_to_array(@amr, ' ') && ARRAY['totp','recovery'])))
             )
             AND NOT EXISTS (
               SELECT 1 FROM public.identity_session_client_bindings b

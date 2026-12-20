@@ -1,0 +1,62 @@
+@if (visible()) {
+  <section class="workspace" aria-label="Customer session lifetime policy">
+    <h2>Customer session lifetime policy</h2>
+    @if (store.error()) {
+      <p role="alert">{{ store.error() }}</p>
+    }
+    @if (store.notice()) {
+      <p role="status">{{ store.notice() }}</p>
+    }
+    <button ibButton [disabled]="store.busy()" (click)="store.load()">Refresh effective policy</button>
+    @if (store.effective(); as model) {
+      <p>
+        Maximum absolute customer session lifetime: {{ model.maxAgeHours }} hours · generation {{ model.generation }}
+      </p>
+      <p>
+        Shorter browser, remembered-session and idle deadlines still apply. A previous stricter generation remains
+        binding for existing sessions.
+      </p>
+      @if (session.can('policies.propose')) {
+        <form (submit)="$event.preventDefault(); store.propose(hours.valueAsNumber, reason.value)">
+          <label
+            >Maximum lifetime in hours<input
+              #hours
+              type="number"
+              [min]="model.min"
+              [max]="model.max"
+              [value]="model.maxAgeHours"
+              required
+          /></label>
+          <label>Reason<input #reason minlength="4" maxlength="120" required /></label>
+          <button ibButton variant="primary" type="submit" [disabled]="store.busy()">Propose policy</button>
+        </form>
+      }
+      @for (draft of model.items; track draft.id) {
+        <details>
+          <summary>
+            {{ draft.maxAgeHours }} hours · base generation {{ draft.baseGeneration }} ·
+            {{ draft.published ? 'Published' : 'Pending review' }}
+          </summary>
+          <p>{{ draft.reason }}</p>
+          @if (!draft.published && draft.baseGeneration === model.generation && session.can('policies.approve')) {
+            <button ibButton (click)="review.set(draft.id)">Review and approve</button>
+            @if (review() === draft.id) {
+              <form (submit)="approve($event, draft.id)">
+                <p>Tighter limits apply to existing customer sessions at their next authorization or status check.</p>
+                <label>Approval reason<input name="reason" minlength="4" maxlength="120" required /></label>
+                <label
+                  >Password<input name="password" type="password" autocomplete="current-password" required
+                /></label>
+                <label
+                  >Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" required
+                /></label>
+                <label><input type="checkbox" required /> I reviewed the affected population.</label>
+                <button ibButton variant="primary" type="submit" [disabled]="store.busy()">Approve policy</button>
+              </form>
+            }
+          }
+        </details>
+      }
+    }
+  </section>
+}

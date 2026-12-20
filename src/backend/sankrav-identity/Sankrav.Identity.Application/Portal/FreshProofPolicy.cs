@@ -27,6 +27,7 @@ public static class FreshProofPolicy
             new(SensitiveOperation.AddOrReplaceContact, window, true, PrimaryMethods),
             new(SensitiveOperation.RemoveSignInMethod, window, true, PrimaryMethods),
             new(SensitiveOperation.SignOutEverywhere, window, false, PrimaryMethods),
+            new(SensitiveOperation.WholeAccountReview, window, true, PrimaryMethods),
         ];
     }
 

@@ -331,6 +331,23 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
             Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
         }
 
+        await using (var conn = new NpgsqlConnection(db.DeployerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                "UPDATE public.identity_client_registrations SET admission_held=true WHERE client_id='garage-android-local'",
+                conn);
+            Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
+        }
+
+        var held = await cache.FindForAdmissionAsync("garage-android-local", default);
+        Assert.NotNull(held);
+        Assert.True(held.EmergencyStop);
+        Assert.False(held.Registration.Disabled);
+        var admission = await cache.FindForAdmissionAsync("garage-web-local", default);
+        Assert.NotNull(admission);
+        Assert.True(admission.Registration.Disabled);
+
         await Task.Delay(TimeSpan.FromMilliseconds(1150));
         var reloaded = await cache.FindByClientIdAsync("garage-web-local", default);
         Assert.NotNull(reloaded);
