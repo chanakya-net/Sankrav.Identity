@@ -158,8 +158,10 @@ jobs:
       - name: Pack versioned contracts artefact for Retail and Garage pipelines
         run: |
           mkdir -p artifacts/contracts
-          dotnet pack src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj \
-            --configuration Release --no-build --output artifacts/contracts
+          for package in Contracts Client AspNetCore; do
+            dotnet pack "src/backend/shared/Sankrav.Identity.$package" --configuration Release --no-build --output artifacts/contracts
+          done
+          bash scripts/dev/verify-sdk.sh
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v1 artifacts/contracts/v1
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v2 artifacts/contracts/v2
 

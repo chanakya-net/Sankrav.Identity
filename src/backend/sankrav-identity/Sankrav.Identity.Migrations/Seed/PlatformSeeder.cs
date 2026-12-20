@@ -237,12 +237,18 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             (ServiceCredentialPurpose.CodeRedemption, "stub-web"),
             (ServiceCredentialPurpose.CodeRedemption, "retail-web-local"),
             (ServiceCredentialPurpose.CodeRedemption, "garage-web-local"),
+            (ServiceCredentialPurpose.CodeRedemption, "messages-sim-web-local"),
+            (ServiceCredentialPurpose.CodeRedemption, "messages-metatest-web-local"),
             (ServiceCredentialPurpose.StatusQuery, "retail"),
             (ServiceCredentialPurpose.StatusQuery, "garage"),
             (ServiceCredentialPurpose.StatusQuery, "stub"),
+            (ServiceCredentialPurpose.StatusQuery, "messages-sim"),
+            (ServiceCredentialPurpose.StatusQuery, "messages-metatest"),
             (ServiceCredentialPurpose.ProductSignal, "retail"),
             (ServiceCredentialPurpose.ProductSignal, "garage"),
             (ServiceCredentialPurpose.ProductSignal, "stub"),
+            (ServiceCredentialPurpose.ProductSignal, "messages-sim"),
+            (ServiceCredentialPurpose.ProductSignal, "messages-metatest"),
             (ServiceCredentialPurpose.PlatformAdmin, "host"),
             (ServiceCredentialPurpose.TestSink, "host"),
         };
@@ -293,6 +299,8 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             (ServiceCredentialPurpose.EventDelivery, "retail"),
             (ServiceCredentialPurpose.EventDelivery, "garage"),
             (ServiceCredentialPurpose.EventDelivery, "stub"),
+            (ServiceCredentialPurpose.EventDelivery, "messages-sim"),
+            (ServiceCredentialPurpose.EventDelivery, "messages-metatest"),
         };
 
         foreach (var (purpose, scope) in workerScopes)

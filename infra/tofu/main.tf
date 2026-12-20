@@ -49,6 +49,9 @@ locals {
   issuer             = "https://${local.issuer_host}"
   host_allowed_hosts = join(";", distinct(compact([local.issuer_host, local.default_host, var.allowed_hosts])))
 
+  messaging_products      = var.environment == "production" ? ["messages"] : var.environment == "test" ? ["messages-sim", "messages-metatest"] : []
+  event_delivery_products = distinct(concat(var.event_delivery_products, local.messaging_products))
+
   host_secret_names = toset(concat(
     [
       "identity--db-connection--host",
@@ -59,8 +62,9 @@ locals {
       "identity--encryption-key--${var.active_encryption_key_id}",
       "identity--dp-master-key--${var.active_dp_key_id}",
     ],
-    [for p in var.event_delivery_products : "identity--status-query--${p}"],
-    [for p in var.event_delivery_products : "identity--product-signal--${p}"],
+    [for p in local.event_delivery_products : "identity--status-query--${p}"],
+    [for p in local.event_delivery_products : "identity--product-signal--${p}"],
+    [for p in local.messaging_products : "identity--code-redemption--${p}-web-${var.environment}"],
     var.host_extra_secret_names,
   ))
 
@@ -71,7 +75,7 @@ locals {
       "account-delivery-v1",
       "identity--event-key--${var.active_event_signing_key_id}",
     ],
-    [for p in var.event_delivery_products : "identity--event-delivery--${p}"],
+    [for p in local.event_delivery_products : "identity--event-delivery--${p}"],
     var.worker_extra_secret_names,
   ))
 

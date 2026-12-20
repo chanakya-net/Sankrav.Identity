@@ -78,6 +78,7 @@ public sealed class CachedDiscoveryDocumentService : IDisposable
         {
             writer.WriteStartObject();
             writer.WriteString("issuer", issuer);
+            writer.WriteBoolean("authorization_response_iss_parameter_supported", true);
             writer.WriteString("authorization_endpoint", $"{issuer}/connect/authorize");
             writer.WriteString("token_endpoint", $"{issuer}/connect/token");
             writer.WriteString("end_session_endpoint", $"{issuer}/connect/logout");

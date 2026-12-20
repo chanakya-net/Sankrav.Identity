@@ -156,6 +156,7 @@ public static class OpenIddictServerExtensions
 
                 options.AddEventHandler(ValidateAuthorizeRequestHandler.Descriptor);
                 options.AddEventHandler(ApplyAuthorizeErrorPageHandler.Descriptor);
+                options.AddEventHandler(NormalizeAuthorizationIssuerHandler.Descriptor);
                 options.AddEventHandler(ValidateTokenGrantHandler.Descriptor);
                 options.AddEventHandler(ApplyTokenErrorEnvelopeHandler.Descriptor);
                 options.AddEventHandler(SuppressNonCodeTokenStorageHandler.Descriptor);

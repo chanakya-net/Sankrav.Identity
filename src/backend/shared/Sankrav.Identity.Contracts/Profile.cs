@@ -140,6 +140,7 @@ public record Proof(
     [property: JsonRequired] long ExpiresAt);
 
 [JsonSourceGenerationOptions(
+    AllowDuplicateProperties = false,
     RespectRequiredConstructorParameters = true,
     RespectNullableAnnotations = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -151,6 +152,14 @@ public record Proof(
 [JsonSerializable(typeof(StatusRequest))]
 [JsonSerializable(typeof(StatusResponse))]
 [JsonSerializable(typeof(Delivery))]
+[JsonSerializable(typeof(EventAcknowledgement))]
+[JsonSerializable(typeof(ApplicationReceipt))]
+[JsonSerializable(typeof(ProductReviewResponse))]
+[JsonSerializable(typeof(RevisionPayload))]
+[JsonSerializable(typeof(ContactVersionPayload))]
+[JsonSerializable(typeof(ProfileVersionPayload))]
+[JsonSerializable(typeof(SessionRevokedPayload))]
+[JsonSerializable(typeof(DeletionReviewPayload))]
 [JsonSerializable(typeof(SnapshotRequest))]
 [JsonSerializable(typeof(Snapshot))]
 [JsonSerializable(typeof(Signal))]

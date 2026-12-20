@@ -105,6 +105,13 @@ run "scale" {
       contains(local.worker_secret_names, "identity--event-key--ekid-prod-2026-01") &&
       contains(local.worker_secret_names, "identity--event-delivery--retail") &&
       contains(local.worker_secret_names, "identity--event-delivery--garage") &&
+      contains(local.worker_secret_names, "identity--event-delivery--messages") &&
+      contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
+      contains(local.host_secret_names, "identity--status-query--messages") &&
+      contains(local.host_secret_names, "identity--product-signal--messages") &&
+      !contains(local.host_secret_names, "identity--event-delivery--messages") &&
+      !contains(local.worker_secret_names, "identity--code-redemption--messages-web-production") &&
+      !contains(local.host_secret_names, "identity--code-redemption--messages-sim-web-test") &&
       anytrue([for e in azurerm_container_app.worker.template[0].container[0].env : e.name == "IdentityPlatform__IssuerUri" && e.value == local.issuer]) &&
       length(distinct([for e in azurerm_container_app.host.template[0].container[0].env : e.name])) == length(azurerm_container_app.host.template[0].container[0].env) &&
       length(distinct([for e in azurerm_container_app.worker.template[0].container[0].env : e.name])) == length(azurerm_container_app.worker.template[0].container[0].env)
@@ -281,5 +288,31 @@ run "issuer_remove" {
       local.issuer_host == local.default_host
     )
     error_message = "Removing the custom issuer must leave only the generated hostname."
+  }
+}
+
+run "messaging_test_credentials" {
+  command = plan
+  variables {
+    environment          = "test"
+    product_egress_cidrs = ["198.51.100.128/25"]
+  }
+  assert {
+    condition = (
+      contains(local.host_secret_names, "identity--code-redemption--messages-sim-web-test") &&
+      contains(local.host_secret_names, "identity--code-redemption--messages-metatest-web-test") &&
+      contains(local.host_secret_names, "identity--status-query--messages-sim") &&
+      contains(local.host_secret_names, "identity--product-signal--messages-metatest") &&
+      contains(local.worker_secret_names, "identity--event-delivery--messages-sim") &&
+      contains(local.worker_secret_names, "identity--event-delivery--messages-metatest") &&
+      !contains(local.host_secret_names, "identity--event-delivery--messages-sim") &&
+      !contains(local.worker_secret_names, "identity--status-query--messages-metatest") &&
+      !contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
+      !contains(local.worker_secret_names, "identity--event-delivery--messages") &&
+      length([for r in azurerm_network_security_group.apps_egress.security_rule :
+        r.name if startswith(r.name, "AllowProductReceiver") && r.source_address_prefix == local.worker_subnet &&
+      r.destination_address_prefix == "198.51.100.128/25"]) == 1
+    )
+    error_message = "Messaging test credentials or Worker-only receiver network isolation drifted."
   }
 }

@@ -56,6 +56,7 @@ public sealed class ProductServiceAuthenticationHandler(
 
         var providedBytes = Encoding.UTF8.GetBytes(token);
         string? matchedProduct = null;
+        var matches = 0;
         foreach (var product in products)
         {
             var secretResult = await credentialCache.GetCredentialAsync(
@@ -71,10 +72,11 @@ public sealed class ProductServiceAuthenticationHandler(
             if (CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes))
             {
                 matchedProduct = product;
+                matches++;
             }
         }
 
-        if (matchedProduct is null)
+        if (matchedProduct is null || matches != 1)
         {
             return AuthenticateResult.Fail("Invalid product service credential.");
         }

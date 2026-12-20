@@ -82,7 +82,7 @@ variable "active_event_signing_key_id" {
 
 variable "event_delivery_products" {
   type        = list(string)
-  description = "Products receiving signed lifecycle events and calling Status/Signals APIs."
+  description = "Base products receiving lifecycle events and calling Status/Signals APIs. Messaging products are included per environment."
   default     = ["retail", "garage"]
 }
 
@@ -106,7 +106,7 @@ variable "approved_egress_cidrs" {
 
 variable "product_egress_cidrs" {
   type        = list(string)
-  description = "Worker-only external CIDR ranges for product lifecycle-event receiver and back-channel logout HTTPS egress (empty by default)."
+  description = "Deployment-approved Worker-only receiver HTTPS CIDRs, including Messaging receiver networks (empty until approved)."
   default     = []
 }
 
