@@ -27,7 +27,8 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         await guard.ExecuteNonQueryAsync(ct);
         var now = clock.GetUtcNow();
         var expires = input.Expires.ToUniversalTime();
-        if (expires <= now || expires > now.AddHours(24))
+        // Preserve the product deadline. Only the upper bound for issuing an offer tolerates clock drift.
+        if (expires <= now || expires > now.AddHours(24).AddSeconds(60))
         {
             return null;
         }

@@ -157,6 +157,8 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         var value = PortalMfaAndSecurityIntegrationTests.GenerateTotp(enrollment.SharedKeyBase32, _clock.GetUtcNow());
         using var totp = await PostAsync(client, "/Account/VerifyAdditional?handler=Totp", authPage, new() { ["code"] = value });
         Assert.Equal(Page, totp.Headers.Location?.OriginalString);
+        // Simulate continuation on another replica whose clock is slightly behind the MFA host.
+        _clock.Advance(-5);
         using var ready = await client.GetAsync(Page);
         AssertRegisteredReturnOrigin(ready);
         await CheckReturnAsync(client, await ready.Content.ReadAsStringAsync());
@@ -351,6 +353,43 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         }
         Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM account_delivery"));
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM identity_provider_sessions"));
+    }
+
+    [Fact]
+    public async Task ExpiryToleratesBoundedProductSkewWithoutExtendingTheActualDeadline()
+    {
+        var offer = new InvitationReference(Guid.NewGuid(), 1, "local:Simulated:");
+        var now = _clock.GetUtcNow();
+        var input = new RegisterInvitation(offer, Email, now.AddHours(24).AddSeconds(60), "join");
+        Assert.Null(await Invitations.RegisterAsync(Product, Client, input with { Expires = now }, default));
+        Assert.Null(await Invitations.RegisterAsync(Product, Client, input with { Expires = input.Expires.AddSeconds(1) }, default));
+        Assert.NotNull(await Invitations.RegisterAsync(Product, Client, input, default));
+        var deadline = await ScalarAsync<DateTime>("SELECT expires FROM identity_invitation");
+        Assert.Equal(input.Expires.ToUnixTimeSeconds(), new DateTimeOffset(deadline).ToUnixTimeSeconds());
+    }
+
+    [Fact]
+    public async Task ConcurrentEnrollmentRetiresTheSetupKeyAndOffersSignIn()
+    {
+        var (ticket, code) = await InviteAsync();
+        using var browser = OidcProtocolIntegrationTests.CreateBrowserClient(_app);
+        var page = await OpenAsync(browser, ticket);
+        using var registered = await PostAsync(browser, Page + "?handler=Register", page, Input(code, Password));
+        var form = await browser.GetStringAsync(registered.Headers.Location);
+        var key = form.Split("data-mfa-key=\"true\">")[1].Split('<')[0].Replace(" ", "", StringComparison.Ordinal);
+        var otp = PortalMfaAndSecurityIntegrationTests.GenerateTotp(key, _clock.GetUtcNow());
+        var login = await Accounts.SignInAsync(Email, Password, new RequestOrigin("test", "browser"), default);
+        var other = _scope.ServiceProvider.GetRequiredService<IMfaOperations>();
+        var enrollment = other.BeginEnrollment("Synthetic", "Sankrav");
+        var proof = PortalMfaAndSecurityIntegrationTests.GenerateTotp(enrollment.SharedKeyBase32, _clock.GetUtcNow());
+        var result = await other.ConfirmEnrollmentAsync(
+            new(login.Value.Actor, login.Value.Revision, enrollment.SharedKeyBase32, proof, "Authenticator"), default);
+        Assert.False(result.IsError);
+        using var rejected = await PostAsync(browser, Page + "?handler=Confirm", form, new() { ["code"] = otp });
+        Assert.False((await rejected.Content.ReadAsStringAsync()).Contains("data-mfa-key", StringComparison.Ordinal));
+        var retry = await browser.GetStringAsync(Page);
+        Assert.False(retry.Contains("data-mfa-key", StringComparison.Ordinal));
+        Assert.True(retry.Contains("invitation-login", StringComparison.Ordinal));
     }
 
     private async Task ConfirmAsync(HttpClient client, string setup)

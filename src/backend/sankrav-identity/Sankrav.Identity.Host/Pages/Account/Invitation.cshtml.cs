@@ -203,7 +203,17 @@ public sealed class InvitationModel(
             Abort);
         if (result.IsError)
         {
-            DisplaySetup(setup.Key);
+            if (result.FirstError == Errors.Portal.InvalidMfaCode || result.FirstError == Errors.Account.Unavailable)
+            {
+                DisplaySetup(setup.Key);
+            }
+            else
+            {
+                // The old enrollment key cannot be used after a revision change or a concurrent enrollment.
+                _interaction = new InvitationInteraction(setup.Ticket, setup.Until);
+                _interaction.Save(HttpContext);
+                ShowSignIn = true;
+            }
             return Failure(result.FirstError);
         }
 
@@ -306,7 +316,7 @@ public sealed class InvitationModel(
 
     private bool Matches(AuthenticatedCookieState active) =>
         active.AccountId == Offer?.Owner && active.SessionMode != SessionModes.Shared && active.EmailVerified
-        && active.AuthTimeUtc > _now.AddMinutes(-5) && active.AuthTimeUtc <= _now
+        && active.AuthTimeUtc > _now.AddMinutes(-5) && active.AuthTimeUtc <= _now.AddSeconds(60)
         && (!active.TwoFactorEnabled || AuthorizationInteractionPolicy.HasMfa(active.Amr));
 
     private bool Fields(params string[] allowed) =>
