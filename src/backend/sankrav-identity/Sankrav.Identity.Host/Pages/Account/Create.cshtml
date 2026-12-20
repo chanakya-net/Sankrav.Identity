@@ -35,8 +35,13 @@
     else
     {
         <label for="create-email">@Model.T("create.email")
-            <input id="create-email" type="email" name="destination" autocomplete="email" required />
+            <input id="create-email" type="email" name="destination" autocomplete="email" required
+                   aria-describedby="@(Model.LocalEmailHint is null ? null : "local-email-hint")" />
         </label>
+        @if (Model.LocalEmailHint is { } hint)
+        {
+            <small id="local-email-hint">@hint</small>
+        }
         <label for="create-password">@Model.T("create.password")
             <input id="create-password" type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
         </label>

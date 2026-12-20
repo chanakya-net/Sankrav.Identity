@@ -39,6 +39,7 @@
   "create.email": "ईमेल",
   "create.phone": "देश कोडसह फोन",
   "create.password": "पासवर्ड",
+  "create.email.local": "स्थानिक चाचणीसाठी {0} ने संपणारा ईमेल पत्ता वापरा. पडताळणी कोडसाठी Mailpit पहा.",
   "create.password.hint": "किमान {0} अक्षरे वापरा.",
   "create.policy": "मला संक्रव खाते धोरण मान्य आहे.",
   "create.submit": "पडताळणी कोड पाठवा",

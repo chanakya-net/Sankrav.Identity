@@ -39,6 +39,7 @@
   "create.email": "Email",
   "create.phone": "Phone with country code",
   "create.password": "Password",
+  "create.email.local": "For local testing, use an email address ending in {0}. Check Mailpit for the verification code.",
   "create.password.hint": "Use at least {0} characters. Avoid passwords exposed in a breach.",
   "create.policy": "I agree to the Sankrav account policy.",
   "create.submit": "Send verification code",
