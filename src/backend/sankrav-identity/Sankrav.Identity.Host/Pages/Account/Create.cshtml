@@ -5,64 +5,78 @@
     ViewData["Title"] = Model.T("create.title");
     var phone = Model.Options.SmsEnabled && Request.Query["method"] == "phone";
 }
-@if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
-{
-    <p data-product-name="@Model.ProductDisplayName">@Model.TF("signin.product", Model.ProductDisplayName)</p>
-}
-<form method="post">
-    <input type="hidden" name="phone" value="@(phone ? "true" : "false")" />
-    @if (Model.ReturnUrl is not null)
+<section class="auth-panel">
+    @if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
     {
-        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        <div class="auth-context">
+            <p data-product-name="@Model.ProductDisplayName">@Model.TF("signin.product", Model.ProductDisplayName)</p>
+        </div>
     }
-    <label for="create-name">@Model.T("create.name")
-        <input id="create-name" name="name" maxlength="200" autocomplete="name" required />
-    </label>
-    <label for="create-language">@Model.T("create.language")
-        <select id="create-language" name="language">
-            @foreach (var opt in Localizer.SupportedLocales)
+    <div class="auth-body">
+        <form method="post" class="auth-form">
+            <input type="hidden" name="phone" value="@(phone ? "true" : "false")" />
+            @if (Model.ReturnUrl is not null)
             {
-                <option value="@opt.Code" selected="@(string.Equals(opt.Code, Model.CurrentLocale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
             }
-        </select>
-    </label>
-    @if (phone)
-    {
-        <label for="create-phone">@Model.T("create.phone")
-            <input id="create-phone" type="tel" name="destination" autocomplete="tel" required />
-        </label>
-    }
-    else
-    {
-        <label for="create-email">@Model.T("create.email")
-            <input id="create-email" type="email" name="destination" autocomplete="email" required
-                   aria-describedby="@(Model.LocalEmailHint is null ? null : "local-email-hint")" />
-        </label>
-        @if (Model.LocalEmailHint is { } hint)
+            <div class="field">
+                <label for="create-name">@Model.T("create.name")</label>
+                <input id="create-name" name="name" maxlength="200" autocomplete="name" required />
+            </div>
+            <div class="field">
+                <label for="create-language">@Model.T("create.language")</label>
+                <div class="select-wrap">
+                    <select id="create-language" name="language">
+                        @foreach (var opt in Localizer.SupportedLocales)
+                        {
+                            <option value="@opt.Code" selected="@(string.Equals(opt.Code, Model.CurrentLocale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+                        }
+                    </select>
+                    <span class="select-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
+                </div>
+            </div>
+            @if (phone)
+            {
+                <div class="field">
+                    <label for="create-phone">@Model.T("create.phone")</label>
+                    <input id="create-phone" type="tel" name="destination" autocomplete="tel" required />
+                </div>
+            }
+            else
+            {
+                <div class="field">
+                    <label for="create-email">@Model.T("create.email")</label>
+                    <input id="create-email" type="email" name="destination" autocomplete="email" required
+                           aria-describedby="@(Model.LocalEmailHint is null ? null : "local-email-hint")" />
+                    @if (Model.LocalEmailHint is { } hint)
+                    {
+                        <p class="field-hint" id="local-email-hint">@hint</p>
+                    }
+                </div>
+                <div class="field">
+                    <label for="create-password">@Model.T("create.password")</label>
+                    <input id="create-password" type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
+                    <p class="field-hint">@Model.TF("create.password.hint", Model.Options.MinimumLength)</p>
+                </div>
+            }
+            <label class="checkbox-label">
+                <input type="checkbox" name="accepted" value="true" required />
+                <span>@Model.T("create.policy")</span>
+            </label>
+            <button type="submit">@Model.T("create.submit")</button>
+        </form>
+    </div>
+    <nav class="auth-footer" aria-label="@Model.T("create.title")">
+        @if (Model.Options.SmsEnabled)
         {
-            <small id="local-email-hint">@hint</small>
+            <a asp-page="/Account/Create" asp-route-method="@(phone ? "email" : "phone")" asp-route-returnUrl="@Model.ReturnUrl">
+                @(phone ? Model.T("create.use_email") : Model.T("create.use_phone"))
+            </a>
         }
-        <label for="create-password">@Model.T("create.password")
-            <input id="create-password" type="password" name="password" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
-        </label>
-        <small>@Model.TF("create.password.hint", Model.Options.MinimumLength)</small>
-    }
-    <label class="checkbox-label">
-        <input type="checkbox" name="accepted" value="true" required />
-        <span>@Model.T("create.policy")</span>
-    </label>
-    <button type="submit">@Model.T("create.submit")</button>
-</form>
-<nav class="actions">
-    @if (Model.Options.SmsEnabled)
-    {
-        <a asp-page="/Account/Create" asp-route-method="@(phone ? "email" : "phone")" asp-route-returnUrl="@Model.ReturnUrl">
-            @(phone ? Model.T("create.use_email") : Model.T("create.use_phone"))
-        </a>
-    }
-    <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
-    @if (Model.CancelRedirectUrl is not null && !string.IsNullOrWhiteSpace(Model.ProductDisplayName))
-    {
-        <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.TF("signin.cancel", Model.ProductDisplayName)</a>
-    }
-</nav>
+        <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
+        @if (Model.CancelRedirectUrl is not null && !string.IsNullOrWhiteSpace(Model.ProductDisplayName))
+        {
+            <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.TF("signin.cancel", Model.ProductDisplayName)</a>
+        }
+    </nav>
+</section>

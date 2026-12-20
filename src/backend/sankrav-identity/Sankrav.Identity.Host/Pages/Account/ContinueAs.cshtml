@@ -1,36 +1,53 @@
 @page
+@using System.Globalization
 @model ContinueAsModel
 @{
     ViewData["Title"] = Model.T("continue.title");
+    var displayName = string.IsNullOrWhiteSpace(Model.DisplayName) ? (Model.MaskedIdentity ?? Model.T("brand.name")) : Model.DisplayName.Trim();
+    var parts = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    var first = parts.Length > 0 ? StringInfo.GetNextTextElement(parts[0]) : "S";
+    var last = parts.Length > 1 ? StringInfo.GetNextTextElement(parts[^1]) : string.Empty;
+    var initials = string.Concat(first, last).ToUpper(CultureInfo.InvariantCulture);
 }
-@if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
-{
-    <p data-product-name="@Model.ProductDisplayName">@Model.TF("continue.product", Model.ProductDisplayName)</p>
-}
-<div class="card" data-masked-identity="@Model.MaskedIdentity">
-    <p><strong>@(string.IsNullOrWhiteSpace(Model.DisplayName) ? Model.MaskedIdentity : Model.DisplayName)</strong></p>
-    @if (!string.IsNullOrWhiteSpace(Model.MaskedIdentity))
+<section class="auth-panel">
+    @if (!string.IsNullOrWhiteSpace(Model.ProductDisplayName))
     {
-        <p>@Model.TF("continue.signed_in_as", Model.MaskedIdentity)</p>
+        <div class="auth-context">
+            <p data-product-name="@Model.ProductDisplayName">@Model.TF("continue.product", Model.ProductDisplayName)</p>
+        </div>
     }
-</div>
-<form method="post" asp-page-handler="Continue">
-    @if (Model.ReturnUrl is not null)
+    <div class="auth-body">
+        <div class="auth-identity" data-masked-identity="@Model.MaskedIdentity">
+            <span class="auth-identity-avatar" aria-hidden="true">@initials</span>
+            <div class="auth-identity-copy">
+                <strong>@displayName</strong>
+                @if (!string.IsNullOrWhiteSpace(Model.MaskedIdentity))
+                {
+                    <span>@Model.TF("continue.signed_in_as", Model.MaskedIdentity)</span>
+                }
+            </div>
+        </div>
+        <div class="auth-stack">
+            <form method="post" asp-page-handler="Continue">
+                @if (Model.ReturnUrl is not null)
+                {
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                }
+                <button type="submit">@Model.T("continue.submit")</button>
+            </form>
+            <form method="post" asp-page-handler="Switch">
+                @if (Model.ReturnUrl is not null)
+                {
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                }
+                <button type="submit" class="btn-secondary">@Model.T("continue.switch")</button>
+            </form>
+        </div>
+    </div>
+    @if (Model.CancelRedirectUrl is not null)
     {
-        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        <nav class="auth-footer" aria-label="@Model.T("continue.title")">
+            <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.T("continue.cancel")</a>
+        </nav>
     }
-    <button type="submit">@Model.T("continue.submit")</button>
-</form>
-<form method="post" asp-page-handler="Switch">
-    @if (Model.ReturnUrl is not null)
-    {
-        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
-    }
-    <button type="submit" class="btn-secondary">@Model.T("continue.switch")</button>
-</form>
-@if (Model.CancelRedirectUrl is not null)
-{
-    <nav class="actions">
-        <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.T("continue.cancel")</a>
-    </nav>
-}
+</section>

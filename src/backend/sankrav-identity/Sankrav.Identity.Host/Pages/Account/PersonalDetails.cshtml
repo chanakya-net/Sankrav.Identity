@@ -1,58 +1,143 @@
 @page
+@using System.Globalization
 @model PersonalDetailsModel
 @inject IPortalLocalizer Localizer
 @{
     ViewData["Title"] = Model.T("personal.title");
     ViewData["WideLayout"] = true;
 }
-<p class="notice" data-shared-banner="true">@Model.T("personal.shared_banner")</p>
 @if (Model.Saved)
 {
-    <p class="notice" role="status">@Model.T("personal.saved")</p>
+    <div class="notice notice-success" role="status">
+        <partial name="_AccountIcon" model="@("check")" />
+        <span>@Model.T("personal.saved")</span>
+    </div>
 }
 @if (Model.Profile is { } profile)
 {
-    <section class="card" aria-labelledby="profile-heading">
-        <h2 id="profile-heading">@Model.T("personal.title")</h2>
-        <form method="post" asp-page-handler="Profile">
-            <label for="personal-display-name">@Model.T("personal.display_name")
-                <input id="personal-display-name" name="displayName" value="@profile.DisplayName" maxlength="200" autocomplete="name" required />
-            </label>
-            <label for="personal-given-name">@Model.T("personal.given_name")
-                <input id="personal-given-name" name="givenName" value="@profile.GivenName" maxlength="100" autocomplete="given-name" />
-            </label>
-            <label for="personal-family-name">@Model.T("personal.family_name")
-                <input id="personal-family-name" name="familyName" value="@profile.FamilyName" maxlength="100" autocomplete="family-name" />
-            </label>
-            <label for="personal-language">@Model.T("personal.language")
-                <select id="personal-language" name="language">
-                    @foreach (var opt in Localizer.SupportedLocales)
-                    {
-                        <option value="@opt.Code" selected="@(string.Equals(opt.Code, profile.Language, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
-                    }
-                </select>
-            </label>
-            <button type="submit">@Model.T("personal.save")</button>
-        </form>
+    var displayName = string.IsNullOrWhiteSpace(profile.DisplayName) ? Model.T("brand.name") : profile.DisplayName.Trim();
+    var languageName = Localizer.SupportedLocales.FirstOrDefault(option => string.Equals(option.Code, profile.Language, StringComparison.OrdinalIgnoreCase))?.NativeName ?? profile.Language;
+    var primaryContact = profile.Contacts.FirstOrDefault();
+    var nameParts = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    var firstInitial = nameParts.Length > 0 ? StringInfo.GetNextTextElement(nameParts[0]) : "S";
+    var lastInitial = nameParts.Length > 1 ? StringInfo.GetNextTextElement(nameParts[^1]) : string.Empty;
+    var initials = string.Concat(firstInitial, lastInitial).ToUpper(CultureInfo.InvariantCulture);
+
+    <section class="identity-banner" aria-label="@displayName">
+        <div class="identity-banner-top">
+            <svg class="identity-motif" aria-hidden="true" viewBox="0 0 230 175" fill="none" stroke="currentColor" stroke-width="1.4">
+                @for (var n = -10; n < 24; n++)
+                {
+                    <path d="M @(10-n*3) 200 C @(125-n*2) 100 @(28-n*3) @(32-n*4) 137 @(24-n*3) S @(175+n*3) @(178-n*3) 230 @(130-n*5)" />
+                }
+            </svg>
+            <div class="identity-banner-main">
+                <span class="identity-avatar" aria-hidden="true">@initials</span>
+                <div class="identity-banner-copy">
+                    <h2 class="identity-name">@displayName</h2>
+                    <p class="identity-meta">
+                        @if (primaryContact is not null)
+                        {
+                            <span>@primaryContact.Value</span>
+                            <span class="meta-dot" aria-hidden="true">&middot;</span>
+                        }
+                        <span>@languageName</span>
+                    </p>
+                </div>
+            </div>
+        </div>
+        <div class="identity-banner-note">
+            <p class="scope-note" data-shared-banner="true">
+                <partial name="_AccountIcon" model="@("info")" />
+                <span>@Model.T("personal.shared_banner")</span>
+            </p>
+        </div>
     </section>
 
-    <section class="card" aria-labelledby="contacts-heading">
-        <h2 id="contacts-heading">@Model.T("personal.contacts.heading")</h2>
-        <ul class="meta-list">
-            @foreach (var contact in profile.Contacts)
-            {
-                <li class="meta-row">
-                    <span><strong>@Model.T($"contact.kind.{contact.Kind}")</strong>: @contact.Value</span>
-                    <span class="badge">@Model.T($"contact.state.{contact.State}")</span>
-                </li>
-            }
-        </ul>
-        <h3>@Model.T("personal.contacts.add")</h3>
-        <form method="post" asp-page-handler="AddContact">
-            <label for="contact-destination">@Model.T("personal.contacts.destination")
-                <input id="contact-destination" name="destination" autocomplete="email" required />
-            </label>
-            <button type="submit" class="btn-secondary">@Model.T("personal.contacts.submit")</button>
-        </form>
-    </section>
+    <div class="personal-grid">
+        <section class="panel" aria-labelledby="profile-heading">
+            <div class="panel-head">
+                <h2 id="profile-heading">@Model.T("audit.method.profile")</h2>
+                <p class="panel-sub">@Model.T("home.personal")</p>
+            </div>
+            <form method="post" asp-page-handler="Profile" class="panel-form">
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="personal-display-name">@Model.T("personal.display_name")</label>
+                        <input id="personal-display-name" name="displayName" value="@profile.DisplayName" maxlength="200" autocomplete="name" required />
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label for="personal-given-name">@Model.T("personal.given_name")</label>
+                            <input id="personal-given-name" name="givenName" value="@profile.GivenName" maxlength="100" autocomplete="given-name" />
+                        </div>
+                        <div class="field">
+                            <label for="personal-family-name">@Model.T("personal.family_name")</label>
+                            <input id="personal-family-name" name="familyName" value="@profile.FamilyName" maxlength="100" autocomplete="family-name" />
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="personal-language">@Model.T("personal.language")</label>
+                        <div class="select-wrap">
+                            <select id="personal-language" name="language">
+                                @foreach (var opt in Localizer.SupportedLocales)
+                                {
+                                    <option value="@opt.Code" selected="@(string.Equals(opt.Code, profile.Language, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+                                }
+                            </select>
+                            <span class="select-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <button type="submit">@Model.T("personal.save")</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel" aria-labelledby="contacts-heading">
+            <div class="panel-head">
+                <h2 id="contacts-heading">@Model.T("personal.contacts.heading")</h2>
+            </div>
+            <form method="post" asp-page-handler="AddContact" class="panel-form">
+                <div class="panel-body">
+                    <ul class="contact-list">
+                        @foreach (var contact in profile.Contacts)
+                        {
+                            var isVerified = string.Equals(contact.State, "verified", StringComparison.OrdinalIgnoreCase);
+                            var iconName = string.Equals(contact.Kind, "phone", StringComparison.OrdinalIgnoreCase) ? "phone" : "mail";
+                            <li class="contact-item">
+                                <span class="contact-icon" aria-hidden="true">
+                                    <partial name="_AccountIcon" model="iconName" />
+                                </span>
+                                <div class="contact-copy">
+                                    <strong class="contact-value">@contact.Value</strong>
+                                    <span class="contact-kind">@Model.T($"contact.kind.{contact.Kind}")</span>
+                                </div>
+                                <span class="status-indicator @(isVerified ? "status-verified" : "status-pending")">
+                                    <partial name="_AccountIcon" model="@(isVerified ? "check" : "clock")" />
+                                    <span>@Model.T($"contact.state.{contact.State}")</span>
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                    <div class="panel-divider"></div>
+                    <div class="contact-add">
+                        <h3 class="sub-heading">@Model.T("personal.contacts.add")</h3>
+                        <div class="field">
+                            <label for="contact-destination">@Model.T("personal.contacts.destination")</label>
+                            <input id="contact-destination" name="destination" autocomplete="email" required />
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <button type="submit" class="btn-secondary">@Model.T("personal.contacts.submit")</button>
+                </div>
+            </form>
+        </section>
+    </div>
+}
+else
+{
+    <p class="notice" data-shared-banner="true">@Model.T("personal.shared_banner")</p>
 }

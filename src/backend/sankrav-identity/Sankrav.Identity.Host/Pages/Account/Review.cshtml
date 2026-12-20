@@ -4,62 +4,113 @@
     ViewData["Title"] = Model.T("review.title");
     ViewData["WideLayout"] = true;
 }
-<p>@Model.T("review.intro")</p>
 
-<section class="card" aria-labelledby="leave-business-heading" data-review-choice="leave-business">
-    <h2 id="leave-business-heading">@Model.T("review.leave_business.title")</h2>
-    <p>@Model.T("review.leave_business.body")</p>
-    <ul class="meta-list">
-        @foreach (var (name, origin) in Model.RegisteredProducts)
-        {
-            <li class="meta-row">
-                <span>@name</span>
-                <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">@name</a>
-            </li>
-        }
-    </ul>
-</section>
+<div class="scope-banner">
+    <p class="scope-note">
+        <partial name="_AccountIcon" model="@("info")" />
+        <span>@Model.T("review.intro")</span>
+    </p>
+</div>
 
-<section class="card" aria-labelledby="close-product-heading" data-review-choice="close-product">
-    <h2 id="close-product-heading">@Model.T("review.close_product.title")</h2>
-    <p>@Model.T("review.close_product.body")</p>
-    <ul class="meta-list">
-        @foreach (var (name, origin) in Model.RegisteredProducts)
-        {
-            <li class="meta-row">
-                <span>@name</span>
-                <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">@name</a>
-            </li>
-        }
-    </ul>
-</section>
+<div class="portal-grid">
+    <section class="panel" aria-labelledby="leave-business-heading" data-review-choice="leave-business">
+        <div class="panel-head">
+            <h2 id="leave-business-heading">@Model.T("review.leave_business.title")</h2>
+            <p class="panel-sub">@Model.T("review.leave_business.body")</p>
+        </div>
+        <div class="panel-body">
+            <ul class="dest-list">
+                @foreach (var (name, origin) in Model.RegisteredProducts)
+                {
+                    <li class="dest-item">
+                        <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">
+                            <span>@name</span>
+                            <partial name="_AccountIcon" model="@("external")" />
+                        </a>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
 
-<section class="card" aria-labelledby="whole-account-heading" data-review-choice="whole-account">
-    <h2 id="whole-account-heading">@Model.T("review.whole_account.title")</h2>
-    <p>@Model.T("review.whole_account.body")</p>
-    <p class="notice">@Model.T("review.whole_account.note")</p>
-    <form method="post" asp-page-handler="Submit">
-        <input type="hidden" name="kind" value="closure" />
-        <button type="submit" id="submit-review">@Model.T("review.submit")</button>
-    </form>
-</section>
+    <section class="panel" aria-labelledby="close-product-heading" data-review-choice="close-product">
+        <div class="panel-head">
+            <h2 id="close-product-heading">@Model.T("review.close_product.title")</h2>
+            <p class="panel-sub">@Model.T("review.close_product.body")</p>
+        </div>
+        <div class="panel-body">
+            <ul class="dest-list">
+                @foreach (var (name, origin) in Model.RegisteredProducts)
+                {
+                    <li class="dest-item">
+                        <a href="@origin" rel="noopener noreferrer" data-registered-origin="@origin">
+                            <span>@name</span>
+                            <partial name="_AccountIcon" model="@("external")" />
+                        </a>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+</div>
 
-<section class="card">
-    <h2>@Model.T("review.recovery")</h2>
-    <form method="post" asp-page-handler="Submit">
-        <input type="hidden" name="kind" value="lost_factor" />
-        <button type="submit">@Model.T("review.submit")</button>
-    </form>
-</section>
-@foreach (var item in Model.OpenCases)
-{
-    <section class="card">
-        <h2>@Model.T(item.Kind == "closure" ? "review.whole_account.title" : "review.recovery")</h2>
-        <p>@Model.T($"review.state.{item.State}")</p>
-        <form method="post" asp-page-handler="Withdraw">
-            <input type="hidden" name="id" value="@item.Id" />
-            <input type="hidden" name="version" value="@item.Version" />
-            <button type="submit">@Model.T("review.withdraw")</button>
+<div class="portal-grid">
+    <section class="panel panel-danger" aria-labelledby="whole-account-heading" data-review-choice="whole-account">
+        <div class="panel-head">
+            <h2 id="whole-account-heading">@Model.T("review.whole_account.title")</h2>
+        </div>
+        <form method="post" asp-page-handler="Submit" class="panel-form">
+            <input type="hidden" name="kind" value="closure" />
+            <div class="panel-body">
+                <p class="field-hint">@Model.T("review.whole_account.body")</p>
+                <div class="notice notice-warn">
+                    <partial name="_AccountIcon" model="@("alert")" />
+                    <span>@Model.T("review.whole_account.note")</span>
+                </div>
+            </div>
+            <div class="panel-footer">
+                <button type="submit" id="submit-review" class="btn-danger">@Model.T("review.submit")</button>
+            </div>
         </form>
     </section>
+
+    <section class="panel" aria-labelledby="recovery-heading">
+        <div class="panel-head">
+            <h2 id="recovery-heading">@Model.T("review.recovery")</h2>
+        </div>
+        <form method="post" asp-page-handler="Submit" class="panel-form">
+            <input type="hidden" name="kind" value="lost_factor" />
+            <div class="panel-body">
+                <p class="field-hint">@Model.T("mfa.lost.body")</p>
+            </div>
+            <div class="panel-footer">
+                <button type="submit" class="btn-secondary">@Model.T("review.submit")</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+@if (Model.OpenCases.Count > 0)
+{
+    <div class="portal-grid">
+        @foreach (var item in Model.OpenCases)
+        {
+            <section class="panel">
+                <div class="panel-head panel-head-row">
+                    <h2>@Model.T(item.Kind == "closure" ? "review.whole_account.title" : "review.recovery")</h2>
+                    <span class="status-indicator status-pending">
+                        <partial name="_AccountIcon" model="@("clock")" />
+                        <span>@Model.T($"review.state.{item.State}")</span>
+                    </span>
+                </div>
+                <form method="post" asp-page-handler="Withdraw" class="panel-form">
+                    <input type="hidden" name="id" value="@item.Id" />
+                    <input type="hidden" name="version" value="@item.Version" />
+                    <div class="panel-footer">
+                        <button type="submit" class="btn-secondary">@Model.T("review.withdraw")</button>
+                    </div>
+                </form>
+            </section>
+        }
+    </div>
 }

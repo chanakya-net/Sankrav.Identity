@@ -15,6 +15,13 @@
     var focusTarget = ViewData["FocusTarget"] as string;
     var currentPage = ViewContext.RouteData.Values["page"] as string;
     var signedIn = session is not null && !isShared;
+    var isPortalPage = currentPage is "/Account/Index"
+        or "/Account/PersonalDetails"
+        or "/Account/Security"
+        or "/Account/Devices"
+        or "/Account/Review"
+        or "/Account/Passkeys";
+    var showPortalShell = signedIn && isPortalPage && ViewData["EntryLayout"] is not true;
     var isWide = ViewData["WideLayout"] is true;
 }
 <!doctype html>
@@ -32,17 +39,17 @@
     <link rel="stylesheet" href="/account.css" />
     <script src="/appearance.js" defer></script>
 </head>
-<body class="@(signedIn ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
+<body class="@(showPortalShell ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
     <a class="skip-link" href="#main-content">@Localizer.GetString(locale, "skip.main")</a>
     <header class="portal-header">
         <div class="portal-header-inner">
-            <a class="brand" href="@(session is not null && !isShared ? "/Account" : "/Account/SignIn")">
+            <a class="brand" href="@(showPortalShell ? "/Account" : "/Account/SignIn")">
                 <img class="logo-light" src="/brand/logo.svg" alt="Sankrav Identity" width="212" height="29" />
                 <img class="logo-dark" src="/brand/logo-on-dark.svg" alt="Sankrav Identity" width="212" height="29" />
             </a>
 
         </div>
-        @if (signedIn)
+        @if (showPortalShell)
         {
             <nav class="portal-nav" aria-label="@Localizer.GetString(locale, "brand.name")">
                 @foreach (var (page, key) in new[] {
@@ -84,13 +91,17 @@
             <h1>@ViewData["Title"]</h1>
             <div class="account-tools">
             <form method="get" class="lang-switcher" aria-label="@Localizer.GetString(locale, "nav.language")">
+                <span class="lang-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("globe")" /></span>
                 <label class="sr-only" for="portal-lang-select">@Localizer.GetString(locale, "nav.language")</label>
-                <select id="portal-lang-select" name="lang">
-                    @foreach (var opt in Localizer.SupportedLocales)
-                    {
-                        <option value="@opt.Code" selected="@(string.Equals(opt.Code, locale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
-                    }
-                </select>
+                <span class="lang-select-wrap">
+                    <select id="portal-lang-select" name="lang">
+                        @foreach (var opt in Localizer.SupportedLocales)
+                        {
+                            <option value="@opt.Code" selected="@(string.Equals(opt.Code, locale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+                        }
+                    </select>
+                    <span class="lang-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
+                </span>
                 @{
                     string[] safeKeys = ["returnUrl", "mode", "target", "id", "purpose", "shared", "complete", "contact_required", "signedOutAll", "saved", "notice", "focus", "phoneChallengeId", "challengeId"];
                 }
@@ -101,9 +112,9 @@
                         <input type="hidden" name="@q.Key" value="@q.Value.ToString()" />
                     }
                 }
-                <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.language")</button>
+                <button type="submit" class="lang-apply">@Localizer.GetString(locale, "nav.language")</button>
             </form>
-            @if (signedIn && currentPage == "/Account/Index")
+            @if (showPortalShell && currentPage == "/Account/Index")
             {
                 <form method="post" asp-page="/Account/Devices" asp-page-handler="SignOutHere" class="inline-form">
                     <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.signout")</button>

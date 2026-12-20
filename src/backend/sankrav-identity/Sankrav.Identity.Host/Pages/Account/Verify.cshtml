@@ -3,45 +3,33 @@
 @{
     ViewData["Title"] = Model.Complete ? Model.T("verify.complete.title") : Model.T("verify.title");
 }
-@if (Model.Complete)
-{
-    <p>@Model.T("verify.complete.body")</p>
-}
-else
-{
-    @if (!string.IsNullOrWhiteSpace(Model.MaskedDestination))
+<section class="auth-panel">
+    @if (Model.Complete)
     {
-        <p class="notice" data-masked-destination="@Model.MaskedDestination">@Model.TF("verify.destination", Model.MaskedDestination)</p>
+        <div class="auth-body">
+            <div class="status-hero">
+                <span class="status-hero-icon" aria-hidden="true">
+                    <partial name="_AccountIcon" model="@("check")" />
+                </span>
+                <p>@Model.T("verify.complete.body")</p>
+            </div>
+        </div>
+        <div class="panel-footer">
+            <a class="btn-link" asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
+        </div>
     }
-    <p id="instruction"
-       data-link-enrollment="@Model.T("verify.link.enrollment")"
-       data-link-reset="@Model.T("verify.link.reset")">@Model.T("verify.check_messages")</p>
-    <form method="post" id="confirmation" hidden="@(Model.Purpose == ProofPurpose.Reset)">
-        <input type="hidden" name="id" value="@Model.Id" />
-        <input type="hidden" name="purpose" value="@Model.Purpose" />
-        <input type="hidden" name="mode" value="@Model.SessionMode" />
-        @if (Model.ReturnUrl is not null)
-        {
-            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
-        }
-        <label id="code" for="verify-code">@Model.T("verify.code")
-            <input id="verify-code" name="value" autocomplete="one-time-code" inputmode="numeric" required />
-        </label>
-        <small id="expiry">@Model.TF("verify.expiry", Math.Max(1, Model.Options.CodeSeconds / 60))</small>
-        <label hidden id="reset" for="verify-new-password">@Model.T("verify.new_password")
-            <input id="verify-new-password" name="password" type="password" autocomplete="new-password" disabled />
-        </label>
-        <button type="submit">@Model.T("verify.submit")</button>
-    </form>
-    @if (Model.CanResend)
+    else
     {
-        <div id="resend-section">
-            <p id="resend-countdown"
-               aria-live="polite"
-               data-countdown-seconds="@Model.Options.CooldownSeconds"
-               data-countdown-template="@Model.T("verify.instruction")"
-               data-countdown-ready="@Model.T("verify.resend.ready")">@Model.TF("verify.instruction", Model.Options.CooldownSeconds)</p>
-            <form method="post" asp-page-handler="Resend">
+        <div class="auth-body">
+            @if (!string.IsNullOrWhiteSpace(Model.MaskedDestination))
+            {
+                <div class="notice" data-masked-destination="@Model.MaskedDestination">@Model.TF("verify.destination", Model.MaskedDestination)</div>
+            }
+            <p id="instruction"
+               class="field-hint"
+               data-link-enrollment="@Model.T("verify.link.enrollment")"
+               data-link-reset="@Model.T("verify.link.reset")">@Model.T("verify.check_messages")</p>
+            <form method="post" id="confirmation" class="auth-form" hidden="@(Model.Purpose == ProofPurpose.Reset)">
                 <input type="hidden" name="id" value="@Model.Id" />
                 <input type="hidden" name="purpose" value="@Model.Purpose" />
                 <input type="hidden" name="mode" value="@Model.SessionMode" />
@@ -49,15 +37,44 @@ else
                 {
                     <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
                 }
-                <button id="resend-button" type="submit" class="btn-secondary" disabled>@Model.T("verify.resend")</button>
+                <div id="code" class="field">
+                    <label for="verify-code">@Model.T("verify.code")</label>
+                    <input id="verify-code" class="code-input" name="value" autocomplete="one-time-code" inputmode="numeric" required />
+                </div>
+                <p id="expiry" class="field-hint">@Model.TF("verify.expiry", Math.Max(1, Model.Options.CodeSeconds / 60))</p>
+                <div hidden id="reset" class="field">
+                    <label for="verify-new-password">@Model.T("verify.new_password")</label>
+                    <input id="verify-new-password" name="password" type="password" autocomplete="new-password" disabled />
+                </div>
+                <button type="submit">@Model.T("verify.submit")</button>
             </form>
+            @if (Model.CanResend)
+            {
+                <div id="resend-section" class="resend-box">
+                    <p id="resend-countdown"
+                       aria-live="polite"
+                       data-countdown-seconds="@Model.Options.CooldownSeconds"
+                       data-countdown-template="@Model.T("verify.instruction")"
+                       data-countdown-ready="@Model.T("verify.resend.ready")">@Model.TF("verify.instruction", Model.Options.CooldownSeconds)</p>
+                    <form method="post" asp-page-handler="Resend">
+                        <input type="hidden" name="id" value="@Model.Id" />
+                        <input type="hidden" name="purpose" value="@Model.Purpose" />
+                        <input type="hidden" name="mode" value="@Model.SessionMode" />
+                        @if (Model.ReturnUrl is not null)
+                        {
+                            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                        }
+                        <button id="resend-button" type="submit" class="btn-secondary" disabled>@Model.T("verify.resend")</button>
+                    </form>
+                </div>
+            }
         </div>
+        <nav class="auth-footer" aria-label="@Model.T("verify.title")">
+            <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
+            <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("verify.edit")</a>
+        </nav>
     }
-}
-<nav class="actions">
-    <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
-    <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("verify.edit")</a>
-</nav>
+</section>
 @section Scripts {
     @if (!Model.Complete)
     {

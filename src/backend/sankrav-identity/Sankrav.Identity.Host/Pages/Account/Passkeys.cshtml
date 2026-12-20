@@ -2,36 +2,63 @@
 @model PasskeysModel
 @{
     ViewData["Title"] = Model.T("security.passkeys.heading");
+    ViewData["WideLayout"] = !Model.Login;
+    ViewData["EntryLayout"] = Model.Login;
 }
-<section class="card" id="passkeys">
-    @if (!Model.Login)
+<section class="@(Model.Login ? "auth-panel" : "panel")" id="passkeys">
+    @if (!Model.Login && Model.Credentials.Count > 0)
     {
-        @foreach (var item in Model.Credentials)
+        <div class="panel-head">
+            <h2>@Model.T("security.passkeys.heading")</h2>
+        </div>
+    }
+    <div class="@(Model.Login ? "auth-body" : "panel-body")">
+        @if (!Model.Login && Model.Credentials.Count > 0)
         {
-            <form method="post" asp-page-handler="Manage">
-                <input type="hidden" name="id" value="@item.Id" />
-                <label>@Model.T("passkey.name") <input name="label" value="@item.Label" maxlength="48" required /></label>
-                <button type="submit">@Model.T("passkey.rename")</button>
-                <button type="submit" name="remove" value="true" class="btn-secondary">@Model.T("security.methods.remove")</button>
+            @foreach (var item in Model.Credentials)
+            {
+                <form method="post" asp-page-handler="Manage" class="passkey-row">
+                    <input type="hidden" name="id" value="@item.Id" />
+                    <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("key")" /></span>
+                    <div class="field">
+                        <label for="@($"pk-{item.Id}")">@Model.T("passkey.name")</label>
+                        <input id="@($"pk-{item.Id}")" name="label" value="@item.Label" maxlength="48" required />
+                    </div>
+                    <div class="passkey-actions">
+                        <button type="submit" class="btn-compact">@Model.T("passkey.rename")</button>
+                        <button type="submit" name="remove" value="true" class="btn-secondary btn-compact">@Model.T("security.methods.remove")</button>
+                    </div>
+                </form>
+            }
+            @if (Model.CanEnroll)
+            {
+                <div class="panel-divider"></div>
+            }
+        }
+        @if (Model.Login || Model.CanEnroll)
+        {
+            <form method="post" asp-page-handler="Finish" asp-route-returnUrl="@Model.ReturnUrl" data-passkey class="auth-form">
+                <input type="hidden" name="login" value="@(Model.Login ? "true" : "false")" />
+                <input type="hidden" name="credential" />
+                @if (!Model.Login)
+                {
+                    <div class="field">
+                        <label for="passkey-new-label">@Model.T("passkey.name")</label>
+                        <input id="passkey-new-label" name="label" maxlength="48" autocomplete="off" required />
+                    </div>
+                }
+                <div class="form-actions">
+                    <button type="submit" disabled>@Model.T(Model.Login ? "passkey.login" : "passkey.add")</button>
+                </div>
+                <p class="error-summary" role="alert" hidden>@Model.T("passkey.failure")</p>
             </form>
         }
-    }
-    @if (Model.Login || Model.CanEnroll)
-    {
-        <form method="post" asp-page-handler="Finish" asp-route-returnUrl="@Model.ReturnUrl" data-passkey>
-            <input type="hidden" name="login" value="@(Model.Login ? "true" : "false")" />
-            <input type="hidden" name="credential" />
-            @if (!Model.Login)
-            {
-                <label>@Model.T("passkey.name") <input name="label" maxlength="48" autocomplete="off" required /></label>
-            }
-            <button type="submit" disabled>@Model.T(Model.Login ? "passkey.login" : "passkey.add")</button>
-            <p role="alert" hidden>@Model.T("passkey.failure")</p>
-        </form>
-    }
-    <a asp-page="@(Model.Login ? "/Account/SignIn" : "/Account/Security")" asp-route-returnUrl="@Model.ReturnUrl">
-        @Model.T("continue.cancel")
-    </a>
+    </div>
+    <div class="@(Model.Login ? "auth-footer" : "panel-footer")">
+        <a asp-page="@(Model.Login ? "/Account/SignIn" : "/Account/Security")" asp-route-returnUrl="@Model.ReturnUrl">
+            @Model.T("continue.cancel")
+        </a>
+    </div>
 </section>
 @section Scripts {
     <script src="/passkeys.js" defer></script>

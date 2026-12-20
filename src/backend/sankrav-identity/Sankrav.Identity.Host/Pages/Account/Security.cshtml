@@ -7,164 +7,297 @@
 
 @if (Model.StatusNotice == "password_saved")
 {
-    <p class="notice" role="status">@Model.T("security.password.saved")</p>
+    <div class="notice notice-success" role="status"><partial name="_AccountIcon" model="@("check")" /><span>@Model.T("security.password.saved")</span></div>
 }
 else if (Model.StatusNotice == "mfa_removed")
 {
-    <p class="notice" role="status">@Model.T("security.mfa.removed")</p>
+    <div class="notice notice-success" role="status"><partial name="_AccountIcon" model="@("check")" /><span>@Model.T("security.mfa.removed")</span></div>
 }
 else if (Model.StatusNotice == "method_removed")
 {
-    <p class="notice" role="status">@Model.T("security.methods.removed")</p>
+    <div class="notice notice-success" role="status"><partial name="_AccountIcon" model="@("check")" /><span>@Model.T("security.methods.removed")</span></div>
 }
 
 @if (Model.ShownOnceRecoveryCodes is { Count: > 0 } codes)
 {
-    <section class="card" aria-labelledby="recovery-once-heading" data-recovery-codes="shown-once">
-        <h2 id="recovery-once-heading">@Model.T("security.mfa.recovery_heading")</h2>
-        <p class="notice">@Model.T("security.mfa.recovery_warning")</p>
-        <ul class="code-grid">
-            @foreach (var c in codes)
+    <section class="panel" aria-labelledby="recovery-once-heading" data-recovery-codes="shown-once">
+        <div class="panel-head">
+            <h2 id="recovery-once-heading">@Model.T("security.mfa.recovery_heading")</h2>
+        </div>
+        <div class="panel-body">
+            <div class="notice notice-warn">
+                <partial name="_AccountIcon" model="@("alert")" />
+                <span>@Model.T("security.mfa.recovery_warning")</span>
+            </div>
+            <ul class="code-grid">
+                @foreach (var c in codes)
+                {
+                    <li>@c</li>
+                }
+            </ul>
+        </div>
+        <div class="panel-footer">
+            @if (Model.ResumeAuthorization is { } resume)
             {
-                <li>@c</li>
+                <a class="btn-link" href="@resume">@Model.T("security.title")</a>
             }
-        </ul>
-        @if (Model.ResumeAuthorization is { } resume)
-        {
-            <p><a href="@resume">@Model.T("security.title")</a></p>
-        }
-        else
-        {
-            <p><a asp-page="/Account/Security">@Model.T("security.title")</a></p>
-        }
+            else
+            {
+                <a class="btn-link" asp-page="/Account/Security">@Model.T("security.title")</a>
+            }
+        </div>
     </section>
 }
 else if (Model.PendingEnrollment is { } pending)
 {
-    <section class="card" aria-labelledby="mfa-enroll-heading">
-        <h2 id="mfa-enroll-heading">@Model.T("security.mfa.heading")</h2>
-        <p>@Model.T("security.mfa.scan")</p>
-        <div class="qr-wrap">@Html.Raw(pending.InlineQrSvg)</div>
-        <p><strong>@Model.T("security.mfa.manual_key"):</strong> <span class="mono" data-mfa-key="true">@pending.FormattedKey</span></p>
-        <form method="post" asp-page-handler="ConfirmMfa">
-            <input type="hidden" asp-for="ReturnUrl" />
-            <input type="hidden" name="enrollmentToken" value="@Model.ProtectedEnrollmentToken" />
-            <label for="mfa-first-code">@Model.T("security.mfa.first_code")
-                <input id="mfa-first-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
-            </label>
-            <button type="submit">@Model.T("security.mfa.confirm")</button>
-        </form>
-        <p><a asp-page="/Account/Security">@Model.T("mfa.cancel")</a></p>
-    </section>
+    <div class="personal-grid">
+        <section class="panel" aria-labelledby="mfa-enroll-heading">
+            <div class="panel-head">
+                <h2 id="mfa-enroll-heading">@Model.T("security.mfa.heading")</h2>
+                <p class="panel-sub">@Model.T("security.mfa.scan")</p>
+            </div>
+            <div class="panel-body">
+                <div class="qr-stage">
+                    <div class="qr-wrap">@Html.Raw(pending.InlineQrSvg)</div>
+                </div>
+                <div class="setup-key-box">
+                    <span class="setup-key-label">@Model.T("security.mfa.manual_key")</span>
+                    <span class="mono" data-mfa-key="true">@pending.FormattedKey</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="mfa-confirm-heading">
+            <div class="panel-head">
+                <h2 id="mfa-confirm-heading">@Model.T("security.mfa.confirm")</h2>
+            </div>
+            <form method="post" asp-page-handler="ConfirmMfa" class="panel-form">
+                <input type="hidden" asp-for="ReturnUrl" />
+                <input type="hidden" name="enrollmentToken" value="@Model.ProtectedEnrollmentToken" />
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="mfa-first-code">@Model.T("security.mfa.first_code")</label>
+                        <input id="mfa-first-code" class="code-input" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required />
+                    </div>
+                </div>
+                <div class="panel-footer panel-footer-between">
+                    <a class="btn-link btn-secondary" asp-page="/Account/Security">@Model.T("mfa.cancel")</a>
+                    <button type="submit">@Model.T("security.mfa.confirm")</button>
+                </div>
+            </form>
+        </section>
+    </div>
 }
 else if (Model.Overview is { } ov)
 {
-    <section class="card" aria-labelledby="pw-heading">
-        <h2 id="pw-heading">@(ov.HasPassword ? Model.T("security.password.change") : Model.T("security.password.establish"))</h2>
-        <form method="post" asp-page-handler="Password">
-            <label for="security-new-password">@Model.T("security.password.new")
-                <input id="security-new-password" type="password" name="newPassword" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
-            </label>
-            <small>@Model.TF("create.password.hint", Model.Options.MinimumLength)</small>
-            <button type="submit">@Model.T("security.password.submit")</button>
-        </form>
-    </section>
+    <div class="posture-strip">
+        <div class="posture-item">
+            <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("lock")" /></span>
+            <div class="posture-copy">
+                <span class="posture-label">@Model.T("security.password.heading")</span>
+                <span class="status-indicator @(ov.HasPassword ? "status-verified" : "status-neutral")">
+                    <partial name="_AccountIcon" model="@(ov.HasPassword ? "check" : "clock")" />
+                    <span>@(ov.HasPassword ? Model.T("audit.outcome.enrolled") : Model.T("security.password.establish"))</span>
+                </span>
+            </div>
+        </div>
+        <div class="posture-item">
+            <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("security")" /></span>
+            <div class="posture-copy">
+                <span class="posture-label">@Model.T("audit.method.totp")</span>
+                <span class="status-indicator @(ov.TwoFactorEnabled ? "status-verified" : "status-neutral")">
+                    <partial name="_AccountIcon" model="@(ov.TwoFactorEnabled ? "check" : "clock")" />
+                    <span>@(ov.TwoFactorEnabled ? Model.T("audit.outcome.enrolled") : Model.T("review.state.pending"))</span>
+                </span>
+            </div>
+        </div>
+        <div class="posture-item">
+            <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("key")" /></span>
+            <div class="posture-copy">
+                <span class="posture-label">@Model.T("security.methods.heading")</span>
+                <span class="posture-value">@ov.UsableSignInMethodCount</span>
+            </div>
+        </div>
+    </div>
 
-    <section class="card" aria-labelledby="mfa-heading">
-        <h2 id="mfa-heading">@Model.T("security.mfa.heading")</h2>
-        @if (ov.TwoFactorEnabled)
-        {
-            <p>@Model.T("security.mfa.enrolled")</p>
-            <p>@Model.TF("security.mfa.recovery_remaining", ov.RemainingRecoveryCodes)</p>
-            <form method="post" asp-page-handler="RegenerateRecovery">
-                <button id="mfa-regen-button" type="submit" class="btn-secondary">@Model.T("security.mfa.recovery_regen")</button>
+    <div class="portal-grid">
+        <section class="panel" aria-labelledby="pw-heading">
+            <div class="panel-head">
+                <h2 id="pw-heading">@(ov.HasPassword ? Model.T("security.password.change") : Model.T("security.password.establish"))</h2>
+            </div>
+            <form method="post" asp-page-handler="Password" class="panel-form">
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="security-new-password">@Model.T("security.password.new")</label>
+                        <input id="security-new-password" type="password" name="newPassword" autocomplete="new-password" minlength="@Model.Options.MinimumLength" required />
+                        <p class="field-hint">@Model.TF("create.password.hint", Model.Options.MinimumLength)</p>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <button type="submit">@Model.T("security.password.submit")</button>
+                </div>
             </form>
-            <form method="post" asp-page-handler="RemoveMfa">
-                <button id="mfa-remove-button" type="submit" class="btn-danger">@Model.T("security.mfa.remove")</button>
-            </form>
-        }
-        else if (ov.MfaEnrollmentAvailable)
-        {
-            <p>@Model.T("security.mfa.not_enrolled")</p>
-            <form method="post" asp-page-handler="BeginMfa">
-                <input type="hidden" asp-for="ReturnUrl" />
-                <button id="mfa-begin-button" type="submit">@Model.T("security.mfa.begin")</button>
-            </form>
-        }
-    </section>
+        </section>
 
-    <section class="card" aria-labelledby="methods-heading">
-        <h2 id="methods-heading" tabindex="-1">@Model.T("security.methods.heading")</h2>
-        <ul class="meta-list">
-            @if (ov.HasPassword)
+        <section class="panel" aria-labelledby="mfa-heading">
+            <div class="panel-head">
+                <h2 id="mfa-heading">@Model.T("security.mfa.heading")</h2>
+            </div>
+            @if (ov.TwoFactorEnabled)
             {
-                <li class="meta-row">
-                    <span>@Model.T("security.password.heading")</span>
-                    <form method="post" asp-page-handler="RemoveMethod" class="inline-form">
-                        <input type="hidden" name="methodKind" value="password" />
-                        <button type="submit" class="btn-secondary btn-compact">@Model.T("security.methods.remove")</button>
+                <div class="panel-body">
+                    <div class="contact-item">
+                        <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("security")" /></span>
+                        <div class="contact-copy">
+                            <strong class="contact-value">@Model.T("security.mfa.enrolled")</strong>
+                            <span class="contact-kind">@Model.TF("security.mfa.recovery_remaining", ov.RemainingRecoveryCodes)</span>
+                        </div>
+                        <span class="status-indicator status-verified">
+                            <partial name="_AccountIcon" model="@("check")" />
+                            <span>@Model.T("audit.outcome.enrolled")</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <form method="post" asp-page-handler="RegenerateRecovery" class="inline-form">
+                        <button id="mfa-regen-button" type="submit" class="btn-secondary">@Model.T("security.mfa.recovery_regen")</button>
                     </form>
-                </li>
+                    <form method="post" asp-page-handler="RemoveMfa" class="inline-form">
+                        <button id="mfa-remove-button" type="submit" class="btn-danger">@Model.T("security.mfa.remove")</button>
+                    </form>
+                </div>
             }
-            @foreach (var contact in ov.VerifiedContacts)
+            else if (ov.MfaEnrollmentAvailable)
             {
-                <li class="meta-row">
-                    <span><strong>@Model.T($"contact.kind.{contact.Kind}")</strong>: @contact.MaskedValue</span>
-                    <form method="post" asp-page-handler="RemoveMethod" class="inline-form">
-                        <input type="hidden" name="methodKind" value="@contact.Kind" />
-                        <input type="hidden" name="contactId" value="@contact.Id" />
-                        <button type="submit" class="btn-secondary btn-compact">@Model.T("security.methods.remove")</button>
-                    </form>
-                </li>
+                <form method="post" asp-page-handler="BeginMfa" class="panel-form">
+                    <input type="hidden" asp-for="ReturnUrl" />
+                    <div class="panel-body">
+                        <p class="field-hint">@Model.T("security.mfa.not_enrolled")</p>
+                    </div>
+                    <div class="panel-footer">
+                        <button id="mfa-begin-button" type="submit">@Model.T("security.mfa.begin")</button>
+                    </div>
+                </form>
             }
-        </ul>
-    </section>
+        </section>
+    </div>
 
-    <section class="card" aria-labelledby="passkeys-heading" data-passkeys-enabled="@(ov.PasskeysEnabled ? "true" : "false")">
-        <h2 id="passkeys-heading">@Model.T("security.passkeys.heading")</h2>
-        @if (ov.PasskeysEnabled && HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("PasskeyPilot:Visible"))
-        {
-            <a asp-page="/Account/Passkeys">@Model.T("security.passkeys.heading")</a>
-        }
-        else
-        {
-            <p>@Model.T("security.passkeys.off")</p>
-        }
-    </section>
-
-    <section class="card" aria-labelledby="alerts-heading">
-        <h2 id="alerts-heading">@Model.T("security.alerts.heading")</h2>
-        <small>@Model.T("security.alerts.tz_note")</small>
-        <div class="table-wrap">
-            <table>
-                <thead>
-                    <tr>
-                        <th scope="col">@Model.T("security.alerts.col_method")</th>
-                        <th scope="col">@Model.T("security.alerts.col_outcome")</th>
-                        <th scope="col">@Model.T("security.alerts.col_time")</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var alert in ov.Alerts)
+    <div class="portal-grid">
+        <section class="panel" aria-labelledby="methods-heading">
+            <div class="panel-head">
+                <h2 id="methods-heading" tabindex="-1">@Model.T("security.methods.heading")</h2>
+            </div>
+            <div class="panel-body">
+                <ul class="contact-list">
+                    @if (ov.HasPassword)
                     {
-                        var methodKey = $"audit.method.{alert.Method}";
-                        var outcomeKey = $"audit.outcome.{alert.Outcome}";
-                        var methodLabel = Model.T(methodKey);
-                        var outcomeLabel = Model.T(outcomeKey);
-                        <tr>
-                            <td>@(methodLabel == methodKey ? Model.T("audit.generic") : methodLabel)</td>
-                            <td>@(outcomeLabel == outcomeKey ? Model.T("audit.recorded") : outcomeLabel)</td>
-                            <td><time datetime="@alert.RecordedAtUtc.ToString("O")">@alert.RecordedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</time></td>
-                        </tr>
+                        <li class="contact-item">
+                            <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("lock")" /></span>
+                            <div class="contact-copy">
+                                <strong class="contact-value">@Model.T("security.password.heading")</strong>
+                            </div>
+                            <form method="post" asp-page-handler="RemoveMethod" class="inline-form">
+                                <input type="hidden" name="methodKind" value="password" />
+                                <button type="submit" class="btn-secondary btn-compact">@Model.T("security.methods.remove")</button>
+                            </form>
+                        </li>
                     }
-                </tbody>
-            </table>
+                    @foreach (var contact in ov.VerifiedContacts)
+                    {
+                        var iconName = string.Equals(contact.Kind, "phone", StringComparison.OrdinalIgnoreCase) ? "phone" : "mail";
+                        <li class="contact-item">
+                            <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="iconName" /></span>
+                            <div class="contact-copy">
+                                <strong class="contact-value">@contact.MaskedValue</strong>
+                                <span class="contact-kind">@Model.T($"contact.kind.{contact.Kind}")</span>
+                            </div>
+                            <form method="post" asp-page-handler="RemoveMethod" class="inline-form">
+                                <input type="hidden" name="methodKind" value="@contact.Kind" />
+                                <input type="hidden" name="contactId" value="@contact.Id" />
+                                <button type="submit" class="btn-secondary btn-compact">@Model.T("security.methods.remove")</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="passkeys-heading" data-passkeys-enabled="@(ov.PasskeysEnabled ? "true" : "false")">
+            <div class="panel-head">
+                <h2 id="passkeys-heading">@Model.T("security.passkeys.heading")</h2>
+            </div>
+            @if (ov.PasskeysEnabled && HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("PasskeyPilot:Visible"))
+            {
+                <div class="panel-body">
+                    <div class="contact-item">
+                        <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("key")" /></span>
+                        <div class="contact-copy">
+                            <strong class="contact-value">@Model.T("security.passkeys.heading")</strong>
+                        </div>
+                        <span class="status-indicator status-verified">
+                            <partial name="_AccountIcon" model="@("check")" />
+                            <span>@Model.T("audit.outcome.enrolled")</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <a class="btn-link btn-secondary" asp-page="/Account/Passkeys">@Model.T("security.passkeys.heading")</a>
+                </div>
+            }
+            else
+            {
+                <div class="panel-body">
+                    <div class="contact-item">
+                        <span class="contact-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("key")" /></span>
+                        <div class="contact-copy">
+                            <span class="contact-kind">@Model.T("security.passkeys.off")</span>
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+    </div>
+
+    <section class="panel" aria-labelledby="alerts-heading">
+        <div class="panel-head panel-head-row">
+            <h2 id="alerts-heading">@Model.T("security.alerts.heading")</h2>
+            <small>@Model.T("security.alerts.tz_note")</small>
+        </div>
+        <div class="panel-body-flush">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">@Model.T("security.alerts.col_method")</th>
+                            <th scope="col">@Model.T("security.alerts.col_outcome")</th>
+                            <th scope="col">@Model.T("security.alerts.col_time")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var alert in ov.Alerts)
+                        {
+                            var methodKey = $"audit.method.{alert.Method}";
+                            var outcomeKey = $"audit.outcome.{alert.Outcome}";
+                            var methodLabel = Model.T(methodKey);
+                            var outcomeLabel = Model.T(outcomeKey);
+                            var outcomeClass = alert.Outcome is "accepted" or "confirmed" or "enrolled" or "updated" or "changed"
+                                ? "outcome-good"
+                                : alert.Outcome is "rejected" or "lockout" ? "outcome-bad" : string.Empty;
+                            <tr>
+                                <td>@(methodLabel == methodKey ? Model.T("audit.generic") : methodLabel)</td>
+                                <td class="@outcomeClass">@(outcomeLabel == outcomeKey ? Model.T("audit.recorded") : outcomeLabel)</td>
+                                <td><time datetime="@alert.RecordedAtUtc.ToString("O")">@alert.RecordedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</time></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
         @if (ov.NextAlertCursorTime is { } nextT && ov.NextAlertCursorId is { } nextId)
         {
-            <nav class="actions">
-                <a asp-page="/Account/Security" asp-route-beforeTime="@nextT.ToString("O")" asp-route-beforeId="@nextId">@Model.T("security.alerts.more")</a>
-            </nav>
+            <div class="panel-footer">
+                <a class="btn-link btn-secondary" asp-page="/Account/Security" asp-route-beforeTime="@nextT.ToString("O")" asp-route-beforeId="@nextId">@Model.T("security.alerts.more")</a>
+            </div>
         }
     </section>
 }
