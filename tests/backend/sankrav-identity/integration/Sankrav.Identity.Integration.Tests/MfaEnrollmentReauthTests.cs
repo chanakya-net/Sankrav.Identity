@@ -17,14 +17,17 @@ public sealed class MfaEnrollmentReauthTests(SharedPostgresFixture fixture) : ID
     private const string Email = "mandated-mfa@sankrav.test";
     private readonly string _temp = Directory.CreateTempSubdirectory().FullName;
 
-    [Fact]
-    public async Task MandatoryEnrollmentCarriesFreshChallengeAndUpdatesAuthenticationTimeWithoutSecondLogin()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    public async Task MandatoryEnrollmentCarriesFreshChallengeAndUpdatesAuthenticationTimeWithoutSecondLogin(int subMicrosecondTicks)
     {
         var secrets = Path.Combine(_temp, "host.json");
         var db = await fixture.CreateMigratedDatabaseAsync(hostSecretsPath: secrets);
         await using var root = new IdentityHostFactory(
             db.HostRuntimeConnectionString, secrets, db.LatestMigrationId, new QueryCountInterceptor());
-        var clock = new FixedClock(DateTimeOffset.UtcNow);
+        var challengeTime = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddTicks(subMicrosecondTicks);
+        var clock = new FixedClock(challengeTime);
         using var host = root.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(clock)));
         var subject = await OidcProtocolIntegrationTests.EnrollVerifiedEmailUserAsync(
@@ -39,10 +42,11 @@ public sealed class MfaEnrollmentReauthTests(SharedPostgresFixture fixture) : ID
         var authorize = StubOidcClient.BuildAuthorizeUrl(new AuthorizeParams(
             "stub-web", Callback, "openid", "mfa-state", "mfa-nonce", pkce.Challenge,
             ExtraQuery: "max_age=0&prompt=login&acr_values=mfa"));
-        var returnUrl = await SignInAndReachSecurityAsync(browser, authorize);
+        var returnUrl = await SignInAndReachSecurityAsync(browser, authorize, clock);
         cmd.CommandText = "SELECT auth_time_utc FROM identity_provider_sessions WHERE actor=@actor";
         cmd.Parameters.AddWithValue("actor", subject);
         var primaryTime = (DateTime)(await cmd.ExecuteScalarAsync())!;
+        Assert.True(primaryTime > challengeTime.UtcDateTime);
         clock.Advance(TimeSpan.FromSeconds(2));
         await CompleteEnrollmentAsync(browser, returnUrl, clock.GetUtcNow());
         var mfaTime = (DateTime)(await cmd.ExecuteScalarAsync())!;
@@ -77,7 +81,7 @@ public sealed class MfaEnrollmentReauthTests(SharedPostgresFixture fixture) : ID
         Assert.Equal(new DateTimeOffset(mfaTime).ToUnixTimeSeconds(), identity.AuthTime);
     }
 
-    private static async Task<string> SignInAndReachSecurityAsync(HttpClient browser, string authorize)
+    private static async Task<string> SignInAndReachSecurityAsync(HttpClient browser, string authorize, FixedClock clock)
     {
         var stub = new StubOidcClient(browser);
         var (page, location) = await stub.StartInteractiveAuthorizeAsync(authorize);
@@ -89,6 +93,9 @@ public sealed class MfaEnrollmentReauthTests(SharedPostgresFixture fixture) : ID
             ["identifier"] = Email,
             ["password"] = "synthetic oidc phrase",
         });
+        // The challenge keeps .NET ticks, but PostgreSQL stores session timestamps in whole microseconds.
+        // Model the password submission after the challenge even at the precision boundary.
+        clock.Advance(TimeSpan.FromMicroseconds(1));
         using var signed = await browser.PostAsync(location, password);
         Assert.Equal(HttpStatusCode.Redirect, signed.StatusCode);
         using var mfa = await browser.GetAsync(signed.Headers.Location);
