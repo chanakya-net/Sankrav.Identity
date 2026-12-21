@@ -1,6 +1,6 @@
 import type { Change, Transition, Workspace } from './contracts';
 
-async function digest(fields: (string | number | undefined)[]) {
+export async function digest(fields: (string | number | undefined)[]) {
   const framed = fields
     .map((field) => (field === undefined ? '-:' : String(field).length + ':' + String(field)))
     .join('');

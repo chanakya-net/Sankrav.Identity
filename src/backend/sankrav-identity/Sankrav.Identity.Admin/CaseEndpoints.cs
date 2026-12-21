@@ -95,6 +95,11 @@ internal static class CaseEndpoints
                 c.state IN ('pending','review','blocked') AND
                 NOT EXISTS (SELECT 1 FROM admin.operator_account a WHERE a.id=c.assigned_to AND a.state='active'
                     AND 'cases.claim'=ANY(a.grants) AND '*'=ANY(a.product_scopes)),
+                'participated',EXISTS (SELECT FROM admin.case_custody_log l WHERE l.case_id=c.id AND l.actor_id=$2),
+                'mayAttest',$3 AND c.assigned_to IS DISTINCT FROM $2
+                    AND NOT EXISTS (SELECT FROM identity_case_proposals p WHERE p.case_id=c.id AND p.proposer=$2)
+                    AND NOT EXISTS (SELECT FROM identity_case_decisions d WHERE d.case_id=c.id AND d.approver=$2),
+                'authorizedUntil',(SELECT expires_at FROM identity_case_authorizations WHERE case_id=c.id AND version=c.version-1),
                 'dependencies',
                 COALESCE((SELECT jsonb_agg(jsonb_build_object('product',product,'status',status) ORDER BY product)
                     FROM identity_case_dependencies WHERE case_id=c.id),'[]'::jsonb),
@@ -104,13 +109,17 @@ internal static class CaseEndpoints
                     FROM identity_case_decisions d WHERE d.case_id=c.id),'[]'::jsonb),
                 'assignments',COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.version)
                     FROM identity_case_assignments a WHERE a.case_id=c.id),'[]'::jsonb),
-                'evidence',COALESCE((SELECT jsonb_agg(jsonb_build_object('category',category,'recorded',recorded))
+                'evidence',COALESCE((SELECT jsonb_agg(jsonb_build_object('category',category,'recorded',recorded,
+                    'reference',CASE WHEN $3 THEN reference END))
                     FROM identity_case_evidence WHERE case_id=c.id),'[]'::jsonb),
                 'notices',COALESCE((SELECT jsonb_agg(jsonb_build_object('attempts',attempt_count,'lastAttempt',last_attempt,
-                    'evidenceAt',evidence_at,'dueAt',due_at)) FROM identity_case_notices WHERE case_id=c.id),'[]'::jsonb))
+                    'destination',CASE WHEN $3 THEN destination END,'evidenceAt',evidence_at,'dueAt',due_at))
+                    FROM identity_case_notices WHERE case_id=c.id AND version=c.version-1 AND c.state='approved'),'[]'::jsonb))
             FROM identity_cases c WHERE c.id=$1
             """;
         cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(actor.Id);
+        cmd.Parameters.AddWithValue(actor.Grants.Contains("cases.attest"));
         var json = await cmd.ExecuteScalarAsync(ct) as string;
         await tx.CommitAsync(ct);
         return json is null ? Results.NotFound() : Results.Content(json, "application/json");
@@ -162,6 +171,17 @@ internal static class CaseEndpoints
         if (await cmd.ExecuteScalarAsync(ct) is null)
         {
             return Results.Conflict();
+        }
+        if (mutation.Action is "proposals" or "decisions")
+        {
+            await using var priorActor = new NpgsqlCommand(
+                "SELECT 1 FROM admin.case_custody_log WHERE case_id=$1 AND actor_id=$2", connection);
+            priorActor.Parameters.AddWithValue(id);
+            priorActor.Parameters.AddWithValue(actor.Id);
+            if (await priorActor.ExecuteScalarAsync(ct) != null)
+            {
+                return Results.StatusCode(403);
+            }
         }
         cmd.CommandText = mutation.Action switch
         {

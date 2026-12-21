@@ -34,7 +34,8 @@ No production approvals are recorded here. Use the same immutable source and pac
    Keep event and logout delivery, authenticated status and reconciliation running. A failed policy or registry
    change requires a newly reviewed generation. A retired client identifier remains reserved.
 
-For operator loss of MFA, obtain independent approval in the private console. Use
+For operator enrollment and loss of MFA, use the [browser workflow](operator-enrollment.md).
+The following deployment-only fallback is for separately authorized custodians. Obtain independent approval before using
 `scripts/db/operator-recovery.py <environment> notice` with the verified prior-channel receipt, then
 `activate` with independently enrolled replacement material only after the enforced delay. A cancelled
 approved request keeps the principal frozen. Re-request under current authority. Use
@@ -43,28 +44,18 @@ A bootstrap mismatch is an incident. Never replace the pair by rerunning bootstr
 
 ## Managed registrations and admission
 
-Use RegistrationDestinations under the exact environment and product. Specify Owner, Origins, EventEndpoint,
-BackchannelLogoutEndpoint and CodeRedemptionReferences. Supply names and authorized references only.
-The deployment principal owns verification and publication. Use the migration CLI in this order.
+Use [guided publishing](publishing.md) for every new product, client and revision.
+Only the private publisher can stage and activate a reviewed version.
+Keep service delivery separate from sign-in holds. Reapply a known-good version through independent review.
 
-- Run `adopt-client <client-id>` for a reviewed, matching, existing confidential web registration.
-  Submit new or changed destinations as drafts. Have a different authorized operator approve the unchanged version.
-- Run `verify-client-draft <id> <manifest-file> <evidence-reference>`. The protected, independently reviewed
-  manifest contains Product, Environment, Owner, Destinations, ApprovedAddresses and CodeReferences.
-  Independently verify domain ownership and the actual callback, event and logout integrations before supplying
-  the evidence reference. A successful DNS, TLS and HEAD probe alone cannot establish endpoint ownership.
-  Use the registration Host and Worker vault URIs for separate purpose checks.
-- Run `publish-client-draft <id> <verified-sha256>` for the exact digest. Confirm the registration is disabled.
-  Test through a controlled deployment, then run `activate-client-revision <client-id> <revision> <evidence-reference>`.
-  Confirm denied old credentials on every replica. Never use an emergency hold to disable revocation delivery.
-  For rollback submit the previous known-good revision as a new draft and repeat review and verification.
 - Keep global customer MFA off until setup, reviewed recovery and incident coverage are operational.
   Admission reads consult current policy. Session lifetime uses the strictest generation that applied to the session.
   Other deployment-controlled settings still require a coordinated rollout and a separate regression test.
 
 ## Customer evidence and delivery
 
-The deployment custodian uses [case-attestation.sql](../scripts/db/case-attestation.sql) from a locked-down
+Use the [independent case custody UI](case-custody.md) to record the verified references below.
+For deployment-only fallback a separate custodian uses [case-attestation.sql](../scripts/db/case-attestation.sql) from a locked-down
 psql session. The ordinary Admin role cannot write evidence, authorization or delivery receipts. Confirm the
 selected connection with `SELECT current_database(), session_user, current_user` and check the trusted
 environment independently. Use a personally attributable deployment login with `SET ROLE identity_deployer`

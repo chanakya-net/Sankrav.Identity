@@ -17,7 +17,7 @@ COPY ["src/backend/sankrav-identity/Sankrav.Identity.Application/", "src/backend
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/", "src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Migrations/", "src/backend/sankrav-identity/Sankrav.Identity.Migrations/"]
 
-COPY scripts/db/post-migration-grants.sql scripts/db/post-migration-grants.sql
+COPY scripts/db/*.sql scripts/db/
 ENV RunAnalyzers=false
 RUN dotnet publish "src/backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj" \
     --no-restore -c Release -o /app/publish -p:UseAppHost=false

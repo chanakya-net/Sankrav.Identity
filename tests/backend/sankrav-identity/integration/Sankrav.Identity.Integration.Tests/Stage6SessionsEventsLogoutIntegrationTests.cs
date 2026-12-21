@@ -216,11 +216,13 @@ public sealed class Stage6SessionsEventsLogoutIntegrationTests(SharedPostgresFix
             new OutboxSeedRow(actorId, "retail", 1, LifecycleEventTypes.ProfileChanged, "{\"profileVersion\":2}", 10, clock.GetUtcNow()));
 
         var sc = new ServiceCollection();
+        sc.AddSingleton(harness.Database);
+        sc.AddSingleton(harness.Dispatcher);
         sc.AddSingleton(harness.Processor);
         await using var sp = sc.BuildServiceProvider();
         using var svc = new Sankrav.Identity.Worker.Services.EventDeliveryWorkerService(
             sp,
-            Options.Create(new SessionsEventsOptions { FallbackPollSeconds = 1, CleanupIntervalSeconds = 5 }),
+            Options.Create(new SessionsEventsOptions { CleanupIntervalSeconds = 5 }),
             clock,
             NullLogger<Sankrav.Identity.Worker.Services.EventDeliveryWorkerService>.Instance);
 

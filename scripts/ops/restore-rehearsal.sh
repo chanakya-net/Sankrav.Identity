@@ -195,6 +195,9 @@ docker exec -i "${RESTORE_PG}" psql -U postgres -d sankrav_identity -v ON_ERROR_
 docker exec -i "$RESTORE_PG" psql -Xq -U postgres -d sankrav_identity -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE identity_admin_runtime NOLOGIN NOINHERIT;
 CREATE ROLE identity_operator_auth NOLOGIN NOINHERIT;
+CREATE ROLE identity_publisher NOLOGIN NOINHERIT;
+CREATE ROLE identity_case_custody NOLOGIN NOINHERIT;
+CREATE ROLE identity_enrollment NOLOGIN NOINHERIT;
 SQL
 
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:IDENTITY_BACKUP_PASSPHRASE -in "${BACKUP_FILE}" \

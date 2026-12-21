@@ -44,6 +44,7 @@ export interface Receipt {
 export type Workspace =
   | 'users'
   | 'applications'
+  | 'servers'
   | 'audit'
   | 'settings'
   | 'events'
@@ -61,6 +62,7 @@ export interface Row {
   actions?: string[];
   invitationDays?: number;
   invitationHistory?: string[];
+  rollout?: { proposer: string; enable: boolean; reason: string; evidence: string; created: string };
 }
 export interface Change {
   id: string;
@@ -79,12 +81,15 @@ export interface Listing {
   next?: string;
 }
 export class RequestFailure extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly detail?: unknown,
+  ) {
     super('Request failed');
   }
 }
 export abstract class AdminApi {
-  abstract request<T>(path: string, data?: object): Promise<T>;
+  abstract request<T>(path: string, data?: object, method?: 'PATCH' | 'PUT'): Promise<T>;
   abstract stepUp(
     password: string,
     code: string,

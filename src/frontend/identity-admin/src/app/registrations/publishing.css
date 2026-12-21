@@ -1,0 +1,147 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.publishing {
+  max-width: 760px;
+  padding: clamp(14px, 3vw, 32px);
+  margin: 0 0 24px;
+}
+h2,
+h3,
+ul,
+p,
+form,
+dl,
+.row {
+  margin-block: 12px;
+}
+ul {
+  padding-inline-start: 22px;
+  list-style: disc;
+}
+li {
+  margin-block: 6px;
+}
+.progress,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.progress {
+  margin-block: 16px;
+}
+.progress > span {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  border: var(--line);
+  border-radius: 50%;
+  font-size: var(--sm);
+}
+.progress [aria-current],
+.done,
+.preview {
+  background: var(--ib-primary-soft);
+  color: var(--ib-primary-ink);
+}
+.progress [aria-current] {
+  font-weight: 700;
+  border-color: var(--ib-primary);
+}
+.preview {
+  padding: 10px;
+  border-radius: var(--ib-radius-sm);
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+label:not(.confirm) {
+  display: block;
+  font-weight: 600;
+  margin-block-start: 18px;
+}
+.workspace input,
+select {
+  margin-block-end: 4px;
+  font-weight: 400;
+}
+select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  background: var(--ib-surface);
+  color: var(--ib-ink);
+  padding: 10px;
+  border: 1px solid var(--ib-border-strong);
+  border-radius: var(--ib-radius-sm);
+}
+.confirm {
+  margin-block-start: 8px;
+}
+small,
+dt,
+.meta {
+  font-size: var(--sm);
+  color: var(--ib-muted);
+}
+small {
+  display: block;
+  margin-block-end: 12px;
+}
+dd {
+  margin: 0 0 10px;
+}
+.row {
+  padding-block: 8px;
+  border-bottom: var(--line);
+}
+.save-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+.save-status span {
+  min-width: 10em;
+  padding: 0;
+}
+.row small {
+  margin: 0;
+}
+.buttons {
+  flex-wrap: wrap;
+}
+button.ib-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  max-width: 100%;
+  margin: 4px 0;
+}
+a {
+  color: var(--ib-primary-ink);
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .progress {
+    gap: 3px;
+  }
+  .progress > span {
+    width: 23px;
+    height: 23px;
+  }
+}

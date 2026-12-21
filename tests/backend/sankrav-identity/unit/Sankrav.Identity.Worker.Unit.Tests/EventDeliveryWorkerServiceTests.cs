@@ -30,7 +30,7 @@ public sealed class EventDeliveryWorkerServiceTests
         using var services = new ServiceCollection().BuildServiceProvider();
         using var worker = new EventDeliveryWorkerService(
             services,
-            Options.Create(new SessionsEventsOptions { FallbackPollSeconds = 1, CleanupIntervalSeconds = 5 }),
+            Options.Create(new SessionsEventsOptions { CleanupIntervalSeconds = 5 }),
             TimeProvider.System,
             NullLogger<EventDeliveryWorkerService>.Instance);
 

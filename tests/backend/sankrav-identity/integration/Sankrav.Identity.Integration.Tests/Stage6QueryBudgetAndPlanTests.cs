@@ -167,6 +167,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
 
         var statusPlan = await ExplainAsync(hostConn, hostTx, "stage6-status-batch", StatusQueryStore.BatchStatusSql, cmd =>
         {
+            ServiceAdmission.Bind(cmd, null);
             cmd.Parameters.AddWithValue("product", "retail");
             cmd.Parameters.AddWithValue("now", now);
             cmd.Parameters.Add(new NpgsqlParameter("subs", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = new[] { actorId } });
@@ -177,6 +178,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
 
         var snapPlan = await ExplainAsync(hostConn, hostTx, "stage6-snapshot-page", SnapshotStore.SnapshotPageSql, cmd =>
         {
+            ServiceAdmission.Bind(cmd, null);
             cmd.Parameters.AddWithValue("product", "retail");
             cmd.Parameters.AddWithValue("after", 25_000L);
             cmd.Parameters.AddWithValue("now", now);
@@ -205,6 +207,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
     {
         var signalPlan = await ExplainAsync(hostConn, hostTx, "stage6-signal-protect", SignalStore.ProcessSignalSql, cmd =>
         {
+            ServiceAdmission.Bind(cmd, null);
             cmd.Parameters.AddWithValue("product", "retail");
             cmd.Parameters.AddWithValue("signal_id", "plan-sig-1");
             cmd.Parameters.AddWithValue("actor", actorId);
@@ -267,7 +270,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
             {
                 cmd.Parameters.AddWithValue("now", now);
                 cmd.Parameters.AddWithValue("lease_id", Guid.NewGuid());
-                cmd.Parameters.AddWithValue("lease_until", now.AddSeconds(60));
+                cmd.Parameters.AddWithValue("lease_duration", TimeSpan.FromSeconds(60));
                 cmd.Parameters.AddWithValue("batch_size", 100);
                 var empty = Array.Empty<string>();
                 cmd.Parameters.Add(new NpgsqlParameter("busy_products", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = empty });
@@ -284,7 +287,8 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
                 p.AddWithValue("lease_id", Guid.NewGuid());
                 p.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = new[] { Guid.NewGuid() } });
                 p.Add(new NpgsqlParameter("statuses", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = DeliveredStatusArray });
-                p.Add(new NpgsqlParameter("next_attempts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = new[] { now } });
+                p.AddWithValue("now", now);
+                p.Add(new NpgsqlParameter("retry_delays", NpgsqlDbType.Array | NpgsqlDbType.Interval) { Value = new[] { TimeSpan.Zero } });
                 DateTimeOffset?[] deliv = [now];
                 p.Add(new NpgsqlParameter("event_delivered_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = deliv });
                 p.Add(new NpgsqlParameter("delivered_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = deliv });

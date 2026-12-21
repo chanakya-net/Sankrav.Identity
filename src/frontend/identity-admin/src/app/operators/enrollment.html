@@ -1,0 +1,41 @@
+<ng-container *transloco="let t; read: 'enrollment'">
+  @if (store.error(); as problem) {
+    <p role="alert">{{ t(problem) }}</p>
+  }
+  @if (store.done()) {
+    <p role="status">{{ t('done') }}</p>
+  } @else if (store.pending(); as claim) {
+    <form (submit)="finish($event, password, repeat, code)">
+      <p role="status">{{ t('setup') }}</p>
+      <strong>{{ t('key') }}</strong>
+      <code>{{ claim.key }}</code>
+      <p>{{ t('expires') }}</p>
+      <label
+        >{{ t('password')
+        }}<input #password type="password" autocomplete="new-password" minlength="12" maxlength="256" required
+      /></label>
+      <label
+        >{{ t('repeat')
+        }}<input #repeat type="password" autocomplete="new-password" minlength="12" maxlength="256" required
+      /></label>
+      <label
+        >{{ 'operators.code' | transloco
+        }}<input #code inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required
+      /></label>
+      <button ibButton variant="primary" [disabled]="store.busy()">{{ t('finish') }}</button>
+    </form>
+  } @else {
+    <form (submit)="start($event, name.value, first, second)">
+      <p>{{ t('intro') }}</p>
+      <label>{{ 'operatorLogin.id' | transloco }}<input #name autocomplete="username" maxlength="50" required /></label>
+      <label
+        >{{ t('first') }}<input #first type="password" autocomplete="off" pattern="[a-fA-F0-9]{32}" required
+      /></label>
+      <label
+        >{{ t('second') }}<input #second type="password" autocomplete="off" pattern="[a-fA-F0-9]{32}" required
+      /></label>
+      <button ibButton variant="primary" [disabled]="store.busy()">{{ t('start') }}</button>
+    </form>
+  }
+  <a href="#/">{{ t('signIn') }}</a>
+</ng-container>

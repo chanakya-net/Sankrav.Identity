@@ -62,6 +62,8 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
         }
     }
 
+    protected bool RequireSignInAfterSetup { get; private set; }
+
     protected bool IsAllowedAuthorizeReturnUrl(string? candidate) =>
         !string.IsNullOrWhiteSpace(candidate)
         && Url.IsLocalUrl(candidate)
@@ -118,7 +120,8 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
                 targetUri.GetLeftPart(UriPartial.Authority);
             var state = parsed.TryGetValue("state", out var stateValues) ? stateValues.FirstOrDefault() : null;
             GuidedMfa = OidcReauthChallenge.Guided(parsed);
-            BoundEnrollment = client.IsConfidential && options.BoundEnrollmentClients.Contains(client.ClientId);
+            BoundEnrollment = client.IsConfidential && admission.BoundEnrollment;
+            RequireSignInAfterSetup = client.IsConfidential && admission.SignInAfterSetup;
             CancelRedirectUrl = OidcReauthChallenge.BuildSafeCancelRedirectUrl(
                 client, redirectUri, state, OidcReauthChallenge.PinnedIssuer(HttpContext), cancelErrorCode);
         }

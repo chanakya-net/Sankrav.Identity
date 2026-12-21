@@ -43,7 +43,7 @@ public sealed class Stage6Round5RemediationTests(SharedPostgresFixture fixture) 
         await using var harness = await Stage6SessionsEventsLogoutIntegrationTests.CreateWorkerPipelineAsync(
             db, http, workerSecrets);
         await using var sp = BuildWorkerServices(harness);
-        using var svc = CreateRunningWorker(sp, fallbackPollSeconds: 60);
+        using var svc = CreateRunningWorker(sp);
 
         await svc.StartAsync(CancellationToken.None);
         await Task.Delay(300);
@@ -98,7 +98,7 @@ public sealed class Stage6Round5RemediationTests(SharedPostgresFixture fixture) 
         harness.Retail.RejectEventTypes.Add(LifecycleEventTypes.ProfileChanged);
 
         await using var sp = BuildWorkerServices(harness, batchLimit: 100);
-        using var svc = CreateRunningWorker(sp, fallbackPollSeconds: 60);
+        using var svc = CreateRunningWorker(sp);
 
         await svc.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => harness.Retail.RejectedRequests >= 3, TimeSpan.FromSeconds(3));
@@ -193,12 +193,11 @@ public sealed class Stage6Round5RemediationTests(SharedPostgresFixture fixture) 
             .BuildServiceProvider();
     }
 
-    private static EventDeliveryWorkerService CreateRunningWorker(IServiceProvider sp, int fallbackPollSeconds) =>
+    private static EventDeliveryWorkerService CreateRunningWorker(IServiceProvider sp) =>
         new(
             sp,
             Options.Create(new SessionsEventsOptions
             {
-                FallbackPollSeconds = fallbackPollSeconds,
                 CleanupIntervalSeconds = 600,
                 PausedLogoutRecheckSeconds = 60,
             }),

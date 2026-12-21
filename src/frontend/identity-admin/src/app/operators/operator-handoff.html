@@ -1,0 +1,55 @@
+<ng-container *transloco="let t; read: 'enrollment'">
+  @if (recovery()?.notified && !recovery()?.elapsed) {
+    <p role="status">{{ t('notified') }} · {{ recovery()?.notified | date: 'medium' }}</p>
+    <p class="hint">{{ t('delay') }}</p>
+  } @else if (store.code()) {
+    <p role="status">{{ t('private') }}</p>
+    <code>{{ store.code() }}</code>
+    <p>{{ t('recipient') }}</p>
+    <p class="hint">{{ t('oneTime') }}</p>
+    <button ibButton type="button" (click)="close()">{{ t('close') }}</button>
+  } @else if (action()) {
+    @if (show()) {
+      <form (submit)="submit($event, reference.value, password, code)">
+        <strong>{{ t(notice() ? 'notice' : 'issue') }} · {{ row().name }}</strong>
+        <p>{{ t(notice() ? 'notifyHelp' : 'guide') }}</p>
+        @if (store.error(); as problem) {
+          <p role="alert">{{ t(problem) }}</p>
+        }
+        <label
+          >{{ t(notice() ? 'receipt' : 'ref') }}
+          <input
+            #reference
+            required
+            minlength="4"
+            maxlength="100"
+            pattern="[A-Za-z0-9._\-]{4,100}"
+            autocomplete="off"
+          />
+        </label>
+        <small>{{ t('refHelp') }}</small>
+        <label class="confirm"> <input type="checkbox" required />{{ t(notice() ? 'delivered' : 'verified') }} </label>
+        <label
+          >{{ 'operators.password' | transloco }}
+          <input #password type="password" required minlength="12" maxlength="256" autocomplete="current-password" />
+        </label>
+        <label
+          >{{ 'operators.code' | transloco }}
+          <input #code inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required />
+        </label>
+        <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
+          {{ t(notice() ? 'notice' : 'issue') }}
+        </button>
+        <button ibButton type="button" [disabled]="store.busy()" (click)="close()">
+          {{ 'operators.cancel' | transloco }}
+        </button>
+      </form>
+    } @else {
+      <button ibButton type="button" variant="outline" (click)="show.set(true)">
+        {{ t(notice() ? 'notice' : 'issue') }}
+      </button>
+    }
+  } @else if (!notice()) {
+    <p>{{ t('waiting') }}</p>
+  }
+</ng-container>

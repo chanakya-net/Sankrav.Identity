@@ -69,7 +69,6 @@ public sealed class Stage6Round4NotificationTests(SharedPostgresFixture fixture)
             sp,
             Options.Create(new SessionsEventsOptions
             {
-                FallbackPollSeconds = 60,
                 CleanupIntervalSeconds = 600,
                 PausedLogoutRecheckSeconds = 60,
             }),
@@ -219,7 +218,7 @@ public sealed class Stage6Round4NotificationTests(SharedPostgresFixture fixture)
         Assert.Equal(2, harness.Retail.Envelopes.Count);
         Assert.Single(harness.Retail.Logouts);
 
-        // Resume -> MUST deliver immediately even though FallbackPollSeconds = 60 and PausedLogoutRecheckSeconds = 60!
+        // Resume -> MUST deliver immediately even though the idle interval is ten minutes and PausedLogoutRecheckSeconds = 60!
         var sw = Stopwatch.StartNew();
         using (var scope = host.Services.CreateScope())
         {

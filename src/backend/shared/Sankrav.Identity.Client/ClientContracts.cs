@@ -10,12 +10,14 @@ public interface IIdentityCredentialSource
 public sealed record AuthorizationRequest(string State, string Nonce, string CodeVerifier, bool ForceFresh = false)
 {
     public bool SharedDevice { get; init; }
+    internal bool Invitation { get; init; }
     public bool RequireMfa { get; init; }
     public override string ToString() => nameof(AuthorizationRequest);
 }
 
 public sealed record CodeRedemption(string Code, string Nonce, string CodeVerifier, DateTimeOffset? MinimumAuthTimeUtc = null)
 {
+    internal bool Invitation { get; init; }
     public override string ToString() => nameof(CodeRedemption);
 }
 

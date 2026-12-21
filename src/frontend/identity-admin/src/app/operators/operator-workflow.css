@@ -1,6 +1,7 @@
 :host {
   display: block;
   min-width: 0;
+  container-type: inline-size;
 }
 section,
 form {
@@ -9,13 +10,15 @@ form {
   border: 1px solid var(--ib-border);
   border-radius: var(--ib-radius-sm);
   background: var(--ib-bg);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 form {
   display: grid;
   gap: 12px;
   max-width: 760px;
 }
-label {
+label:not(.confirm) {
   display: grid;
   gap: 4px;
   font-size: var(--sm);
@@ -53,15 +56,18 @@ th {
 }
 .grants {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   gap: 8px 16px;
   border: 0;
   padding: 0;
+  min-width: 0;
 }
 .grants label {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .record {
   display: flex;
@@ -75,4 +81,178 @@ th {
   flex: 1 1 280px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.workflows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+}
+section {
+  margin: 0;
+  min-height: 100%;
+  padding: 20px;
+}
+section h2 {
+  margin: 0;
+}
+.hint {
+  color: var(--ib-muted);
+  font-size: var(--sm);
+  margin: 8px 0 16px;
+}
+section:has(form) {
+  min-height: auto;
+}
+section form {
+  padding: 16px 0 0;
+  margin: 16px 0 0;
+  border: 0;
+  border-top: var(--line);
+}
+section select {
+  margin: 2px 0 0;
+  font-size: var(--body);
+  font-weight: 400;
+}
+button.ib-btn {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.directory-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 28px 12px;
+}
+.directory {
+  border-radius: var(--ib-radius-sm);
+  border: var(--line);
+  overflow: clip;
+  margin-bottom: 16px;
+}
+.directory table {
+  table-layout: fixed;
+  background: var(--ib-surface);
+}
+.directory thead {
+  background: var(--ib-bg);
+}
+.directory td,
+.directory th {
+  padding: 14px 16px;
+  vertical-align: middle;
+}
+.directory tbody th {
+  font-size: var(--body);
+}
+.directory tr:last-child > * {
+  border-bottom: none;
+}
+.directory thead tr:last-child th {
+  border-bottom: var(--line);
+}
+.protected,
+.mobile-label {
+  color: var(--ib-muted);
+  font-size: var(--sm);
+  font-weight: 400;
+}
+.protected {
+  display: block;
+}
+.state {
+  display: inline-block;
+  font-size: var(--sm);
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: var(--ib-surface-2);
+}
+.state.active {
+  color: var(--ib-success-fg);
+  background: var(--ib-success-bg);
+}
+button.access-toggle {
+  color: var(--ib-primary-ink);
+  margin-inline-start: -8px;
+}
+.access-toggle::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.access-toggle[aria-expanded='true']::after {
+  transform: rotate(225deg);
+}
+.grant-cell {
+  background: var(--ib-bg);
+}
+.grant-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  list-style: none;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--sm);
+}
+.mobile-label {
+  display: none;
+}
+@container (max-width: 830px) {
+  .directory table,
+  .directory tbody,
+  .directory tr,
+  .directory td,
+  .directory th {
+    display: block;
+    width: 100%;
+  }
+  .directory thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .directory tr {
+    padding: 12px 16px;
+    border-bottom: var(--line);
+  }
+  .directory tr:last-child {
+    border-bottom: 0;
+  }
+  .directory td,
+  .directory th {
+    padding: 4px 0;
+    border: 0;
+  }
+  .directory td:empty {
+    display: none;
+  }
+  .mobile-label {
+    display: inline-block;
+    margin-inline-end: 12px;
+  }
+  .protected {
+    display: inline-block;
+    margin-inline-start: 10px;
+  }
+}
+code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+a {
+  color: var(--ib-primary-ink);
+  text-decoration: underline;
 }

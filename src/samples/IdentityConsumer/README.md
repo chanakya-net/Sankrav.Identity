@@ -15,3 +15,18 @@ Start with `dotnet run`. The test page sends a tab-bound challenge and displays 
 after checking current status. It never issues application access. The single-process attempt store fails closed on
 restart. Verified receiver digests persist under .receipts. Delete this directory only for disposable fixtures.
 Use a transactional shared database for a multi-replica product. Terminate the sample after the rehearsal.
+
+## Start unbound on a disposable installation
+
+Supply Binding__Issuer, Binding__Publisher (the private HTTPS origin), Binding__Workload,
+Binding__PublicOrigins__0 and Binding__ReceiverOrigin. Set ClientCertificate and ClientPrivateKey to the
+paths of the workload PEM files and trust the environment CA. Use a separate private listener and firewall
+for the receiver routes. Never expose that origin through the public ingress. Set AllowedIssuer and
+AllowedSubject for the synthetic smoke identity only. Omit OperatorIdentity and Credentials.
+
+The process starts without a product or client ID. It checks for assigned bindings every two seconds over
+mutual TLS. A pending assignment proves possession of the matching credential versions and keeps sign-in
+closed. The same process loads the active profile and acknowledges its generation. Complete a real sign-in
+as the allowed test identity to submit a smoke result after checking the current session. This sample
+supports the basic sign-in and delivery paths. Invitation-enabled products must additionally implement
+IIdentityInvitationCompletion and the /join page before opting into AllowInvitations.

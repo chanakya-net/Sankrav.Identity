@@ -1,3 +1,4 @@
+import { CustodyPanel } from './custody-panel';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
@@ -7,7 +8,7 @@ import { CasesStore } from './cases.store';
 @Component({
   selector: 'identity-cases',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, IbButtonDirective],
+  imports: [CustodyPanel, TranslocoPipe, IbButtonDirective],
   providers: [CasesStore],
   templateUrl: './cases.html',
 })

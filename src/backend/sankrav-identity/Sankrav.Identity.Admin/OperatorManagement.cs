@@ -16,7 +16,7 @@ internal static class OperatorManagement
         "applications.validate", "applications.approve", "applications.publish", "applications.emergency",
         "policies.read", "policies.propose", "policies.approve",
         "keys.read", "keys.manage", "events.read", "events.manage", "sessions.read", "sessions.revoke",
-        "cases.read", "cases.claim", "cases.propose", "cases.decide", "cases.activate", "cases.evidence"
+        "cases.read", "cases.claim", "cases.propose", "cases.decide", "cases.activate", "cases.evidence", "cases.attest"
     ];
 
     internal static void Map(RouteGroupBuilder api)

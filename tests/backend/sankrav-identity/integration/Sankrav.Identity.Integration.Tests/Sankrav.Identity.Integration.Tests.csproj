@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../../../src/backend/shared/Sankrav.Identity.Client/Sankrav.Identity.Client.csproj" />
+    <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Publisher/Sankrav.Identity.Publisher.csproj" />
     <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Admin/Sankrav.Identity.Admin.csproj" />
     <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Host/Sankrav.Identity.Host.csproj" />
     <ProjectReference Include="../../../../../src/backend/sankrav-identity/Sankrav.Identity.Worker/Sankrav.Identity.Worker.csproj" />
@@ -20,6 +21,7 @@
 
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="NSubstitute" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />

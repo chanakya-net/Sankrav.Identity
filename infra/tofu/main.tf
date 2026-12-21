@@ -49,25 +49,17 @@ locals {
   issuer             = "https://${local.issuer_host}"
   host_allowed_hosts = join(";", distinct(compact([local.issuer_host, local.default_host, var.allowed_hosts])))
 
-  messaging_products      = var.environment == "production" ? ["messages"] : var.environment == "test" ? ["messages-sim", "messages-metatest"] : []
-  receipt_products        = concat(local.messaging_products, ["garage"])
-  invitation_products     = concat(local.receipt_products, ["retail"])
-  event_delivery_products = distinct(concat(var.event_delivery_products, local.invitation_products))
-
   host_secret_names = toset(concat(
     [
       "identity--db-connection--host",
       "identity--health-probe",
       "account-delivery-v1",
       "account-proof-v1",
+      "account-mfa-v1",
       "identity--signing-key--${var.active_signing_key_id}",
       "identity--encryption-key--${var.active_encryption_key_id}",
       "identity--dp-master-key--${var.active_dp_key_id}",
     ],
-    [for p in local.event_delivery_products : "identity--status-query--${p}"],
-    [for p in local.event_delivery_products : "identity--product-signal--${p}"],
-    [for p in local.invitation_products : "identity--code-redemption--${p}-web-${var.environment}"],
-    [for p in local.invitation_products : "identity--product-invitation--${p}-web-${var.environment}"],
     var.host_extra_secret_names,
   ))
 
@@ -78,7 +70,6 @@ locals {
       "account-delivery-v1",
       "identity--event-key--${var.active_event_signing_key_id}",
     ],
-    [for p in local.event_delivery_products : "identity--event-delivery--${p}"],
     var.worker_extra_secret_names,
   ))
 
@@ -579,38 +570,16 @@ resource "azurerm_container_app" "host" {
         value = "Production"
       }
       env {
+        name  = "SecretStore__ProductVaultUri"
+        value = azurerm_key_vault.product["host"].vault_uri
+      }
+      env {
         name  = "AZURE_CLIENT_ID"
         value = azurerm_user_assigned_identity.host.client_id
       }
       env {
         name  = "AllowedHosts"
         value = local.host_allowed_hosts
-      }
-      env {
-        name  = "Accounts__BoundEnrollmentClients__0"
-        value = "garage-web-${var.environment}"
-      }
-      env {
-        name  = "Accounts__BoundEnrollmentClients__1"
-        value = "retail-web-${var.environment}"
-      }
-      env {
-        name  = "Accounts__SignInAfterGuidedSetupClients__0"
-        value = "retail-web-${var.environment}"
-      }
-      dynamic "env" {
-        for_each = { for i, product in local.receipt_products : tostring(i) => product }
-        content {
-          name  = "SessionsEvents__ApplicationReceivers__${env.key}"
-          value = env.value
-        }
-      }
-      dynamic "env" {
-        for_each = { for i, product in local.invitation_products : tostring(i) => product }
-        content {
-          name  = "Invitations__Clients__${env.key}"
-          value = "${env.value}-web-${var.environment}"
-        }
       }
       dynamic "env" {
         for_each = local.runtime_env.host
@@ -701,6 +670,8 @@ resource "azurerm_container_app" "host" {
   depends_on = [
     azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
+    azurerm_private_endpoint.product["host"],
+    azurerm_role_assignment.product_reader["host"],
     azurerm_role_assignment.host_kv_secrets,
   ]
 }
@@ -748,6 +719,10 @@ resource "azurerm_container_app" "worker" {
       env {
         name  = "ASPNETCORE_ENVIRONMENT"
         value = "Production"
+      }
+      env {
+        name  = "SecretStore__ProductVaultUri"
+        value = azurerm_key_vault.product["worker"].vault_uri
       }
       env {
         name  = "AZURE_CLIENT_ID"
@@ -826,6 +801,8 @@ resource "azurerm_container_app" "worker" {
   depends_on = [
     azurerm_role_assignment.image_pull,
     azurerm_private_endpoint.key_vault,
+    azurerm_private_endpoint.product["worker"],
+    azurerm_role_assignment.product_reader["worker"],
     azurerm_role_assignment.worker_kv_secrets,
   ]
 }

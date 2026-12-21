@@ -13,18 +13,19 @@ namespace Sankrav.Identity.Infrastructure.Events;
 internal sealed class StatusQueryStore(
     NpgsqlDataSource database,
     IOptions<SessionsEventsOptions> options,
-    TimeProvider clock) : IStatusQueryService
+    TimeProvider clock, ServiceAdmission? admission = null) : IStatusQueryService
 {
     // Exactly 1 DB round trip for batch sizes 1..200 and 0 writes (PM1).
     // Uses covering index ix_identity_session_client_bindings_product_sid (product, session_id).
     internal const string BatchStatusSql = $"""
-        WITH req AS (
+        WITH {ServiceAdmission.Status}, req AS (
           SELECT idx::int AS idx, sub_id, sid
           FROM unnest(@subs::uuid[], @sids::text[]) WITH ORDINALITY AS t(sub_id, sid, idx)
         )
         SELECT
           req.idx,
           CASE
+            WHEN NOT EXISTS(SELECT FROM current_service) THEN 'unknown_or_foreign'
             WHEN b.session_id IS NULL OR ps.session_id IS NULL OR u."Id" IS NULL THEN 'unknown_or_foreign'
             WHEN l.state = 'disconnected' THEN 'disconnected'
             WHEN u."Status" <> 'active' THEN 'account_inactive'
@@ -137,6 +138,7 @@ internal sealed class StatusQueryStore(
         CancellationToken cancellationToken)
     {
         await using var cmd = database.CreateCommand(BatchStatusSql);
+        ServiceAdmission.Bind(cmd, admission);
         cmd.Parameters.AddWithValue("product", product);
         cmd.Parameters.AddWithValue("now", now);
         cmd.Parameters.Add(new NpgsqlParameter("subs", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = inputs.Subs.ToArray() });

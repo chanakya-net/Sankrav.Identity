@@ -80,6 +80,7 @@ internal sealed class ValidateTokenGrantHandler(
             return;
         }
 
+        storeContext.ClientRevision = admission!.Revision;
         registry.Accepted = client;
         if (http is not null)
         {

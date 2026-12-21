@@ -1,3 +1,18 @@
+<ng-template #rollout let-row>
+  @if (row.rollout; as proposal) {
+    <p>
+      <strong>{{ (proposal.enable ? 'rollout.enable' : 'rollout.disable') | transloco }}</strong>
+    </p>
+    <p>{{ 'rollout.requested' | transloco }} {{ proposal.proposer }} · {{ proposal.created | date: 'medium' }}</p>
+    <p>{{ proposal.reason }} · {{ proposal.evidence }}</p>
+    @if (row.actions.length === 1 && row.actions[0] === 'reject') {
+      <p role="status">{{ 'rollout.unavailable' | transloco }}</p>
+    }
+  }
+</ng-template>
+@if (area().key === 'settings' && global() && !edit()) {
+  <identity-event-delivery />
+}
 @if (area().key === 'audit') {
   <identity-audit />
 }
@@ -30,11 +45,12 @@
       }
     }
     @case ('applications') {
-      <p>
-        Review registered clients, registration drafts and sign-in admission. Holds preserve product service access.
-      </p>
+      @if (!edit()) {
+        <identity-registration-drafts />
+      }
     }
     @case ('settings') {
+      <p>{{ 'rollout.guidance' | transloco }}</p>
       <p>Select a setting to see what it controls and whether you can change it.</p>
     }
     @case ('events') {
@@ -53,6 +69,23 @@
       @if (row(); as target) {
         <p>{{ target.value }} · {{ target.status }}</p>
         <p>{{ target.detail }}</p>
+        <ng-container *ngTemplateOutlet="rollout; context: { $implicit: target }" />
+        @if (target.id === 'mfa_customer_mandatory' && (cmd.action === 'request-on' || target.rollout?.enable)) {
+          <p>{{ 'rollout.mfa' | transloco }}</p>
+        }
+      }
+      @if (cmd.action === 'request-on' || cmd.action === 'request-off') {
+        <label
+          >{{ 'rollout.evidence' | transloco }}
+          <input
+            #evidence
+            required
+            maxlength="100"
+            autocomplete="off"
+            (input)="set({ replacement: evidence.value.trim() })"
+          />
+        </label>
+        <small>{{ 'rollout.format' | transloco }}</small>
       }
       @if (cmd.action === 'invitation-limit') {
         <p>{{ 'invitationLimit.current' | transloco }} · {{ row()?.invitationDays }}</p>
@@ -139,7 +172,7 @@
         </button>
       </div>
     </section>
-  } @else {
+  } @else if (area().key !== 'applications' || store.page.items().length) {
     <section class="other">
       <div class="titles">
         @for (head of area().headers; track head) {
@@ -151,9 +184,15 @@
           <summary>
             <span>{{ row.title }}</span
             ><span>{{ row.value }}</span
-            ><span>{{ row.status }}</span>
+            ><span
+              >{{ row.status }}
+              @if (row.rollout) {
+                · {{ 'rollout.pending' | transloco }}
+              }
+            </span>
           </summary>
           <p>{{ row.detail }}</p>
+          <ng-container *ngTemplateOutlet="rollout; context: { $implicit: row }" />
           @if (row.invitationDays) {
             <p>{{ 'invitationLimit.current' | transloco }} · {{ row.invitationDays }}</p>
             @if (row.invitationHistory?.length) {
@@ -192,10 +231,6 @@
       <button ibButton variant="ghost" (click)="load()">Refresh</button>
     </div>
   }
-}
-
-@if (area().key === 'applications' && global()) {
-  <identity-registration-drafts />
 }
 
 @if (area().key === 'settings') {

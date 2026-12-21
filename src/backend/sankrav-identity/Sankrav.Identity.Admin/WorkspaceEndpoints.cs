@@ -22,6 +22,7 @@ internal static class WorkspaceEndpoints
             .RequireGrant("applications.manage", productScoped: true);
         RegistrationDrafts.Map(api);
         SessionPolicyEndpoints.Map(api);
+        EventDeliverySettings.Map(api);
         foreach (var area in new[] { "applications", "settings", "keys", "events" })
         {
             api.MapGet("/" + area, (NpgsqlDataSource db, OperatorContext actor, CancellationToken ct) =>
@@ -74,6 +75,7 @@ internal static class WorkspaceEndpoints
         var ok = area switch
         {
             "applications" => await change.SetClientAsync(ct),
+            "settings" when Rollout.Controlled(command.Id) => await Rollout.ApplyAsync(connection, actor, command, now, ct),
             "settings" => await change.SetSwitchAsync(ct),
             "events" => await change.DeliveryAsync(ct),
             "keys" => await new KeyChanges(connection, transaction, command, actor.Name, now).ApplyAsync(ct),

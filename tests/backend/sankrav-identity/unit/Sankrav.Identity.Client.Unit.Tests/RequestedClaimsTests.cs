@@ -15,6 +15,16 @@ public sealed class RequestedClaimsTests
         return sut;
     }
 
+    [Fact]
+    public async Task InvitationAuthorizationRequestsOnlyOpenIdAndRequiresMfa()
+    {
+        using var sut = CreateSut();
+        var request = new AuthorizationRequest("state", "nonce", SdkFixture.Verifier) { Invitation = true };
+        var uri = await sut.Protocol.CreateAuthorizationAsync(request, default);
+        Assert.Contains("scope=openid&", uri.Query + "&");
+        Assert.Contains("require_mfa=true", uri.Query);
+    }
+
     [Theory]
     [InlineData("openid")]
     [InlineData("openid email")]

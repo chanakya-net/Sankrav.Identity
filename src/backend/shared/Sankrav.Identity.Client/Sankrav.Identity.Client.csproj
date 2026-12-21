@@ -14,5 +14,6 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <None Update="README.md" Pack="true" PackagePath="README.md" />
     <InternalsVisibleTo Include="Sankrav.Identity.Client.Unit.Tests" />
+    <InternalsVisibleTo Include="Sankrav.Identity.AspNetCore" />
   </ItemGroup>
 </Project>

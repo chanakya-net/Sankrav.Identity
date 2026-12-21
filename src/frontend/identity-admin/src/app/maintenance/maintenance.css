@@ -1,0 +1,131 @@
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+nav {
+  margin-block: 24px;
+  gap: 18px;
+}
+nav section {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+nav button.ib-btn {
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  height: auto;
+  min-height: 38px;
+}
+nav h2,
+.category {
+  color: var(--ib-muted);
+  font: 600 var(--sm) / 1.5 var(--ib-font-body);
+  margin: 0 0 4px;
+}
+nav h2 {
+  margin-inline: 12px;
+}
+nav [aria-current] {
+  color: var(--ib-primary-ink);
+  background: var(--ib-primary-soft);
+}
+.workspace {
+  border: var(--line);
+  max-width: 760px;
+  padding: clamp(16px, 3vw, 32px);
+  margin: 0;
+}
+.workspace h2 {
+  font: 700 1.5rem/1.25 var(--ib-font-display);
+  margin-bottom: 12px;
+}
+.category {
+  color: var(--ib-primary-ink);
+}
+.message {
+  white-space: pre-wrap;
+}
+p,
+[role='alert'],
+[role='status'] {
+  margin-block: 12px;
+}
+.workspace section {
+  background: var(--ib-surface);
+  border-radius: var(--ib-radius-sm);
+  padding: 16px;
+  border: var(--line);
+}
+.workspace section p:last-child {
+  margin-bottom: 0;
+}
+.workspace [role='status'] h3 {
+  color: var(--ib-primary-ink);
+}
+label:not(.confirm) {
+  display: block;
+  margin-top: 20px;
+  font-weight: 600;
+}
+label span,
+small,
+footer {
+  font-size: var(--sm);
+  color: var(--ib-muted);
+}
+footer {
+  margin-top: 20px;
+}
+select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--ib-border-strong);
+  border-radius: var(--ib-radius-sm);
+  background: var(--ib-surface);
+  color: var(--ib-ink);
+  margin: 4px 0 12px;
+}
+.workspace input,
+select {
+  font-weight: 400;
+}
+.workspace .confirm {
+  margin-top: 16px;
+}
+.confirm input {
+  flex: none;
+}
+small {
+  display: block;
+}
+.confirm[hidden],
+.compact {
+  display: none;
+}
+.buttons {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.workspace button.ib-btn {
+  margin-inline: 0;
+  white-space: normal;
+  max-width: 100%;
+}
+progress {
+  width: 100%;
+  accent-color: var(--ib-primary);
+}
+@media (max-width: 1079px) {
+  nav {
+    display: none;
+  }
+  .compact {
+    display: block;
+  }
+  .workspace {
+    max-width: none;
+  }
+}

@@ -18,6 +18,11 @@ internal sealed class LocalPolicy(IConfiguration config, IProductIdentityClient 
         var status = await client.CheckAsync(new StatusRequest([new(identity.Sub, identity.Sid)]), ct);
         var allowed = status.Items is [{ Active: true } active] && active.Revision == identity.SecurityRevision
             && identity.Sub == config["AllowedSubject"] && identity.Iss == config["AllowedIssuer"];
+        if (http.RequestServices.GetService<IdentityRuntime>() is { } runtime && identity.Sub == config["AllowedSubject"])
+        {
+            var binding = http.RequestServices.GetRequiredService<IdentityRuntimeConnection>();
+            await runtime.ReportSmokeAsync(binding, allowed, ct);
+        }
         return Results.Ok(new { allowed });
     }
 }
@@ -60,11 +65,24 @@ internal sealed class Attempts : IIdentityAttemptStore
 }
 
 // No local sessions exist in this sample. Store a durable digest of each verified item, never the raw token.
-internal sealed class Inbox(IHostEnvironment environment) : IIdentityInbox
+internal sealed class Inbox(IHostEnvironment environment, IdentityRuntime? runtime = null) : IIdentityInbox
 {
     private readonly string _directory = Path.Combine(environment.ContentRootPath, ".receipts");
-    public Task<bool> CommitAsync(Delivery delivery, CancellationToken ct) =>
-        Task.FromResult(delivery.Events.All(item => Record("event", item.Id, JsonSerializer.SerializeToUtf8Bytes(item))));
+    public Task<bool> CommitAsync(Delivery delivery, CancellationToken ct)
+    {
+        foreach (var item in delivery.Events)
+        {
+            if (!Record("event", item.Id, JsonSerializer.SerializeToUtf8Bytes(item)))
+            {
+                return Task.FromResult(false);
+            }
+            if (runtime?.Active.Any(p => p.Product == delivery.Aud && p.EventConfirmation) == true)
+            {
+                ConfirmationSender.Schedule(_directory, delivery.Aud, item);
+            }
+        }
+        return Task.FromResult(true);
+    }
 
     public Task<bool> LogoutAsync(Logout logout, CancellationToken ct) =>
         Task.FromResult(Record("logout", logout.Jti, JsonSerializer.SerializeToUtf8Bytes(logout)));

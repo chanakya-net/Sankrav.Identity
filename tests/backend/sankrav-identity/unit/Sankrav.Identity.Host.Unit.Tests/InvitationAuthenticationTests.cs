@@ -72,7 +72,6 @@ public sealed class InvitationAuthenticationTests
         var handler = await CreateSutAsync();
         _context.Request.Path = "/api/v1/status";
         _context.Request.Headers.Authorization = "Bearer synthetic-product-key";
-        _registry.GetServiceProductsAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<string>());
         var result = await handler.AuthenticateAsync();
         Assert.NotNull(result.Failure);
         Assert.False(result.Succeeded);

@@ -1,3 +1,5 @@
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { EventDelivery } from '../policies/event-delivery';
 import { Audit } from '../operations/audit';
 import { Delivery } from '../operations/delivery';
 import { ReplayReviewStore } from '../operations/replay-review.store';
@@ -24,7 +26,17 @@ import { SessionPolicy } from '../policies/policies';
 @Component({
   selector: 'identity-records',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IbButtonDirective, TranslocoPipe, RegistrationDrafts, SessionPolicy, Audit, Delivery],
+  imports: [
+    DatePipe,
+    NgTemplateOutlet,
+    IbButtonDirective,
+    TranslocoPipe,
+    RegistrationDrafts,
+    SessionPolicy,
+    EventDelivery,
+    Audit,
+    Delivery,
+  ],
   providers: [RecordsStore, ReplayReviewStore],
   templateUrl: './records.html',
 })
@@ -103,14 +115,20 @@ export class Records implements OnChanges, OnDestroy {
     code.value = '';
     void this.store.update(this.area().key, cmd, proof);
   }
+  private validKey(cmd: Change) {
+    return (
+      /^(event|oidc):[a-zA-Z0-9_-]{1,64}$/.test(cmd.id) &&
+      (!cmd.id.startsWith('event:') || publicKeyMatches(cmd.publicJwk, cmd.id.slice(6)))
+    );
+  }
   private validate(cmd: Change | null) {
     if (!cmd || cmd.reason.trim().length < 4 || /@|:\/\//.test(cmd.reason)) return false;
+    if (['request-on', 'request-off'].includes(cmd.action)) {
+      return /^[a-zA-Z0-9._-]{4,100}$/.test(cmd.replacement ?? '');
+    }
     if (cmd.action === 'invitation-limit') return this.validLimit(cmd.invitationDays);
     if (cmd.action === 'replay') return this.rangeValid(cmd) && this.replayReview.matches(cmd);
-    if (cmd.action === 'register-next') {
-      if (!/^(event|oidc):[a-zA-Z0-9_-]{1,64}$/.test(cmd.id)) return false;
-      return !cmd.id.startsWith('event:') || publicKeyMatches(cmd.publicJwk, cmd.id.slice(6));
-    }
+    if (cmd.action === 'register-next') return this.validKey(cmd);
     return cmd.action !== 'deny' || this.row()?.status !== 'Current' || Boolean(cmd.replacement?.trim());
   }
   private validLimit(days?: number) {

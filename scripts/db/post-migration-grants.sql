@@ -55,6 +55,8 @@ GRANT SELECT ON public.identity_client_registrations TO identity_worker_runtime;
 GRANT SELECT ON public.identity_delivery_controls TO identity_worker_runtime;
 GRANT SELECT ON public.identity_event_key_references TO identity_worker_runtime;
 GRANT SELECT, UPDATE ON public.identity_delivery_sink_messages TO identity_worker_runtime;
+GRANT SELECT ON public.identity_delivery_setting, public.identity_delivery_deadline TO identity_worker_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.identity_delivery_observation TO identity_worker_runtime;
 GRANT SELECT, UPDATE, DELETE ON public.identity_event_outbox TO identity_worker_runtime;
 GRANT SELECT, DELETE ON public.identity_session_tombstones TO identity_worker_runtime;
 
@@ -90,4 +92,9 @@ GRANT SELECT, INSERT, UPDATE ON public.identity_cases, public.identity_case_depe
 GRANT SELECT ON public.identity_session_lifetime_policy, public.identity_registration_activations TO identity_host_runtime;
 GRANT SELECT, DELETE ON public.identity_mfa_recovery_requirements TO identity_host_runtime;
 
+
+GRANT SELECT ON identity_registry_generation, identity_client_capabilities, identity_products,
+    identity_effective_credentials, identity_bindings TO identity_host_runtime, identity_worker_runtime;
+GRANT SELECT, INSERT, UPDATE ON identity_registry_observations, identity_reader_proofs
+    TO identity_host_runtime, identity_worker_runtime;
 COMMIT;

@@ -14,6 +14,7 @@ internal static class AdminRoutes
         OperatorSessions.Map(app);
         var api = app.MapGroup("/admin/v1").AddEndpointFilter(OperatorSessions.AuthorizeAsync);
         OperatorSessions.MapAuthorized(api);
+        OperatorEnrollment.Map(app, api);
         OperatorManagement.Map(api);
         OperatorInvitations.Map(api);
         OperatorRecovery.Map(api);
@@ -24,7 +25,11 @@ internal static class AdminRoutes
         AuditReports.Map(api);
         DeliveryHistory.Map(api);
         WorkspaceEndpoints.Map(api);
+        ServerDirectory.Map(app.MapGroup("/admin/v1")
+            .AddEndpointFilter(ServerDirectory.AuditDeniedAsync)
+            .AddEndpointFilter(OperatorSessions.AuthorizeAsync));
         CaseEndpoints.Map(api);
+        CaseCustody.Map(api);
     }
 
     private static async Task<IResult> ReadyAsync(NpgsqlDataSource database, OperatorDirectory directory, CancellationToken ct)

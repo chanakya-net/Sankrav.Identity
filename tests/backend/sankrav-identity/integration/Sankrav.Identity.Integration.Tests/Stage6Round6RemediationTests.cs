@@ -129,7 +129,7 @@ public sealed class Stage6Round6RemediationTests(SharedPostgresFixture fixture) 
             .BuildServiceProvider();
         using var svc = new EventDeliveryWorkerService(
             sp,
-            Options.Create(new SessionsEventsOptions { FallbackPollSeconds = 60, CleanupIntervalSeconds = 600 }),
+            Options.Create(new SessionsEventsOptions { CleanupIntervalSeconds = 600 }),
             TimeProvider.System,
             NullLogger<EventDeliveryWorkerService>.Instance);
 

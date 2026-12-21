@@ -23,12 +23,19 @@ public sealed class LocalFileSecretStore(IOptions<SecretStoreOptions> options) :
         {
             return Task.FromResult<ErrorOr<string>>(Errors.KeyCustody.KeyIdRequired);
         }
+        secretName = secretName.Trim();
 
         lock (_gate)
         {
             Dictionary<string, string> data;
             try
             {
+                if (ProductPath(secretName) is string path)
+                {
+                    return File.Exists(path)
+                        ? Task.FromResult<ErrorOr<string>>(File.ReadAllText(path))
+                        : Task.FromResult<ErrorOr<string>>(Errors.KeyCustody.KeyNotFound);
+                }
                 data = ReadDictionary();
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -36,7 +43,7 @@ public sealed class LocalFileSecretStore(IOptions<SecretStoreOptions> options) :
                 return Task.FromResult<ErrorOr<string>>(Errors.Platform.SecretStoreUnavailable);
             }
 
-            if (data.TryGetValue(secretName.Trim(), out var value) && !string.IsNullOrEmpty(value))
+            if (data.TryGetValue(secretName, out var value) && !string.IsNullOrEmpty(value))
             {
                 return Task.FromResult<ErrorOr<string>>(value);
             }
@@ -78,14 +85,19 @@ public sealed class LocalFileSecretStore(IOptions<SecretStoreOptions> options) :
         {
             return Task.FromResult(false);
         }
+        secretName = secretName.Trim();
 
         lock (_gate)
         {
             try
             {
+                if (ProductPath(secretName) is string path)
+                {
+                    return Task.FromResult(File.Exists(path));
+                }
                 var data = ReadDictionary();
                 return Task.FromResult(
-                    data.TryGetValue(secretName.Trim(), out var value)
+                    data.TryGetValue(secretName, out var value)
                     && !string.IsNullOrEmpty(value));
             }
             catch (IOException)
@@ -130,6 +142,14 @@ public sealed class LocalFileSecretStore(IOptions<SecretStoreOptions> options) :
             }
         }
     }
+
+    private static string? ProductPath(string name) =>
+        Environment.GetEnvironmentVariable("IDENTITY_PRODUCT_STORE") is { Length: > 0 } root
+        && name.Split("--", 3) is ["identity",
+            "code-redemption" or "event-delivery" or "status-query" or "product-signal" or "product-invitation", var scope]
+        && scope.Length is > 0 and <= 90 && scope.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
+            ? Path.Combine(root, name)
+            : null;
 
     private Dictionary<string, string> ReadDictionary()
     {

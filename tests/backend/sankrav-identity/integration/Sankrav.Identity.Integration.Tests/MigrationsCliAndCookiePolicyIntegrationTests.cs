@@ -80,7 +80,7 @@ public sealed class MigrationsCliAndCookiePolicyIntegrationTests(SharedPostgresF
 
             Assert.Equal(1, await Migrations.Program.Main(["set-switch", "absent", "true", "--reason", "Unknown switch"]));
             Assert.Equal(2, await Migrations.Program.Main(["set-switch", "sms_delivery", "true"]));
-            Assert.Equal(0, await Migrations.Program.Main(["seed-volume", "--accounts", "25"]));
+            Assert.Equal(2, await Migrations.Program.Main(["seed-volume", "--accounts", "25"]));
             Assert.Equal(0, await Migrations.Program.Main(["drop-recreate", "--bootstrap-local-secrets"]));
             Assert.Equal(2, await Migrations.Program.Main(["unknown-cmd"]));
         }

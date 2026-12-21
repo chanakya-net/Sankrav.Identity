@@ -6,6 +6,7 @@ public sealed class SecretStoreOptions
 
     public string Provider { get; set; } = string.Empty;
     public string LocalStorePath { get; set; } = string.Empty;
+    public string? ProductVaultUri { get; set; }
     public string? KeyVaultUri { get; set; }
     public string ActiveSigningKeyId { get; set; } = string.Empty;
     public IReadOnlyList<string> ValidationSigningKeyIds { get; set; } = [];

@@ -4,41 +4,97 @@
 @if (store.notice()) {
   <p role="status">{{ store.notice() }}</p>
 }
-<button ibButton variant="outline" (click)="store.load()" [disabled]="store.busy()">
-  {{ 'operators.refresh' | transloco }}
-</button>
 @if (area().key === 'operators') {
-  <identity-operator-invite-panel />
-  <identity-operator-recovery-panel />
-  <div class="table-scroll" tabindex="0" role="region" [attr.aria-label]="area().title">
-    <table>
-      <thead>
-        <tr>
-          <th>{{ 'operators.name' | transloco }}</th>
-          <th>{{ 'operators.state' | transloco }}</th>
-          <th>{{ 'operators.grants' | transloco }}</th>
-          <th>{{ 'operators.scope' | transloco }}</th>
-          <th></th>
+  <div class="workflows">
+    <identity-operator-invite-panel />
+    <identity-operator-recovery-panel />
+  </div>
+  <div class="directory-heading">
+    <h2 id="operator-access">{{ 'operators.directory' | transloco }}</h2>
+    <button ibButton variant="outline" size="sm" (click)="store.load()" [disabled]="store.busy()">
+      {{ 'operators.refresh' | transloco }}
+    </button>
+  </div>
+  <div class="directory">
+    <table aria-labelledby="operator-access" [attr.aria-busy]="store.busy()" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">{{ 'operators.name' | transloco }}</th>
+          <th role="columnheader" scope="col">{{ 'operators.state' | transloco }}</th>
+          <th role="columnheader" scope="col">{{ 'operators.grants' | transloco }}</th>
+          <th role="columnheader" scope="col">{{ 'operators.scope' | transloco }}</th>
+          @if (hasActions()) {
+            <th role="columnheader" scope="col">{{ 'operators.actions' | transloco }}</th>
+          }
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         @for (row of store.operators(); track row.id) {
-          <tr>
-            <td>
-              {{ row.name }}
+          <tr role="row">
+            <th scope="row" role="rowheader">
+              <strong>{{ row.name }}</strong>
               @if (row.protectedOperator) {
-                ({{ 'operators.protected' | transloco }})
+                <span class="protected">{{ 'operators.protected' | transloco }}</span>
+              }
+            </th>
+            <td role="cell">
+              <span class="mobile-label" aria-hidden="true">{{ 'operators.state' | transloco }}</span>
+              <span class="state" [class.active]="row.state === 'active'">
+                {{ 'operators.accountState.' + row.state | transloco }}
+              </span>
+            </td>
+            <td role="cell">
+              @if (row.grants.length) {
+                @let countKey = row.grants.length === 1 ? 'operators.permission' : 'operators.permissions';
+                <button
+                  ibButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="access-toggle"
+                  [attr.aria-expanded]="expanded() === row.id"
+                  [attr.aria-label]="(countKey | transloco: { count: row.grants.length }) + ' · ' + row.name"
+                  (click)="expanded.set(expanded() === row.id ? null : row.id)"
+                >
+                  {{ countKey | transloco: { count: row.grants.length } }}
+                </button>
+              } @else {
+                {{ 'operators.none' | transloco }}
               }
             </td>
-            <td>{{ row.state }}</td>
-            <td>{{ row.grants.join(', ') }}</td>
-            <td>{{ row.productScopes.join(', ') }}</td>
-            <td>
-              @if (!row.protectedOperator && row.id !== session.current()?.id && session.can('roles.propose')) {
-                <button ibButton (click)="select(row)">{{ 'operators.propose' | transloco }}</button>
-              }
+            <td role="cell">
+              <span class="mobile-label" aria-hidden="true">{{ 'operators.scope' | transloco }}</span>
+              {{
+                row.productScopes.includes('*')
+                  ? ('operators.allProducts' | transloco)
+                  : row.productScopes.join(', ') || ('operators.noProducts' | transloco)
+              }}
             </td>
+            @if (hasActions()) {
+              <td role="cell">
+                @if (!row.protectedOperator && row.id !== session.current()?.id) {
+                  <button ibButton size="sm" (click)="select(row)">{{ 'operators.propose' | transloco }}</button>
+                }
+              </td>
+            }
           </tr>
+          @if (expanded() === row.id && row.grants.length) {
+            <tr role="row">
+              <td role="cell" [attr.colspan]="hasActions() ? 5 : 4" class="grant-cell">
+                <ul class="grant-list" [attr.aria-label]="('operators.grants' | transloco) + ' · ' + row.name">
+                  @for (grant of row.grants; track grant) {
+                    <li>{{ grant }}</li>
+                  }
+                </ul>
+              </td>
+            </tr>
+          }
+        } @empty {
+          @if (!store.busy() && !store.error()) {
+            <tr role="row">
+              <td role="cell" colspan="4">{{ 'operators.nobody' | transloco }}</td>
+            </tr>
+          }
         }
       </tbody>
     </table>
@@ -47,6 +103,9 @@
     <button ibButton (click)="store.load(cursor)">{{ 'operators.next' | transloco }}</button>
   }
 } @else {
+  <button ibButton variant="outline" (click)="store.load()" [disabled]="store.busy()">
+    {{ 'operators.refresh' | transloco }}
+  </button>
   <div class="table-scroll" tabindex="0" role="region" [attr.aria-label]="area().title">
     <table>
       <thead>

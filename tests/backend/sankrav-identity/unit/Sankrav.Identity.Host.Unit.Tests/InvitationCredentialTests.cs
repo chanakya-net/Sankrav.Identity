@@ -67,9 +67,8 @@ public sealed class InvitationCredentialTests
     {
         if (state != "default")
         {
-            _options.InvitationClients = [First, Second];
+            _registry.FindCredentialOwnerAsync("product-invitation", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(First);
         }
-        _registry.GetActiveClientsAsync(Arg.Any<CancellationToken>()).Returns(new[] { Client(Excluded) });
         var handler = await CreateSutAsync(state == "foreign" ? Excluded : First);
         Assert.NotNull((await handler.AuthenticateAsync()).Failure);
         await _credentials.DidNotReceiveWithAnyArgs().GetCredentialAsync(default, null!, default);
@@ -80,18 +79,20 @@ public sealed class InvitationCredentialTests
     [InlineData("duplicate")]
     [InlineData("held")]
     [InlineData("valid")]
-    public async Task ChecksSelectedKeyBeforeDetectingDuplicatesAmongEnabledClients(string state)
+    public async Task RequiresUniqueCredentialBindingAndMatchingEnabledClient(string state)
     {
-        _options.InvitationClients = [First, Second];
         var first = Client(First);
-        _registry.GetActiveClientsAsync(Arg.Any<CancellationToken>()).Returns(new[] { Client(Excluded), Client(Second), first });
-        _registry.FindForAdmissionAsync(First, Arg.Any<CancellationToken>()).Returns(new ClientAdmission(first, state == "held", true));
+        _registry.FindCredentialOwnerAsync("product-invitation", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(state == "duplicate" ? null : First);
+        _registry.FindForAdmissionAsync(First, Arg.Any<CancellationToken>())
+            .Returns(new ClientAdmission(first, state == "held", true) { Invitations = true });
         _credentials.GetCredentialAsync(Purpose, First, Arg.Any<CancellationToken>()).Returns(state == "wrong" ? "wrong" : Key);
         _credentials.GetCredentialAsync(Purpose, Second, Arg.Any<CancellationToken>()).Returns(state == "duplicate" ? Key : "other");
         var handler = await CreateSutAsync(First);
         Assert.Equal(state == "valid", (await handler.AuthenticateAsync()).Succeeded);
-        await _credentials.Received(1).GetCredentialAsync(Purpose, First, Arg.Any<CancellationToken>());
-        await _credentials.Received(state == "wrong" ? 0 : 1).GetCredentialAsync(Purpose, Second, Arg.Any<CancellationToken>());
+        await _credentials.Received(state is "duplicate" or "held" ? 0 : 1)
+            .GetCredentialAsync(Purpose, First, Arg.Any<CancellationToken>());
+        await _credentials.DidNotReceive().GetCredentialAsync(Purpose, Second, Arg.Any<CancellationToken>());
         await _credentials.DidNotReceive().GetCredentialAsync(Purpose, Excluded, Arg.Any<CancellationToken>());
     }
 

@@ -173,6 +173,7 @@ public sealed class OidcProtocolController(
         var codeRevision = ParseLongClaim(codePrincipal, "security_revision");
         if (snapshot is null
             || !string.Equals(snapshot.Status, "active", StringComparison.Ordinal)
+            || ParseLongClaim(codePrincipal, "client_revision") != storeContext.ClientRevision
             || snapshot.SecurityRevision != codeRevision
             || snapshot.PriorBindingRevoked)
         {
@@ -265,6 +266,7 @@ public sealed class OidcProtocolController(
         identity.SetClaim("sid", session.SessionId);
         identity.SetClaim("auth_time", session.AuthTimeUtc.ToUnixTimeSeconds());
         identity.SetClaim("security_revision", cookie.SecurityRevision);
+        identity.SetClaim("client_revision", (long)HttpContext.Items[OidcHttpContextKeys.ClientRevision]!);
         foreach (var method in session.Amr)
         {
             identity.AddClaim(new Claim("amr", method));

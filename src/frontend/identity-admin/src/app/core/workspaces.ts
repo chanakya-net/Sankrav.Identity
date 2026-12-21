@@ -1,5 +1,6 @@
 import {
   LucideUsers,
+  LucideServerCog,
   LucideAppWindow,
   LucideScrollText,
   LucideSettings,
@@ -19,6 +20,7 @@ export const areas = [
     icon: LucideAppWindow.icon,
     headers: ['Client', 'Product / platform', 'Registration'],
   },
+  { key: 'servers', label: 'Servers', title: 'Servers', icon: LucideServerCog.icon, headers: [] },
   {
     key: 'audit',
     label: 'Audit',
@@ -49,8 +51,15 @@ export const areas = [
   },
 ] as const;
 export type Area = (typeof areas)[number];
-export function available(grants: readonly string[], key: string): Area | undefined {
-  const visible = areas.filter((x) => grants.includes(x.key + '.read'));
+export function navigation(grants: readonly string[], scopes?: readonly string[]) {
+  return areas.filter((x) =>
+    x.key === 'servers'
+      ? scopes?.includes('*') && grants.includes('applications.read')
+      : grants.includes(x.key + '.read'),
+  );
+}
+export function available(grants: readonly string[], key: string, scopes?: readonly string[]): Area | undefined {
+  const visible = navigation(grants, scopes);
   return visible.find((x) => x.key === key) ?? visible[0];
 }
 export function destination(area: Workspace) {

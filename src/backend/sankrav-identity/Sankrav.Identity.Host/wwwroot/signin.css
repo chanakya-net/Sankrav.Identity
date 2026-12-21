@@ -1,0 +1,78 @@
+/* The customer sign-in entry point has no account navigation. */
+.signin-layout {
+  display: flex;
+  flex-direction: column;
+  background: var(--ib-bg);
+}
+.signin-layout .portal-header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  height: auto;
+  padding: 1.125rem clamp(1rem, 4vw, 4rem);
+  border-inline-end: 0;
+  border-bottom: var(--line);
+  background: var(--ib-surface);
+  overflow: visible;
+}
+.signin-layout .portal-header-inner { padding: 0; background: transparent }
+.signin-layout .brand { padding-inline: 0 }
+.signin-layout .portal-main {
+  margin-block: auto;
+  padding-block: clamp(2rem, 5vh, 4rem) clamp(3rem, 10vh, 7rem);
+}
+.signin-layout .page-top { justify-content: center }
+.signin-layout .account-tools { min-width: 0; max-width: 100%; justify-content: center }
+.appearance-picker {
+  position: relative;
+  background: var(--ib-surface);
+  border-color: var(--ib-border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--ib-shadow-xs);
+  overflow: visible;
+}
+.appearance-picker summary {
+  min-height: calc(2.5rem - 2px);
+  color: var(--ib-ink);
+  font-size: .875rem;
+  padding: .4rem .75rem;
+  border: 0;
+  border-radius: var(--radius);
+}
+.appearance-picker summary:hover, .appearance-picker[open] summary { background: var(--ib-surface-2); border-bottom: 0 }
+.signin-layout .appearance-picker summary::after { content: none }
+.appearance-picker summary svg:last-child { width: .9rem; color: var(--ib-muted) }
+.appearance-picker[open] summary svg:last-child { transform: rotate(180deg) }
+.appearance-picker .appearance {
+  position: absolute;
+  inset-block-start: calc(100% + .625rem);
+  inset-inline-end: 0;
+  width: min(20rem, calc(100vw - 2rem));
+  max-height: 65dvh;
+  overflow: auto;
+  padding: 1rem;
+  background: var(--ib-surface);
+  border: var(--line);
+  border-radius: var(--ib-radius-md);
+  box-shadow: var(--ib-shadow-md);
+}
+.appearance-picker .modes { flex-wrap: wrap }
+.appearance-picker .modes button { flex: 1 1 4.5rem; width: auto }
+@media (max-width: 43rem) {
+  .signin-layout .portal-header { justify-content: center; padding-block: 1rem }
+  .signin-layout .portal-header-inner { display: flex; justify-content: center; width: 100% }
+  .signin-layout .account-tools { width: 100%; gap: .6rem }
+  .signin-layout .lang-switcher { min-width: 0; max-width: calc(100% - 4.5rem) }
+  .signin-layout .lang-select-wrap { min-width: 0 }
+  .signin-layout .lang-switcher select { min-width: 0; max-width: min(8rem, 100%) }
+  .signin-layout .lang-apply { padding-inline: .55rem; font-size: .8125rem }
+  .appearance-picker { position: static }
+  .appearance-picker summary { padding-inline: .625rem; gap: .25rem }
+  .appearance-picker summary span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  .appearance-picker .appearance { inset-inline: 0; margin: auto; inset-block-start: calc(100% - .5rem) }
+  .signin-layout .portal-main { margin-block: 0; padding-block-start: 1.5rem }
+}

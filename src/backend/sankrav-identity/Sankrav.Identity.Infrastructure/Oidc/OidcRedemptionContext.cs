@@ -135,7 +135,7 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
           FOR SHARE OF ps
         ), admitted_client AS MATERIALIZED (
           SELECT client_id FROM public.identity_client_registrations
-          WHERE client_id = @client_id AND NOT disabled AND NOT admission_held
+          WHERE client_id = @client_id AND NOT disabled AND NOT admission_held AND active_revision=@client_revision
           FOR SHARE
         ), admission_controls AS MATERIALIZED (
           SELECT name,enabled FROM public.identity_feature_switches
@@ -240,6 +240,7 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
     public bool ReplayRevoked { get; private set; }
     public bool CodeInvalidated { get; private set; }
     public string? IssuingSessionId { get; set; }
+    public long ClientRevision { get; set; }
     public string? RequestClientId { get; set; }
     public string? IssuedClientId { get; private set; }
     public string? RequestSessionId { get; set; }
@@ -306,6 +307,7 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
         cmd.Parameters.AddWithValue("expected_revision", PendingBinding.ExpectedSecurityRevision);
         cmd.Parameters.AddWithValue("session_id", PendingBinding.SessionId);
         cmd.Parameters.AddWithValue("client_id", PendingBinding.ClientId);
+        cmd.Parameters.AddWithValue("client_revision", ClientRevision);
         cmd.Parameters.AddWithValue("product", PendingBinding.Product);
         cmd.Parameters.AddWithValue("auth_time", PendingBinding.AuthTimeUtc);
         cmd.Parameters.AddWithValue("amr", PendingBinding.Amr);

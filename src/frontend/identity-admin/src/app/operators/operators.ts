@@ -19,6 +19,12 @@ export class Operators {
   readonly area = input.required<Area>();
   readonly store = inject(OperatorsStore);
   readonly session = inject(Session);
+  readonly expanded = signal<string | null>(null);
+  readonly hasActions = computed(
+    () =>
+      this.session.can('roles.propose') &&
+      this.store.operators().some((row) => !row.protectedOperator && row.id !== this.session.current()?.id),
+  );
   readonly selected = signal<OperatorRow | null>(null);
   readonly proposal = signal<Proposal | null>(null);
   readonly action = signal('grants');

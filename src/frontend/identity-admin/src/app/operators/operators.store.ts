@@ -36,6 +36,7 @@ export interface Invitation {
   proposerName: string;
   expires: string;
   approved: boolean;
+  reviewer: string | null;
 }
 
 export interface OperatorRecoveryCase {
@@ -44,11 +45,15 @@ export interface OperatorRecoveryCase {
   name: string;
   proposer: string;
   incidentRef: string;
+  notified: string | null;
+  elapsed: boolean;
   approved: boolean;
+  reviewer: string | null;
   stale: boolean;
 }
 
 interface State {
+  enrollment: boolean;
   operators: OperatorRow[];
   proposals: Proposal[];
   invitations: Invitation[];
@@ -61,6 +66,7 @@ interface State {
 }
 
 const initial: State = {
+  enrollment: false,
   operators: [],
   proposals: [],
   invitations: [],
@@ -82,9 +88,10 @@ export const OperatorsStore = signalStore(
           const page = await api.request<{ items: OperatorRow[]; next: string | null }>(
             'operators' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
           );
-          const invitations = await api.request<{ items: Invitation[] }>('operator-invitations');
+          const invitations = await api.request<{ items: Invitation[]; enrollment: boolean }>('operator-invitations');
           const recovery = await api.request<{ items: OperatorRecoveryCase[] }>('operator-recovery');
           patchState(store, {
+            enrollment: invitations.enrollment,
             operators: page.items,
             next: page.next,
             invitations: invitations.items,

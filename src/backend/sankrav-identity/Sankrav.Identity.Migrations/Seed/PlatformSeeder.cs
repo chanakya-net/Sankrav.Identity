@@ -80,10 +80,9 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             cancellationToken);
     }
 
-    public async Task SeedFixturesAsync(
+    public async Task InitializePlatformAsync(
         string signingKeyId,
-        CancellationToken cancellationToken,
-        string environmentName = "local")
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(signingKeyId);
         var now = clock.GetUtcNow();
@@ -98,6 +97,15 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             [new NpgsqlParameter("signingKeyId", signingKeyId), new NpgsqlParameter("now", now)],
             cancellationToken);
 
+    }
+
+    public async Task SeedFixturesAsync(
+        string signingKeyId,
+        CancellationToken cancellationToken,
+        string environmentName = "local")
+    {
+        await InitializePlatformAsync(signingKeyId, cancellationToken);
+        var now = clock.GetUtcNow();
         var clientSeeder = new ClientRegistrySeeder(dbContext, clock);
         var seededClients = await clientSeeder.SeedEnvironmentAsync(
             environmentName,
@@ -195,7 +203,7 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         }
     }
 
-    public static async Task BootstrapHostLocalSecretsAsync(
+    public static async Task BootstrapPlatformHostSecretsAsync(
         ISecretStore hostSecretStore,
         SecretStoreOptions options,
         CancellationToken cancellationToken)
@@ -234,6 +242,31 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
 
         var hostScopes = new[]
         {
+            (ServiceCredentialPurpose.PlatformAdmin, "host"),
+            (ServiceCredentialPurpose.TestSink, "host"),
+        };
+        foreach (var (purpose, scope) in hostScopes)
+        {
+            var descriptor = ServiceCredentialDescriptor.Create(purpose, scope);
+            if (!descriptor.IsError)
+            {
+                await EnsureSecretAsync(
+                    hostSecretStore,
+                    descriptor.Value.SecretName,
+                    SecretStoreKeyMaterialProvider.GenerateSymmetricKeyBase64,
+                    cancellationToken);
+            }
+        }
+    }
+
+    public static async Task BootstrapHostLocalSecretsAsync(
+        ISecretStore hostSecretStore,
+        SecretStoreOptions options,
+        CancellationToken cancellationToken)
+    {
+        await BootstrapPlatformHostSecretsAsync(hostSecretStore, options, cancellationToken);
+        var hostScopes = new[]
+        {
             (ServiceCredentialPurpose.CodeRedemption, "stub-web"),
             (ServiceCredentialPurpose.CodeRedemption, "retail-web-local"),
             (ServiceCredentialPurpose.CodeRedemption, "garage-web-local"),
@@ -254,8 +287,6 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             (ServiceCredentialPurpose.ProductSignal, "stub"),
             (ServiceCredentialPurpose.ProductSignal, "messages-sim"),
             (ServiceCredentialPurpose.ProductSignal, "messages-metatest"),
-            (ServiceCredentialPurpose.PlatformAdmin, "host"),
-            (ServiceCredentialPurpose.TestSink, "host"),
         };
 
         foreach (var (purpose, scope) in hostScopes)
@@ -292,13 +323,6 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
         string eventKeyId = "ekid-local-2026-01")
     {
         ArgumentNullException.ThrowIfNull(workerSecretStore);
-
-        await EnsureSecretAsync(
-            workerSecretStore,
-            healthProbeSecretName,
-            () => "ok",
-            cancellationToken);
-
         var workerScopes = new[]
         {
             (ServiceCredentialPurpose.EventDelivery, "retail"),
@@ -320,6 +344,23 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
                     cancellationToken);
             }
         }
+
+        return await BootstrapPlatformWorkerSecretsAsync(workerSecretStore, healthProbeSecretName, cancellationToken, eventKeyId);
+    }
+
+    public static async Task<string> BootstrapPlatformWorkerSecretsAsync(
+        ISecretStore workerSecretStore,
+        string healthProbeSecretName,
+        CancellationToken cancellationToken,
+        string eventKeyId = "ekid-local-2026-01")
+    {
+        ArgumentNullException.ThrowIfNull(workerSecretStore);
+
+        await EnsureSecretAsync(
+            workerSecretStore,
+            healthProbeSecretName,
+            () => "ok",
+            cancellationToken);
 
         var eventSecretName = $"{SecretStoreKeyMaterialProvider.EventSigningKeyPrefix}{eventKeyId}";
         var existingEventKey = await workerSecretStore.GetSecretAsync(eventSecretName, cancellationToken);

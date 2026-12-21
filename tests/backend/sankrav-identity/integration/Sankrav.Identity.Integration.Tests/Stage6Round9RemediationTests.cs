@@ -198,7 +198,6 @@ public sealed class Stage6Round9RemediationTests(SharedPostgresFixture fixture) 
             DeliveryBatchLimit = 100,
             RetryInitialSeconds = 1,
             RetryMaximumSeconds = 1,
-            FallbackPollSeconds = 1,
         });
         var processor = new LifecycleEventDeliveryProcessor(
             harness.Database,

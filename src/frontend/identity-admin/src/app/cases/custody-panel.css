@@ -1,0 +1,42 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.custody,
+article {
+  max-width: 680px;
+  margin-block: 16px;
+  border-block-start: var(--line);
+  padding-block-start: 12px;
+}
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: none;
+}
+label:not(.confirm),
+select {
+  display: block;
+}
+label,
+p,
+button {
+  margin-block: 8px;
+}
+select {
+  max-width: 100%;
+  background: var(--ib-surface);
+  border: var(--line);
+  padding: 10px;
+  border-radius: var(--ib-radius-sm);
+  color: var(--ib-ink);
+}
+a {
+  text-decoration: underline;
+  color: var(--ib-primary-ink);
+}
+button.ib-btn {
+  white-space: normal;
+  max-width: 100%;
+}

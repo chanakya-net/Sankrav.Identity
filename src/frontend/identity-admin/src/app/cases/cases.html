@@ -49,16 +49,19 @@
       @for (decision of detail.decisions; track decision.version) {
         <p>{{ 'cases.decision' | transloco }} · {{ decision.decision }} · {{ decision.recorded }}</p>
       }
+      @if (!action()) {
+        <identity-custody [detail]="detail" (refresh)="open($event)" />
+      }
       @if (session.can('cases.claim') && detail.claimable) {
         <button ibButton type="button" (click)="prepare('claim')">{{ 'cases.claim' | transloco }}</button>
       }
       @if (session.can('cases.claim') && detail.assignedTo === session.current()?.id) {
         <button ibButton type="button" (click)="prepare('transfer')">{{ 'cases.transfer' | transloco }}</button>
       }
-      @if (session.can('cases.propose') && detail.assignedTo === session.current()?.id) {
+      @if (!detail.participated && session.can('cases.propose') && detail.assignedTo === session.current()?.id) {
         <button ibButton type="button" (click)="prepare('proposals')">{{ 'cases.proposal' | transloco }}</button>
       }
-      @if (session.can('cases.decide')) {
+      @if (!detail.participated && session.can('cases.decide')) {
         <button ibButton type="button" (click)="prepare('decisions')">{{ 'cases.decision' | transloco }}</button>
       }
       @if (session.can('cases.propose') && detail.state === 'approved') {

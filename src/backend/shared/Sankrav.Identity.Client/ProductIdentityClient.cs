@@ -65,6 +65,7 @@ internal sealed class ProductIdentityClient(
         }
         using var message = new HttpRequestMessage(HttpMethod.Get,
             http.Endpoint(FormattableString.Invariant($"/api/v1/snapshot?after={request.After}&limit={request.Limit}")));
+        message.Headers.Add("X-Sankrav-Product", options.Value.Product);
         IdentityHttp.Bearer(message, await credentials.GetAsync(options.Value.CredentialReferences.Status, cancellationToken));
         var response = await http.SendAsync(message, 200_000, cancellationToken);
         var snapshot = Read(response, ContractJson.Default.Snapshot);
@@ -187,6 +188,7 @@ internal sealed class ProductIdentityClient(
         {
             request.Headers.Add("X-Sankrav-Client", options.Value.ClientId);
         }
+        request.Headers.Add("X-Sankrav-Product", options.Value.Product);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         IdentityHttp.Bearer(request, await credentials.GetAsync(reference, ct));
         return await http.SendAsync(request, maxBytes, ct);

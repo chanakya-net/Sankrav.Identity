@@ -8,8 +8,8 @@ internal static class EventDeliverySql
           FROM public.identity_event_outbox o
           WHERE o.status IN ('pending', 'in_progress')
             AND (
-              (o.status = 'pending' AND o.next_attempt_at_utc <= @now)
-              OR (o.status = 'in_progress' AND o.lease_expires_at_utc <= @now)
+              (o.status = 'pending' AND o.next_attempt_at_utc <= COALESCE(@now, statement_timestamp()))
+              OR (o.status = 'in_progress' AND o.lease_expires_at_utc <= COALESCE(@now, statement_timestamp()))
             )
             AND EXISTS (
               SELECT 1 FROM public.identity_feature_switches fs
@@ -35,7 +35,7 @@ internal static class EventDeliverySql
         UPDATE public.identity_event_outbox o
         SET status = 'in_progress',
             lease_id = @lease_id,
-            lease_expires_at_utc = @lease_until,
+            lease_expires_at_utc = COALESCE(@now, statement_timestamp()) + @lease_duration,
             attempts = o.attempts + 1
         FROM eligible e
         WHERE o.id = e.id
@@ -43,7 +43,8 @@ internal static class EventDeliverySql
                   o.occurred_at_utc, o.payload_version, o.payload_json,
                   o.priority, o.origin_product, o.logout_scope, o.logout_sid, o.attempts,
                   o.logout_client_ids, (o.event_delivered_at_utc IS NOT NULL) AS event_already_delivered,
-                  o.logout_delivered_client_ids
+                  o.logout_delivered_client_ids,
+                  pg_notify('identity_delivery_deadline_changed', '')
         """;
 
     public const string RecordResultsSql = """
@@ -51,17 +52,17 @@ internal static class EventDeliverySql
           SELECT * FROM unnest(
             @ids::uuid[],
             @statuses::text[],
-            @next_attempts::timestamptz[],
+            @retry_delays::interval[],
             @event_delivered_at::timestamptz[],
             @delivered_at::timestamptz[],
             @errors::text[],
             @logout_delivered_json::text[]
-          ) AS r(id, status, next_attempt_at_utc, event_delivered_at_utc, delivered_at_utc,
+          ) AS r(id, status, retry_delay, event_delivered_at_utc, delivered_at_utc,
                  last_error_code, logout_delivered_json)
         )
         UPDATE public.identity_event_outbox o
         SET status = r.status,
-            next_attempt_at_utc = r.next_attempt_at_utc,
+            next_attempt_at_utc = COALESCE(@now, statement_timestamp()) + r.retry_delay,
             event_delivered_at_utc = COALESCE(r.event_delivered_at_utc, o.event_delivered_at_utc),
             delivered_at_utc = COALESCE(r.delivered_at_utc, o.delivered_at_utc),
             logout_delivered_client_ids = CASE
@@ -73,6 +74,7 @@ internal static class EventDeliverySql
             lease_expires_at_utc = NULL
         FROM results r
         WHERE o.id = r.id AND o.lease_id = @lease_id
+        RETURNING pg_notify('identity_delivery_deadline_changed', '')
         """;
 
     public const string ReconcilePausedLogoutsSql = """
@@ -99,11 +101,11 @@ internal static class EventDeliverySql
     public const string RenewLeaseAndSaveProgressSql = """
         UPDATE public.identity_event_outbox
         SET event_delivered_at_utc = CASE
-              WHEN id = ANY(@acked_ids::uuid[]) THEN COALESCE(event_delivered_at_utc, @now)
+              WHEN id = ANY(@acked_ids::uuid[]) THEN COALESCE(event_delivered_at_utc, @now, statement_timestamp())
               ELSE event_delivered_at_utc
             END,
             delivered_at_utc = CASE
-              WHEN id = ANY(@acked_ids::uuid[]) AND logout_scope IS NULL THEN COALESCE(delivered_at_utc, @now)
+              WHEN id = ANY(@acked_ids::uuid[]) AND logout_scope IS NULL THEN COALESCE(delivered_at_utc, @now, statement_timestamp())
               ELSE delivered_at_utc
             END,
             status = CASE
@@ -116,9 +118,10 @@ internal static class EventDeliverySql
             END,
             lease_expires_at_utc = CASE
               WHEN id = ANY(@acked_ids::uuid[]) AND logout_scope IS NULL THEN NULL
-              ELSE @lease_until
+              ELSE COALESCE(@now, statement_timestamp()) + @lease_duration
             END
         WHERE lease_id = @lease_id AND status = 'in_progress'
+        RETURNING pg_notify('identity_delivery_deadline_changed', '')
         """;
 
     public const string CleanupSql = """

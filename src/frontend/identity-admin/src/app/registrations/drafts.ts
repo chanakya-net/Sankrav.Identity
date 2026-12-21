@@ -1,66 +1,99 @@
-import { ChangeDetectionStrategy, Component, inject, signal, type OnInit } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  type OnDestroy,
+  type OnInit,
+} from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { TranslocoDirective, TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
 import { Session } from '../core/session';
-import { DraftsStore, type Registration } from './drafts.store';
+import { DraftsStore } from './drafts.store';
+import { ReceiverImpact } from './receiver-impact';
+import { SetupEditor } from './editor';
+import { PublishingSummary } from './summary';
+import { actionOptions, canTestSignIn, stepFor, editableRevision, grants, type Action } from './publishing';
 
 @Component({
   selector: 'identity-registration-drafts',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IbButtonDirective],
+  imports: [
+    IbButtonDirective,
+    TranslocoPipe,
+    TranslocoDirective,
+    SetupEditor,
+    PublishingSummary,
+    ReceiverImpact,
+    DatePipe,
+    NgTemplateOutlet,
+  ],
   providers: [DraftsStore],
   templateUrl: './drafts.html',
+  styleUrl: './publishing.css',
 })
-export class RegistrationDrafts implements OnInit {
+export class RegistrationDrafts implements OnInit, OnDestroy {
   readonly store = inject(DraftsStore);
   readonly session = inject(Session);
-  readonly showProposal = signal(false);
-  readonly review = signal<string | null>(null);
-
+  readonly choice = signal<Action | null>(null);
+  readonly steps = [1, 2, 3, 4, 5, 6, 7, 8];
+  readonly step = computed(() => {
+    const setup = this.store.setup();
+    return setup ? stepFor(setup) : 0;
+  });
+  readonly options = computed(() => {
+    const setup = this.store.setup();
+    if (!setup) return [];
+    return actionOptions(setup).filter(
+      (a) => this.session.can(grants[a]) && (a !== 'recover' || this.store.index()?.global),
+    );
+  });
+  readonly canTestSignIn = canTestSignIn;
+  readonly editableRevision = editableRevision;
+  private timer = 0;
+  private delay = 1500;
+  private readonly actionError = computed(() => (this.store.dirty() ? '' : this.store.error()));
+  constructor() {
+    effect(() => {
+      if (this.actionError() || this.step())
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-publishing-focus]')?.focus());
+    });
+  }
   ngOnInit() {
-    void this.store.load();
+    const state = history.state;
+    const id =
+      state?.operator === this.session.current()?.id && /^[a-f0-9-]{36}$/.test(state?.setup) ? state.setup : '';
+    void this.store.load(id);
+    this.schedule();
   }
-
-  propose(event: SubmitEvent) {
-    event.preventDefault();
-    const form = event.target as HTMLFormElement;
-    const data = new FormData(form);
-    const value = (name: string) => String(data.get(name) ?? '').trim();
-    const lines = (name: string) =>
-      value(name)
-        .split('\n')
-        .map((item) => item.trim())
-        .filter(Boolean);
-    const registration: Registration = {
-      ApplicationId: value('applicationId'),
-      ClientId: value('clientId'),
-      Product: value('product'),
-      Platform: 'web',
-      Environment: value('environment'),
-      ClientType: 'confidential',
-      DisplayName: value('displayName'),
-      RedirectUris: lines('redirects'),
-      LogoutUris: lines('logouts'),
-      BackchannelLogoutUri: value('backchannel'),
-      EventEndpointUri: value('events'),
-      Scopes: lines('scopes'),
-      KeyReferences: lines('references'),
-      Owner: value('owner'),
-      Disabled: true,
-      UpdatedBy: '',
-      SharedDeviceDefault: data.has('sharedDevice'),
-    };
-    void this.store.propose(registration, Number(value('baseRevision')), value('reason'));
+  private schedule() {
+    this.timer = window.setTimeout(() => {
+      const setup = this.store.setup();
+      if (
+        document.visibilityState === 'visible' &&
+        setup?.review &&
+        !this.choice() &&
+        setup.review.decision.state !== 'live'
+      ) {
+        void this.store.load(setup.id, true);
+        this.delay = Math.min(8000, this.delay * 1.4);
+      } else this.delay = 1500;
+      this.schedule();
+    }, this.delay);
   }
-
-  approve(event: SubmitEvent, id: string) {
+  ngOnDestroy() {
+    window.clearTimeout(this.timer);
+    void this.store.flush();
+  }
+  decide(event: Event, action: Action, reason: string, password: HTMLInputElement, code: HTMLInputElement) {
     event.preventDefault();
-    const form = event.target as HTMLFormElement;
-    const data = new FormData(form);
-    const reason = String(data.get('reason') ?? '');
-    const password = String(data.get('password') ?? '');
-    const code = String(data.get('code') ?? '');
-    form.reset();
-    this.review.set(null);
-    void this.store.approve(id, reason, password, code);
+    const proof = { password: password.value, code: code.value };
+    password.value = '';
+    code.value = '';
+    this.choice.set(null);
+    void this.store.decide(action, reason, proof);
   }
 }

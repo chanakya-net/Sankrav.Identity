@@ -3,6 +3,8 @@
 Shared identity and sign-in service for Sankrav Retail and Sankrav Garage.
 Start with the [agent handoff](AGENT_HANDOFF.md) for the local workspace and implementation status.
 
+Start new installations with [guided publishing](docs/publishing.md). Registration and activation run through the private console.
+
 See the [platform completion runbook](docs/platform-completion-runbook.md) for the new operator roles,
 managed registrations, recovery approval, case notices, passkeys, checkpoint verification and rollout gates.
 

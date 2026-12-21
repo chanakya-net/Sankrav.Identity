@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -12,7 +13,9 @@ using Sankrav.Identity.Domain.Enums;
 using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Host.Controllers;
 using Sankrav.Identity.Infrastructure.Oidc;
+using Sankrav.Identity.Infrastructure.Persistence;
 using Sankrav.Identity.Infrastructure.Secrets;
+using Sankrav.Identity.Migrations.Seed;
 
 namespace Sankrav.Identity.Integration.Tests;
 
@@ -163,7 +166,7 @@ public sealed class OidcReviewRegressionTests(SharedPostgresFixture fixture) : I
 
             Environment.SetEnvironmentVariable("SecretStore__ActiveSigningKeyId", "kid-local-2026-01");
             Assert.Equal(0, await Migrations.Program.Main(["deploy"]));
-            Assert.Equal(0, await Migrations.Program.Main(["seed-clients", "--env", "local"]));
+            Assert.Equal(2, await Migrations.Program.Main(["seed-clients", "--env", "local"]));
             Assert.Equal(0, await Migrations.Program.Main(["list-keys"]));
             Assert.Equal(0, await Migrations.Program.Main(["register-next-key", "kid-local-2026-02"]));
             Assert.Equal(1, await Migrations.Program.Main(["promote-key", "kid-local-2026-02"]));
@@ -192,6 +195,7 @@ public sealed class OidcReviewRegressionTests(SharedPostgresFixture fixture) : I
         }
 
         await AssertSigningKeyAuditTrailAsync(db.HostRuntimeConnectionString);
+        await AddSyntheticClientsAsync(db.DeployerConnectionString);
 
         await using var factory = new IdentityHostFactory(
             db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor());
@@ -217,6 +221,16 @@ public sealed class OidcReviewRegressionTests(SharedPostgresFixture fixture) : I
         var tok = await stub.RedeemCodeAsync(new RedeemParams("stub-web", StubWebRedirect, code, pkce.Verifier, secret));
         Assert.Equal(HttpStatusCode.OK, tok.StatusCode);
         Assert.Equal("kid-local-2026-03", new JsonWebTokenHandler().ReadJsonWebToken(tok.IdToken!).Kid);
+    }
+
+    private static async Task AddSyntheticClientsAsync(string connectionString)
+    {
+        var options = new DbContextOptionsBuilder<IdentityDbContext>().UseNpgsql(connectionString).Options;
+        await using var context = new IdentityDbContext(options);
+        Assert.False(await context.ClientRegistrations.AnyAsync());
+        var seeder = new ClientRegistrySeeder(context, TimeProvider.System);
+        var result = await seeder.SeedEnvironmentAsync("local", "system:test", CancellationToken.None);
+        Assert.False(result.IsError);
     }
 
     private static async Task AssertSigningKeyAuditTrailAsync(string hostCs)

@@ -74,7 +74,14 @@ public sealed class MinimalSessionProvider : ISessionProvider
     }
 }
 
-public sealed record ClientAdmission(ClientRegistration Registration, bool EmergencyStop, bool MandatoryMfa);
+public sealed record ClientAdmission(ClientRegistration Registration, bool EmergencyStop, bool MandatoryMfa)
+{
+    public bool Invitations { get; init; }
+    public bool BoundEnrollment { get; init; }
+    public bool SignInAfterSetup { get; init; }
+    public long Revision { get; init; }
+    public string? RedemptionDigest { get; init; }
+}
 
 public interface IClientRegistryReader
 {
@@ -82,7 +89,8 @@ public interface IClientRegistryReader
     ValueTask<ClientRegistration?> FindByClientIdAsync(string clientId, CancellationToken cancellationToken);
     ValueTask<ClientRegistration?> FindByApplicationIdAsync(string applicationId, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<ClientRegistration>> GetActiveClientsAsync(CancellationToken cancellationToken);
-    ValueTask<IReadOnlyList<string>> GetServiceProductsAsync(CancellationToken cancellationToken);
+    ValueTask<string?> SelectServiceAsync(string purpose, string digest, CancellationToken cancellationToken);
+    ValueTask<string?> FindCredentialOwnerAsync(string purpose, string digest, CancellationToken cancellationToken);
     ValueTask<bool> IsPostLogoutRedirectAllowedAsync(
         string postLogoutRedirectUri,
         string? clientId,

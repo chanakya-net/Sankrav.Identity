@@ -18,7 +18,7 @@ public sealed class AdmissionPublicationRegressionTests(SharedPostgresFixture fi
     private readonly string _temp = Directory.CreateTempSubdirectory().FullName;
 
     [Fact]
-    public async Task PublishedDisabledClientRetainsProductServiceUntilExplicitShutdownOnly()
+    public async Task StagedUpdatePreservesProductServiceAndIndependentHoldUntilExplicitShutdown()
     {
         var secrets = Path.Combine(_temp, "host.json");
         var db = await fixture.CreateMigratedDatabaseAsync(hostSecretsPath: secrets);
@@ -34,10 +34,18 @@ public sealed class AdmissionPublicationRegressionTests(SharedPostgresFixture fi
         await using var connection = new NpgsqlConnection(db.DeployerConnectionString);
         await connection.OpenAsync();
         await using var cmd = connection.CreateCommand();
-        // Represent a previously activated managed client during a reviewed revision publication.
+        // Staging is separate from the effective registration. A sign-in hold preserves product service access.
         cmd.CommandText = """
-            UPDATE identity_client_registrations SET management_authority='managed',active_revision=2,disabled=true,
-              service_retained_during_publication=true WHERE client_id='messages-sim-web-local'
+            WITH registered AS (
+                UPDATE identity_client_registrations SET management_authority='managed',active_revision=1,admission_held=true
+                WHERE client_id='messages-sim-web-local' RETURNING client_id,product,active_revision
+            ), pending AS (
+                INSERT INTO identity_registration_drafts(id,client_id,product,base_revision,candidate,proposer,reason,recorded_at,state)
+                SELECT gen_random_uuid(),client_id,product,active_revision,'{}',gen_random_uuid(),'staged update',now(),'published'
+                FROM registered RETURNING id
+            )
+            INSERT INTO identity_publication_stage(draft_id,digest,versions,staged_at)
+            SELECT id,'fixture','{}',now() FROM pending
             """;
         Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
         registry.Invalidate();

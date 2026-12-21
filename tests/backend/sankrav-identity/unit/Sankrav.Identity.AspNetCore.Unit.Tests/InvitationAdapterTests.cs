@@ -30,6 +30,10 @@ public sealed class InvitationAdapterTests
         client.DefaultRequestHeaders.Add("Origin", Origin);
         var invalid = body with { Handoff = "bad" };
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Root + "invitation", invalid)).StatusCode);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        _fixture.Protocol.RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>())
+            .Returns(new IdentityResult(AdapterTests.Issuer, "sim-web", "subject", "session", now, now + 300, "nonce", now,
+                ["mfa", "totp"], 1));
         var state = await BeginInvitationAsync(client, body);
         var callback = await client.GetAsync(Root + "callback?state=" + state + "&code=ok&iss=" + AdapterTests.Issuer);
         Assert.Equal("/sign-in?complete=1", callback.Headers.Location!.OriginalString);
@@ -62,7 +66,7 @@ public sealed class InvitationAdapterTests
         Assert.DoesNotContain(Secret, _fixture.Sealed, StringComparison.Ordinal);
         Assert.DoesNotContain(body.Handoff, location, StringComparison.Ordinal);
         await _fixture.Protocol.Received().CreateAuthorizationAsync(
-            Arg.Is<AuthorizationRequest>(r => !r.ForceFresh), Arg.Any<CancellationToken>());
+            Arg.Is<AuthorizationRequest>(r => !r.ForceFresh && r.RequireMfa), Arg.Any<CancellationToken>());
         return QueryHelpers.ParseQuery(new Uri(location).Query)["state"].ToString();
     }
 }

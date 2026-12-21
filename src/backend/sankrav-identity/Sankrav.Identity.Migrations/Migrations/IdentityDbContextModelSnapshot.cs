@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221111037_RegistrationInvitationLimit";
+    public override string LastMigrationId => "20261221163000_GuidedPublishing";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -503,8 +503,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ux_identity_client_registrations_client_id");
 
                 b.HasIndex("Product", "Platform", "Environment")
-                    .IsUnique()
-                    .HasDatabaseName("ux_identity_client_registrations_product_platform_env");
+                    .HasDatabaseName("ix_identity_client_registrations_product_platform_env");
 
                 b.ToTable("identity_client_registrations", t =>
                     {

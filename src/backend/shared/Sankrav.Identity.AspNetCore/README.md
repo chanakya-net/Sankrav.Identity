@@ -28,3 +28,25 @@ Set `requireMfa: true` on a regular browser start to request guided authenticato
 factor for this attempt. The adapter binds this choice to protected state and independently checks that the
 result contains MFA and either TOTP or recovery evidence. Shared-device and forced-fresh flags are independent.
 The option defaults to false and is unavailable on invitation starts.
+
+## Runtime assignment
+
+Use AddRuntimeSankravIdentity with an IdentityBindingTrust, an mTLS client certificate and the same
+IdentityWebRoutes as the startup-configured adapter. Call MapRuntimeSankravIdentity after building
+the app. Supply IIdentityAttemptStore, IIdentityCompletion and IIdentityInbox. Host the signed-out page
+at LogoutReturnPath. Enable AllowInvitations only with an implemented /join path and
+IIdentityInvitationCompletion. Keep callback and receiver paths exact. Restrict receiver access at ingress.
+Sibling clients sharing a public origin require a selectClient callback derived from trusted product
+routing. The browser cannot nominate a client by header.
+
+Resolve IProductIdentityClient within a request or select an explicit client from IdentityRuntime.Active
+for background work. Never hold a connection across requests. After a permitted smoke sign-in checks
+both application access and Identity status, use IdentityRuntime.ReportSmokeAsync with the request's
+IdentityRuntimeConnection and observed result. Never infer success from a profile acknowledgement.
+See src/samples/IdentityConsumer for a Development-only integration.
+
+Enable IdentityBindingTrust.AllowEventConfirmation only when the product can persist and submit
+per-event application receipts. Check IdentityRuntimeConnection.EventConfirmation and call
+IProductIdentityClient.ApplyReceiptAsync with the original durable receipt after the product commits
+the business change. Retry the same receipt on transient failure, including while the provider is
+still recording delivery. A transport response alone does not prove application.

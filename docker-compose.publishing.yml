@@ -1,0 +1,99 @@
+services:
+  identity-host:
+    environment:
+      SecretStore__ActiveDataProtectionKeyId: ${GUIDED_ACTIVE_DP_ID:-dp-local-2026-01}
+      SecretStore__ActiveEncryptionKeyId: ${GUIDED_ACTIVE_ENCRYPTION_ID:-enc-local-2026-01}
+      IDENTITY_PRODUCT_STORE: /product-secrets
+      IdentityPlatform__IssuerUri: ${GUIDED_ISSUER}
+      IdentityPlatform__TrustedProxyCidrs__1: ${GUIDED_EDGE}.13/32
+      Accounts__LinkPort: ${GUIDED_TLS}
+      AllowedHosts: "${GUIDED_HOST};localhost;127.0.0.1"
+    volumes:
+      - product_host:/product-secrets:ro
+  identity-worker:
+    networks: [default, receivers]
+    environment:
+      IDENTITY_PRODUCT_STORE: /product-secrets
+      IdentityPlatform__IssuerUri: ${GUIDED_ISSUER}
+      SSL_CERT_FILE: /trust/ca.pem
+    volumes:
+      - product_worker:/product-secrets:ro
+      - ${GUIDED_DIR}/ca.pem:/trust/ca.pem:ro
+  identity-https-proxy:
+    networks:
+      account_edge:
+        ipv4_address: ${GUIDED_EDGE}.13
+      clients:
+        aliases: !override ["${GUIDED_HOST}"]
+    ports: !override
+      - "127.0.0.1:${GUIDED_TLS}:${GUIDED_TLS}"
+    volumes: !override
+      - ${GUIDED_DIR}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${GUIDED_DIR}/tls.pem:/etc/caddy/certs/accounts.sankrav.test.pem:ro
+      - ${GUIDED_DIR}/tls-key.pem:/etc/caddy/certs/accounts.sankrav.test-key.pem:ro
+  identity-loopback:
+    ports: !override
+      - "127.0.0.1:${GUIDED_MAIL}:8025"
+      - "127.0.0.1:${GUIDED_BINDING}:8443"
+    volumes:
+      - ./infra/publishing-loopback.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+  identity-publisher:
+    build:
+      context: .
+      dockerfile: src/backend/sankrav-identity/Sankrav.Identity.Publisher/Dockerfile
+    networks:
+      default: {}
+      clients:
+        aliases: [identity-publisher.sankrav.test]
+      receivers:
+        aliases: [identity-publisher.sankrav.test]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Local
+      IdentityPlatform__IssuerUri: ${GUIDED_ISSUER}
+      SSL_CERT_FILE: /trust/ca.pem
+    volumes:
+      - product_host:/credentials/host
+      - product_worker:/credentials/worker
+      - ${GUIDED_DIR}/publisher.json:/app/appsettings.Local.json:ro
+      - ${GUIDED_DIR}/publisher.pfx:/run/publisher.pfx:ro
+      - ${GUIDED_DIR}/ca.pem:/trust/ca.pem:ro
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:8080/health/ready"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  identity-admin:
+    networks: !override [default, ingress]
+    environment:
+      IdentityPlatform__IssuerUri: ${GUIDED_ISSUER}
+      AccountOrigin: ${GUIDED_ISSUER}
+      Publishing__WorkerCount: ${GUIDED_COUNT}
+    ports: !override
+      - "127.0.0.1:${GUIDED_ADMIN}:8443"
+    volumes: !override
+      - ${GUIDED_DIR}/admin/runtime.json:/app/appsettings.Local.json:ro
+      - ${GUIDED_DIR}/admin/server.pfx:/run/admin/server.pfx:ro
+      - operator_keys:/operator-keys
+networks:
+  provider: !reset null
+  account_edge:
+    ipam:
+      config: !override
+        - subnet: ${GUIDED_EDGE}.0/28
+  clients:
+    ipam:
+      config:
+        - subnet: ${GUIDED_PUBLIC}.0/24
+  receivers:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${GUIDED_PRIVATE}.0/24
+volumes:
+  product_host:
+  product_worker:

@@ -233,7 +233,7 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
     }
 
     [Fact]
-    public async Task ClientRegistrySeeder_IsSingleBatchIdempotentAndCliListsAndTogglesClients()
+    public async Task ClientRegistrySeeder_IsSingleBatchIdempotentAndCliCannotMutateClients()
     {
         var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: false);
         var counter = new QueryCountInterceptor();
@@ -271,11 +271,11 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
         Environment.SetEnvironmentVariable("IDENTITY_MIGRATIONS_CONNECTION", db.DeployerConnectionString);
         try
         {
-            Assert.Equal(0, await Migrations.Program.Main(["seed-clients", "--env", "local"]));
-            Assert.Equal(1, await Migrations.Program.Main(["seed-clients", "--env", "local", "--file", badSeedFile]));
+            Assert.Equal(2, await Migrations.Program.Main(["seed-clients", "--env", "local"]));
+            Assert.Equal(2, await Migrations.Program.Main(["seed-clients", "--env", "local", "--file", badSeedFile]));
             Assert.Equal(0, await Migrations.Program.Main(["list-clients"]));
-            Assert.Equal(0, await Migrations.Program.Main(["set-client-disabled", "stub-web", "true", "--reason", "CLI drill"]));
-            Assert.True((await ctx.ClientRegistrations.SingleAsync(c => c.ClientId == "stub-web")).Disabled);
+            Assert.Equal(2, await Migrations.Program.Main(["set-client-disabled", "stub-web", "true", "--reason", "CLI drill"]));
+            Assert.False((await ctx.ClientRegistrations.SingleAsync(c => c.ClientId == "stub-web")).Disabled);
             Assert.Equal(2, await Migrations.Program.Main(["set-client-disabled", "stub-web"]));
         }
         finally

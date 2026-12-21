@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Task 22a: One-step drop, migrate, least-privilege grants, and seed against the local compose stack.
+# Destructive local reset. Recreate the schema, apply least-privilege grants and initialize only the platform.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
@@ -12,4 +12,4 @@ docker compose run --rm \
     dotnet /app/Sankrav.Identity.Migrations.dll drop-recreate --bootstrap-local-secrets
   '
 
-echo "Database dropped, migrated, granted, and seeded cleanly."
+echo "Identity database recreated with platform prerequisites and no registered applications or test fixtures."

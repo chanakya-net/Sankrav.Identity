@@ -1,10 +1,10 @@
+using Sankrav.Identity.Application.Publishing;
 using System.Text.Json;
 using System.Net;
 using System.Net.Sockets;
-using Microsoft.Extensions.Configuration;
 using Sankrav.Identity.Admin;
 using Sankrav.Identity.Domain.Entities;
-using Sankrav.Identity.Migrations;
+using Sankrav.Identity.Integration.Tests.LegacyVerifier;
 
 namespace Sankrav.Identity.Integration.Tests;
 
@@ -53,20 +53,28 @@ public sealed class RegistrationVerificationTests
     }
 
     [Fact]
-    public void AdminValidationRequiresExactDeploymentOwnedReceiverAndCredentialReferences()
+    public void AdminValidationRequiresExactApprovedDestinations()
     {
-        var values = new Dictionary<string, string?>
+        var target = new Destination("server", "team", ["https://product.test"], "https://receiver.test", Guid.NewGuid(),
+            "proof", DateTimeOffset.UtcNow.AddHours(1));
+        var fields = new SetupFields
         {
-            ["RegistrationDestinations:local:product:Owner"] = "reviewed-owner",
-            ["RegistrationDestinations:local:product:Origins:0"] = "https://product.test",
-            ["RegistrationDestinations:local:product:CodeRedemptionReferences:0"] = "product-web",
-            ["RegistrationDestinations:local:product:EventEndpoint"] = Destinations[3],
-            ["RegistrationDestinations:local:product:BackchannelLogoutEndpoint"] = Destinations[2],
+            DisplayName = "Product",
+            Product = "product",
+            ClientId = "product-web",
+            Workload = target.Workload,
+            PublicOrigin = target.Origins[0],
+            Receiver = target.Receiver
         };
-        Assert.True(RegistrationDestinations.Allowed(CreateClient(), new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        values["RegistrationDestinations:local:product:EventEndpoint"] = Destinations[2];
-        Assert.False(RegistrationDestinations.Allowed(CreateClient(), new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        Assert.False(RegistrationDestinations.Allowed(CreateClient("production"), new ConfigurationBuilder().Build()));
+        Assert.Null(RegistrationDestinations.Validate(fields, target));
+        Assert.Equal("workload", RegistrationDestinations.Validate(fields, null));
+        Assert.Equal("receiver", RegistrationDestinations.Validate(fields with { Receiver = "https://product.test" }, target));
+        Assert.Equal("logoutPath", RegistrationDestinations.Validate(fields with { LogoutPath = "//elsewhere" }, target));
+        Assert.Equal("callbackPath", RegistrationDestinations.Validate(fields with { CallbackPath = "/../elsewhere" }, target));
+        Assert.False(RegistrationDestinations.Safe(fields with { CallbackPath = "/callback?secret=value" }));
+        Assert.False(RegistrationDestinations.Safe(fields with { InvitationDays = 31 }));
+        Assert.Equal("extra", RegistrationDestinations.Validate(fields with { ExtraCallbacks = ["https://unsafe.test/path"] }, target));
+        Assert.Null(RegistrationDestinations.Validate(fields with { ExtraCallbacks = ["https://product.test/custom"] }, target));
     }
 
     [Fact]

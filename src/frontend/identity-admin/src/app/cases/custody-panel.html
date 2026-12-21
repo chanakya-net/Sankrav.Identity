@@ -1,0 +1,110 @@
+<ng-container *transloco="let t; read: 'custody'">
+  @if (permitted()) {
+    <section class="custody">
+      @if (store.completed(); as id) {
+        <p role="status" tabindex="-1">{{ t(account() ? 'opened' : 'recorded') }} {{ id }}</p>
+        @if (account()) {
+          <a href="#/cases">{{ 'cases.title' | transloco }}</a>
+        } @else {
+          <button ibButton (click)="refresh.emit(id)">{{ t('refresh') }}</button>
+        }
+      } @else if (choice(); as current) {
+        <form (submit)="submit($event, fields, password, code)" #fields>
+          <h4 tabindex="-1">{{ t(current.action) }}</h4>
+          <p>{{ current.id }}</p>
+          @if (current.destination) {
+            <p>{{ t('destination') }} · {{ current.destination }}</p>
+          }
+          @if (store.error(); as failure) {
+            <p role="alert" tabindex="-1">{{ t(failure) }}</p>
+          }
+          <fieldset [disabled]="store.busy() || !!store.retry()">
+            @if (current.action === 'authorize') {
+              <p>{{ t('authorizeHelp') }}</p>
+              <label
+                >{{ t('vault') }}
+                <select name="reference" required>
+                  <option value="">{{ t('select') }}</option>
+                  @for (item of evidence(); track item.reference) {
+                    <option [value]="item.reference">{{ item.reference }}</option>
+                  }
+                </select>
+              </label>
+            } @else {
+              @let opening = current.action === 'closure';
+              <p>{{ t(opening ? 'openHelp' : current.destination ? 'noticeHelp' : 'evidenceHelp') }}</p>
+              <label
+                >{{ t(opening ? 'ticket' : current.destination ? 'receipt' : 'vault') }}
+                <input
+                  name="reference"
+                  required
+                  maxlength="120"
+                  [pattern]="opening ? ticket : uuid"
+                  autocomplete="off"
+                />
+              </label>
+              <small>{{ t(opening ? 'ticketHelp' : 'uuidHelp') }}</small>
+            }
+            <label class="confirm"><input type="checkbox" required />{{ t('affirm') }}</label>
+            <label
+              >{{ 'cases.password' | transloco
+              }}<input
+                #password
+                required
+                type="password"
+                autocomplete="current-password"
+                minlength="12"
+                maxlength="256"
+            /></label>
+            <label
+              >{{ 'cases.code' | transloco
+              }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
+            /></label>
+            <button ibButton type="submit" variant="primary">{{ 'cases.confirm' | transloco }}</button>
+          </fieldset>
+          @if (store.busy()) {
+            <p role="status">{{ t('busy') }}</p>
+          }
+          @if (store.retry()) {
+            <button ibButton type="button" [disabled]="store.busy()" (click)="store.retryLast()">
+              {{ t('retry') }}
+            </button>
+          }
+          <button ibButton type="button" [disabled]="store.busy()" (click)="cancel()">
+            {{ 'cases.cancel' | transloco }}
+          </button>
+        </form>
+      } @else if (account()) {
+        <button ibButton variant="outline" (click)="prepare('closure')">{{ t('closure') }}</button>
+      } @else if (detail(); as data) {
+        <h4>{{ t('title') }}</h4>
+        @if (data.state === 'approved') {
+          @if (data.authorizedUntil) {
+            <p>{{ t('authorized') }} · {{ data.authorizedUntil | date: 'medium' }}</p>
+          } @else if (canAuthorize(data)) {
+            <button ibButton variant="primary" (click)="prepare('authorize')">{{ t('authorize') }}</button>
+          } @else {
+            <p>{{ t('waiting') }}</p>
+            <p>{{ t('noticeHelp') }}</p>
+            @for (item of data.notices; track item.destination) {
+              @if (!item.evidenceAt && item.destination) {
+                <article>
+                  <p>{{ t('destination') }} · {{ item.destination }}</p>
+                  <p>{{ t('attempts') }} · {{ item.attempts }}</p>
+                  <button ibButton variant="outline" (click)="prepare('delivered', item.destination)">
+                    {{ t('delivered') }}
+                  </button>
+                  <button ibButton (click)="prepare('failed', item.destination)">{{ t('failed') }}</button>
+                </article>
+              }
+            }
+          }
+        } @else if (['pending', 'review', 'blocked'].includes(data.state)) {
+          <p>{{ t('evidenceHelp') }}</p>
+          <button ibButton variant="outline" (click)="prepare(category())">{{ t(category()) }}</button>
+          <button ibButton (click)="prepare('product')">{{ t('product') }}</button>
+        }
+      }
+    </section>
+  }
+</ng-container>

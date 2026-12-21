@@ -11,7 +11,7 @@ namespace Sankrav.Identity.Host.Controllers;
 [ApiController]
 [IgnoreAntiforgeryToken]
 [Authorize(Policy = ProductServiceAuthenticationHandler.SignalPolicy)]
-public sealed class EventApplicationsController(NpgsqlDataSource db, IConfiguration configuration, TimeProvider clock) : ControllerBase
+public sealed class EventApplicationsController(NpgsqlDataSource db, TimeProvider clock) : ControllerBase
 {
     private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
     {
@@ -27,8 +27,9 @@ public sealed class EventApplicationsController(NpgsqlDataSource db, IConfigurat
     public async Task<IActionResult> Confirm(CancellationToken ct)
     {
         var product = User.FindFirst(ProductServiceAuthenticationHandler.ProductClaimType)?.Value;
-        var enabled = configuration.GetSection("SessionsEvents:ApplicationReceivers").Get<string[]>() ?? [];
-        if (string.IsNullOrWhiteSpace(product) || !enabled.Contains(product, StringComparer.Ordinal))
+        await using var policy = db.CreateCommand("SELECT event_confirmation FROM identity_products WHERE product=$1");
+        policy.Parameters.AddWithValue(product ?? "");
+        if (string.IsNullOrWhiteSpace(product) || await policy.ExecuteScalarAsync(ct) is not true)
         {
             return Forbid();
         }
@@ -51,6 +52,7 @@ public sealed class EventApplicationsController(NpgsqlDataSource db, IConfigurat
             INSERT INTO identity_event_applications(product,position,event_id,receipt_id,applied_at)
             SELECT product,stream_position,id,$4,$5 FROM identity_event_outbox
             WHERE product=$1 AND stream_position=$2 AND id=$3 AND event_delivered_at_utc IS NOT NULL
+              AND EXISTS(SELECT FROM identity_products WHERE product=$1 AND event_confirmation)
               AND occurred_at_utc - interval '60 seconds'<=$5 AND origin_product IS DISTINCT FROM product
             ON CONFLICT DO NOTHING
             """);

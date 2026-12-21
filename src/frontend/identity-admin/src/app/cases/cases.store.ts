@@ -13,12 +13,21 @@ export interface CaseRow {
   claimable: boolean;
 }
 export interface CaseDetail extends CaseRow {
+  participated: boolean;
+  mayAttest: boolean;
+  authorizedUntil: string | null;
   dependencies: { product: string; status: string }[];
   proposals: { version: number; recommendation: string; recorded: string }[];
   decisions: { version: number; decision: string; recorded: string }[];
   assignments: { version: number; reason: string; assigned_to: string; recorded: string }[];
-  evidence: { category: string; recorded: string }[];
-  notices: { attempts: number; lastAttempt?: string; evidenceAt?: string; dueAt?: string }[];
+  evidence: { category: string; recorded: string; reference: string | null }[];
+  notices: {
+    destination: string | null;
+    attempts: number;
+    lastAttempt?: string;
+    evidenceAt?: string;
+    dueAt?: string;
+  }[];
 }
 interface CaseState {
   items: CaseRow[];

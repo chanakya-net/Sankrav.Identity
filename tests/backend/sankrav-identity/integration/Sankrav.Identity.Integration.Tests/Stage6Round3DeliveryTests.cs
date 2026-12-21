@@ -189,7 +189,6 @@ public sealed class Stage6Round3DeliveryTests(SharedPostgresFixture fixture) : I
             sp,
             Options.Create(new SessionsEventsOptions
             {
-                FallbackPollSeconds = 1,
                 CleanupIntervalSeconds = 60,
                 PausedLogoutRecheckSeconds = 2,
             }),

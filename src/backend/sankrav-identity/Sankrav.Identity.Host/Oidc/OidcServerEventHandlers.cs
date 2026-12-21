@@ -18,6 +18,7 @@ internal static class OidcHttpContextKeys
     public const string RedirectVerified = "Sankrav.Identity.Oidc.RedirectVerified";
     public const string ProtocolErrorCode = "Sankrav.Identity.Oidc.ProtocolErrorCode";
     public const string RedemptionStartedTicks = "Sankrav.Identity.Oidc.RedemptionStartedTicks";
+    public const string ClientRevision = "Sankrav.Identity.Oidc.ClientRevision";
     public const string MandatoryMfa = "Sankrav.Identity.Oidc.MandatoryMfa";
     public const string LogoutOriginProduct = "Sankrav.Identity.Oidc.LogoutOriginProduct";
 }
@@ -70,6 +71,7 @@ internal sealed class ValidateAuthorizeRequestHandler(OidcRequestClientRegistry 
         {
             http.Items[OidcHttpContextKeys.ValidatedClient] = client;
             http.Items[OidcHttpContextKeys.RedirectVerified] = true;
+            http.Items[OidcHttpContextKeys.ClientRevision] = admission!.Revision;
             http.Items[OidcHttpContextKeys.MandatoryMfa] = admission!.MandatoryMfa;
         }
 

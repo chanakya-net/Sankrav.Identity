@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -27,7 +30,10 @@ public sealed class SharedPostgresFixture : IAsyncLifetime
         .WithPassword("postgres-admin-pw")
         .Build();
 
-    public string AdminConnectionString => _container.GetConnectionString();
+    // Admin, operator, publisher and custody tests derive connection strings for unique databases from this base.
+    // Avoid retaining an idle pool per database/role until pruning. Pool-specific tests opt in explicitly.
+    public string AdminConnectionString =>
+        new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Pooling = false }.ConnectionString;
     public string RepoRoot { get; } = FindRepoRoot();
 
     public async ValueTask InitializeAsync()
@@ -131,6 +137,10 @@ public sealed class SharedPostgresFixture : IAsyncLifetime
             };
             var hostStore = new LocalFileSecretStore(Options.Create(hostOpts));
             await PlatformSeeder.BootstrapHostLocalSecretsAsync(hostStore, hostOpts, CancellationToken.None);
+            if (seedFixtures)
+            {
+                await SeedCapabilitiesAsync(dbOptions, hostSecretsPath);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(workerSecretsPath))
@@ -154,12 +164,39 @@ public sealed class SharedPostgresFixture : IAsyncLifetime
         }
     }
 
+    private static async Task SeedCapabilitiesAsync(DbContextOptions<IdentityDbContext> options, string path)
+    {
+        await using var db = new IdentityDbContext(options);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO identity_workload_directory
+            SELECT DISTINCT product, 'fixtures', 'local', ARRAY[]::text[], '', ARRAY[]::text[], ARRAY[]::text[],
+                gen_random_uuid(), 'fixture', 'infinity'::timestamptz, product
+            FROM (SELECT DISTINCT product FROM identity_client_registrations) AS fixtures;
+            INSERT INTO identity_products
+            SELECT product, product='retail', 1, 'fixtures', product, coalesce(max(event_endpoint_uri),'')
+            FROM identity_client_registrations GROUP BY product;
+            INSERT INTO identity_client_capabilities
+            SELECT client_id, client_id IN ('stub-web','messages-sim-web-local','garage-web-local','retail-web-local'),
+                client_id IN ('garage-web-local','retail-web-local'), client_id='retail-web-local', 1, ARRAY[]::text[], product
+            FROM identity_client_registrations;
+            """);
+        var values = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(path))!;
+        foreach (var (name, value) in values)
+        {
+            if (name.StartsWith("identity--status-query--", StringComparison.Ordinal)
+                || name.StartsWith("identity--product-invitation--", StringComparison.Ordinal)
+                || name.StartsWith("identity--product-signal--", StringComparison.Ordinal))
+            {
+                var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+                await db.Database.ExecuteSqlAsync($"INSERT INTO identity_effective_credentials VALUES({name},{digest})");
+            }
+        }
+    }
+
     private string BuildRoleConnectionString(string dbName, string username, string password)
     {
         var builder = new NpgsqlConnectionStringBuilder(AdminConnectionString)
         {
-            // Raw test connections target a unique database per case. Runtime registrations set their own pool bounds.
-            Pooling = false,
             Database = dbName,
             Username = username,
             Password = password,

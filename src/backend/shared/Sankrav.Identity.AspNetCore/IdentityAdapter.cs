@@ -18,12 +18,17 @@ public static class IdentityAdapter
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(section);
         ArgumentNullException.ThrowIfNull(routes);
+        services.AddSankravIdentityClient(section);
+        return AddBrowser(services, routes);
+    }
+
+    internal static IServiceCollection AddBrowser(IServiceCollection services, IdentityWebRoutes routes)
+    {
         if (routes.ReturnPages is not { Length: > 0 and <= 64 } || !routes.ReturnPages.All(Local)
             || !Local(routes.CompletionPage) || !Local(routes.ErrorPage))
         {
             throw new ArgumentException("Explicit local return pages are required.", nameof(routes));
         }
-        services.AddSankravIdentityClient(section);
         services.AddDataProtection();
         services.AddAntiforgery(o => o.HeaderName = "X-CSRF");
         services.TryAddSingleton(TimeProvider.System);
@@ -73,11 +78,19 @@ public static class IdentityAdapter
         path is { Length: > 0 and <= 256 } && path[0] == '/' && !path.Contains("//", StringComparison.Ordinal)
         && path.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_');
 
-    private static async ValueTask<object?> GuardAsync(
+    internal static async ValueTask<object?> GuardAsync(
         EndpointFilterInvocationContext invocation, EndpointFilterDelegate next, bool receiver)
     {
         var http = invocation.HttpContext;
-        var settings = http.RequestServices.GetRequiredService<IOptions<IdentityClientOptions>>().Value;
+        IdentityClientOptions settings;
+        try
+        {
+            settings = http.RequestServices.GetRequiredService<IOptions<IdentityClientOptions>>().Value;
+        }
+        catch (IdentityClientException)
+        {
+            return Unavailable(http);
+        }
         var origin = receiver ? settings.ReceiverOrigin ?? settings.PublicOrigin : settings.PublicOrigin;
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";

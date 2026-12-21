@@ -199,14 +199,14 @@ internal static class OperatorRecovery
         return Results.Ok(new { input.OperationId });
     }
 
-    private static async Task<IResult> ListAsync(NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> ListAsync(NpgsqlDataSource db, IConfiguration config, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""
             SELECT r.id,o.name,r.proposer,r.incident_ref,r.recorded,r.reviewed IS NOT NULL,r.target,
                 (coalesce(r.reviewed,r.recorded)<=now()-interval '7 days' OR p.version<>r.proposer_version OR p.state<>'active'
                 OR NOT ('operators.recover'=ANY(p.grants)) OR o.version<>r.target_version
                 OR (r.reviewer IS NOT NULL AND (v.version<>r.reviewer_version OR v.state<>'active'
-                    OR NOT ('roles.approve'=ANY(v.grants))))) AS stale
+                    OR NOT ('roles.approve'=ANY(v.grants))))) AS stale,r.reviewer,r.notice_at,r.notice_at<=now()-interval '24 hours'
             FROM admin.operator_recovery r JOIN admin.operator_account o ON o.id=r.target
                 JOIN admin.operator_account p ON p.id=r.proposer
                 LEFT JOIN admin.operator_account v ON v.id=r.reviewer
@@ -225,9 +225,12 @@ internal static class OperatorRecovery
                 recorded = reader.GetDateTime(4),
                 approved = reader.GetBoolean(5),
                 target = reader.GetGuid(6),
-                stale = reader.GetBoolean(7)
+                stale = reader.GetBoolean(7),
+                reviewer = reader.IsDBNull(8) ? (Guid?)null : reader.GetGuid(8),
+                notified = reader.IsDBNull(9) ? (DateTime?)null : reader.GetDateTime(9),
+                elapsed = !reader.IsDBNull(10) && reader.GetBoolean(10)
             });
         }
-        return Results.Ok(new { items });
+        return Results.Ok(new { items, enrollment = OperatorEnrollment.Enabled(config) });
     }
 }

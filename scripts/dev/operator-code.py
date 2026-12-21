@@ -9,10 +9,13 @@ import time
 
 
 def main():
-    filename = "reviewer-login.txt" if sys.argv[1:] == ["--reviewer"] else "login.txt"
-    login = Path(__file__).resolve().parents[2] / ".local-certs/preview/admin" / filename
+    filename = "reviewer-login.txt" if "--reviewer" in sys.argv[1:] else "login.txt"
+    if "--custodian" in sys.argv[1:]:
+        filename = "custodian-login.txt"
+    deployment = "guided-local" if "--guided" in sys.argv[1:] else "preview"
+    login = Path(__file__).resolve().parents[2] / ".local-certs" / deployment / "admin" / filename
     if not login.is_file():
-        raise SystemExit("Run scripts/dev/start-operator-admin.sh to provision the local preview.")
+        raise SystemExit("The selected local operator environment has not been initialized.")
     secret = base64.b32decode(login.read_text(encoding="utf-8").splitlines()[2])
     now = int(time.time())
     digest = hmac.digest(secret, struct.pack(">Q", now // 30), hashlib.sha1)
