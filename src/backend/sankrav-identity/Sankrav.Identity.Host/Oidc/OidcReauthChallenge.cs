@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
+using Sankrav.Identity.Application.Common.Options;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Domain.Entities;
 
@@ -125,10 +127,16 @@ internal static class OidcReauthChallenge
         return (nowUtc - DateTimeOffset.FromUnixTimeSeconds(issuedSeconds)) <= TimeSpan.FromMinutes(10);
     }
 
+    // Manual cancellation bypasses OpenIddict's ApplyAuthorizationResponse handler.
+    // Pin the same issuer so clients validate cancellation just like any other response.
+    internal static string PinnedIssuer(HttpContext http) =>
+        http.RequestServices.GetRequiredService<IOptions<IdentityPlatformOptions>>().Value.IssuerUri.TrimEnd('/');
+
     public static string? BuildSafeCancelRedirectUrl(
         ClientRegistration client,
         string? redirectUri,
         string? state,
+        string issuer,
         string oauthError = "access_denied")
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -146,6 +154,7 @@ internal static class OidcReauthChallenge
             query["state"] = state;
         }
 
+        query["iss"] = issuer;
         return QueryHelpers.AddQueryString(redirectUri, query);
     }
 

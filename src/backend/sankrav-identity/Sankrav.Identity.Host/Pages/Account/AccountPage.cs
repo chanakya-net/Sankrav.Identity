@@ -115,7 +115,8 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             HttpContext.Items[SecurityHeadersMiddleware.OidcFormActionOriginItemKey] =
                 targetUri.GetLeftPart(UriPartial.Authority);
             var state = parsed.TryGetValue("state", out var stateValues) ? stateValues.FirstOrDefault() : null;
-            CancelRedirectUrl = OidcReauthChallenge.BuildSafeCancelRedirectUrl(client, redirectUri, state, cancelErrorCode);
+            CancelRedirectUrl = OidcReauthChallenge.BuildSafeCancelRedirectUrl(
+                client, redirectUri, state, OidcReauthChallenge.PinnedIssuer(HttpContext), cancelErrorCode);
         }
 
         return client;
