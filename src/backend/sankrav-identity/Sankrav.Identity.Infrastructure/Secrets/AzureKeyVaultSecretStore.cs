@@ -8,15 +8,23 @@ using Sankrav.Identity.Domain.Common.Errors;
 
 namespace Sankrav.Identity.Infrastructure.Secrets;
 
-public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthProbeSecretName) : ISecretStore
+public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthProbeSecretName,
+    SecretClient? products = null) : ISecretStore
 {
-    public static AzureKeyVaultSecretStore Create(string vaultUri, string healthProbeSecretName) =>
+    public static AzureKeyVaultSecretStore Create(string vaultUri, string healthProbeSecretName, string? productVaultUri = null) =>
         new(
             new SecretClient(
                 new Uri(vaultUri, UriKind.Absolute),
                 new DefaultAzureCredential(),
                 CreateClientOptions()),
-            healthProbeSecretName);
+            healthProbeSecretName,
+            productVaultUri == null ? null : new SecretClient(
+                new Uri(productVaultUri, UriKind.Absolute), new DefaultAzureCredential(), CreateClientOptions()));
+
+    private SecretClient Reader(string name) =>
+        products is not null && name.Split("--", 3) is ["identity",
+            "product-invitation" or "code-redemption" or "status-query" or "product-signal" or "event-delivery", _]
+            ? products : _client;
 
     public static SecretClientOptions CreateClientOptions()
     {
@@ -40,10 +48,11 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         {
             return Errors.KeyCustody.KeyIdRequired;
         }
+        secretName = secretName.Trim();
 
         try
         {
-            var response = await _client.GetSecretAsync(secretName.Trim(), cancellationToken: cancellationToken);
+            var response = await Reader(secretName).GetSecretAsync(secretName, cancellationToken: cancellationToken);
             var value = response.Value?.Value;
             return string.IsNullOrEmpty(value) ? Errors.KeyCustody.KeyNotFound : value;
         }
@@ -128,12 +137,13 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         {
             return false;
         }
+        secretName = secretName.Trim();
 
         try
         {
             // Metadata-only check avoids transferring raw key material during readiness probes.
-            await foreach (var version in _client.GetPropertiesOfSecretVersionsAsync(
-                secretName.Trim(),
+            await foreach (var version in Reader(secretName).GetPropertiesOfSecretVersionsAsync(
+                secretName,
                 cancellationToken))
             {
                 if (version.Enabled == true)

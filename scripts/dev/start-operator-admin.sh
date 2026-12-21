@@ -24,7 +24,7 @@ chmod 444 "$secrets/server.pfx" "$secrets/runtime.json"
   printf "ALTER ROLE identity_operator_auth PASSWORD '%s';\n" "$(cat "$secrets/authentication-password")"
   echo "GRANT CONNECT ON DATABASE sankrav_identity TO identity_admin_runtime, identity_operator_auth;"
   echo "SET ROLE identity_deployer;"
-  cat scripts/db/admin.sql scripts/db/admin-workspaces.sql
+  cat scripts/db/admin.sql scripts/db/admin-workspaces.sql scripts/db/server-changes.sql
   python3 scripts/db/bootstrap-operator-pair.py Local < "$secrets/bootstrap.json"
 } | docker compose -p "$IDENTITY_PROJECT" exec -T identity-postgres psql -q -v ON_ERROR_STOP=1 -U postgres -d sankrav_identity
 docker compose -p identity-operator -f docker-compose.admin.yml up -d --build --force-recreate --wait --wait-timeout 120

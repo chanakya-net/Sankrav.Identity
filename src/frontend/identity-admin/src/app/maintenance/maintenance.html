@@ -1,0 +1,190 @@
+<ng-container *transloco="let t; read: 'maintenance'">
+  @let phase = store.phase();
+  @let busy = phase === 'running';
+  <div class="layout">
+    <aside>
+      <div class="brand">
+        <img class="day" src="/brand/logo.svg" alt="Sankrav Identity" />
+        <img class="night" src="/brand/logo-on-dark.svg" alt="Sankrav Identity" />
+      </div>
+      @if (store.inventory()) {
+        <nav [attr.aria-label]="t('tools')">
+          @for (group of groups(); track group[0]) {
+            <section>
+              <h2>{{ group[0] }}</h2>
+              @for (task of group[1]; track task.id) {
+                <button
+                  type="button"
+                  ibButton
+                  variant="ghost"
+                  size="sm"
+                  [attr.aria-current]="store.task() === task ? 'page' : null"
+                  [disabled]="busy"
+                  (click)="choose(task)"
+                >
+                  {{ task.label }}
+                </button>
+              }
+            </section>
+          }
+        </nav>
+      }
+      <section class="appearance">
+        <h2>{{ 'appearance' | transloco }}</h2>
+        <ib-theme-toggle
+          mode="segmented"
+          [appearanceLabel]="'appearance' | transloco"
+          [ariaLabel]="'mode' | transloco"
+          [modeLabel]="'mode' | transloco"
+          [paletteLabel]="'palette' | transloco"
+          [lightLabel]="'light' | transloco"
+          [darkLabel]="'dark' | transloco"
+          [systemLabel]="'system' | transloco"
+        />
+      </section>
+    </aside>
+    <main>
+      <header>
+        <h1>{{ t('title') }}</h1>
+        @if (store.inventory(); as inventory) {
+          <div class="tools">
+            <span>{{ t('project') }}</span>
+            <strong>{{ inventory.project }}</strong>
+            <button type="button" ibButton variant="outline" size="sm" [disabled]="busy" (click)="store.exit()">
+              {{ t('exit') }}
+            </button>
+          </div>
+        }
+      </header>
+      @if (store.inventory()) {
+        <div class="compact">
+          <label
+            >{{ t('pick') }}
+            <select #choice [disabled]="busy" (change)="select(choice.value)">
+              @for (group of groups(); track group[0]) {
+                <optgroup [label]="group[0]">
+                  @for (item of group[1]; track item.id) {
+                    <option [selected]="item === store.task()" [value]="item.id">{{ item.label }}</option>
+                  }
+                </optgroup>
+              }
+            </select>
+          </label>
+        </div>
+        @if (store.task(); as task) {
+          <article class="workspace">
+            <p class="category">{{ task.group }}</p>
+            <h2 id="task" tabindex="-1">{{ task.label }}</h2>
+            <p>{{ task.description }}</p>
+            @if (busy) {
+              <section role="status">
+                <h3>{{ t('running') }}</h3>
+                <progress [attr.aria-label]="t('running')"></progress>
+                <p>{{ t('remain') }}</p>
+              </section>
+            } @else if (store.result(); as result) {
+              <section role="status" id="outcome" tabindex="-1">
+                <h3>{{ t('completed') }}</h3>
+                <p class="message">{{ result.message }}</p>
+                @if (result.download) {
+                  <button type="button" ibButton variant="primary" (click)="download()">{{ t('download') }}</button>
+                }
+              </section>
+              <button type="button" ibButton variant="outline" (click)="choose(task)">{{ t('retry') }}</button>
+            } @else if (store.error() && store.operation()) {
+              <section role="alert" id="outcome" tabindex="-1">
+                <strong>{{ t('errors.' + store.error()) }}</strong>
+                <p class="message">{{ store.detail() }}</p>
+                <p>{{ t('caution') }}</p>
+              </section>
+              <button type="button" ibButton variant="outline" (click)="choose(task)">{{ t('retry') }}</button>
+            } @else {
+              @if (store.error()) {
+                <p role="alert" id="outcome" tabindex="-1">{{ t('errors.' + store.error()) }}</p>
+              }
+              @for (selected of [task]; track selected.id) {
+                <form #form autocomplete="off" (submit)="submit($event, selected, form, confirm.checked)">
+                  @for (field of selected.fields; track field.name; let i = $index) {
+                    <label [for]="'field-' + i"
+                      >{{ field.label }}
+                      @if (field.optional) {
+                        <span>{{ t('optional') }}</span>
+                      }
+                      @switch (field.type) {
+                        @case ('select') {
+                          <select
+                            [id]="'field-' + i"
+                            [name]="field.name"
+                            [required]="!field.optional"
+                            [attr.aria-describedby]="'help-' + i"
+                          >
+                            <option value="">{{ t('choice') }}</option>
+                            @for (option of field.options; track option) {
+                              <option [value]="option">{{ option }}</option>
+                            }
+                          </select>
+                        }
+                        @case ('json') {
+                          <input
+                            type="file"
+                            [id]="'field-' + i"
+                            [name]="field.name"
+                            [required]="!field.optional"
+                            accept=".json,application/json"
+                            [attr.aria-describedby]="'help-' + i"
+                          />
+                        }
+                        @default {
+                          <input
+                            [type]="field.type === 'password' ? 'password' : 'text'"
+                            [id]="'field-' + i"
+                            [name]="field.name"
+                            [required]="!field.optional"
+                            [attr.aria-describedby]="'help-' + i"
+                            [attr.autocomplete]="field.type === 'password' ? 'new-password' : 'off'"
+                            spellcheck="false"
+                          />
+                        }
+                      }
+                    </label>
+                    <small [id]="'help-' + i"
+                      >{{ field.help }}
+                      @if (field.type === 'json') {
+                        {{ t('file') }}
+                      }
+                    </small>
+                  }
+                  <label class="confirm" [hidden]="!selected.confirm">
+                    <input type="checkbox" #confirm [required]="selected.confirm" />{{ t('confirm') }}
+                  </label>
+                  <div class="buttons">
+                    <button type="submit" ibButton variant="primary">{{ t('run') }}</button>
+                    @if (selected.fields.length || selected.confirm) {
+                      <button type="reset" ibButton variant="ghost">{{ t('reset') }}</button>
+                    }
+                  </div>
+                </form>
+              }
+            }
+            @if (store.operation()) {
+              <small>{{ t('reference') }} · {{ store.operation() }}</small>
+            }
+          </article>
+        } @else {
+          <p>{{ t('empty') }}</p>
+        }
+        <footer>{{ t('privacy') }}</footer>
+      } @else {
+        <section role="status">
+          <h2>{{ t(phase) }}</h2>
+          @if (store.error()) {
+            <p role="alert">{{ t('errors.' + store.error()) }}</p>
+          }
+          @if (phase !== 'loading' && phase !== 'exiting') {
+            <p>{{ t('reopen') }}</p>
+          }
+        </section>
+      }
+    </main>
+  </div>
+</ng-container>

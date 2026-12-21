@@ -80,12 +80,6 @@ variable "active_event_signing_key_id" {
   default     = "ekid-prod-2026-01"
 }
 
-variable "event_delivery_products" {
-  type        = list(string)
-  description = "Base products receiving lifecycle events and calling Status/Signals APIs. Messaging products are included per environment."
-  default     = ["retail", "garage"]
-}
-
 variable "host_extra_secret_names" {
   type        = list(string)
   description = "Additional Key Vault secret names the Host UAMI may read (e.g. validation keys or service credentials)."

@@ -1,3 +1,4 @@
+import { CustodyPanel } from '../cases/custody-panel';
 import { SessionPanel } from './session-panel';
 import { productName } from '../core/labels';
 import { TitleCasePipe, SlicePipe } from '@angular/common';
@@ -28,6 +29,7 @@ type Action = Transition['action'];
   selector: 'identity-users',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    CustodyPanel,
     SessionPanel,
     SlicePipe,
     TitleCasePipe,
@@ -71,7 +73,6 @@ export class Directory {
   readonly target = computed(() => this.store.person()?.contacts.find((c) => c.id === this.selectedContact()));
   readonly canInspect = computed(() => this.session.can('sessions.read'));
   readonly canAudit = computed(() => this.session.can('audit.read'));
-  readonly canClose = computed(() => false);
   readonly canWithdraw = computed(() => this.session.can('users.withdraw-contact-verification'));
   readonly primary = computed(() => (this.store.person()?.state === 'disabled' ? 'enable' : 'disable'));
   readonly canChange = computed(() => this.session.can('users.' + this.primary()));

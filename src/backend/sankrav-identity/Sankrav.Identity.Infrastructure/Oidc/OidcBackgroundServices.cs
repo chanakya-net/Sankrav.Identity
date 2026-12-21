@@ -80,8 +80,7 @@ public sealed class RegistryNotificationHub
 
 public sealed partial class ClientRegistryNotificationListener(
     Func<NpgsqlDataSource> databaseFactory,
-    IClientRegistryReader registry,
-    ClientSecretCache secretCache,
+    RegistryPulse pulse,
     RegistryNotificationHub hub,
     IOptions<OidcServerOptions> options,
     ILogger<ClientRegistryNotificationListener> logger) : BackgroundService
@@ -121,8 +120,7 @@ public sealed partial class ClientRegistryNotificationListener(
         {
             if (string.Equals(args.Channel, "identity_client_registry_changed", StringComparison.Ordinal))
             {
-                secretCache.Clear();
-                _ = registry.RefreshAsync(stoppingToken);
+                pulse.Signal();
             }
             else if (string.Equals(args.Channel, SigningKeyManager.KeyRegistryChangedChannel, StringComparison.Ordinal))
             {
@@ -143,8 +141,7 @@ public sealed partial class ClientRegistryNotificationListener(
         }
 
         // Catch up on any key or client changes missed before LISTEN was (re-)established.
-        secretCache.Clear();
-        await registry.RefreshAsync(stoppingToken);
+        pulse.Signal();
         await hub.NotifyKeyChangeAsync(stoppingToken);
         hub.NotifyEventKeyChange();
 

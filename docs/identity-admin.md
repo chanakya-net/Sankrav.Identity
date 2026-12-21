@@ -4,25 +4,20 @@ Sankrav Identity runs two separate web entry points. Customers manage their own 
 
 ## Local setup
 
-Start the Identity PostgreSQL, migration, Host and Worker stack first. Generate local HTTPS certificates with `bash scripts/dev/setup-local-https.sh` on a fresh checkout. Use the existing certificates when the stack already runs. Keep the issuer and deployment project consistent with the local environment.
+Use [guided publishing](publishing.md) for a new installation. Run the following once with the previous Identity services stopped.
 
 ```sh
-# From the Identity repository, on a fresh local environment
-docker compose -p identity-preview --profile https up -d --build --wait
-bun install --frozen-lockfile --ignore-scripts
-bun run lint
-bun run test
-bun run build
-bash scripts/dev/start-operator-admin.sh
+bash scripts/dev/start-publishing.sh local
 ```
 
-The default issuer edge uses `https://accounts.sankrav.test:8443`. Configure its local name resolution and trust in the browser. The demonstration on the original workstation also has a private, ignored Caddy override for `https://localhost:8443/Account`. Set `IDENTITY_PROJECT` when using a different Docker Compose project name. Set the Admin service’s `AccountOrigin` to the actual customer origin.
+The local issuer uses `https://accounts.sankrav.test:8443`. The local CA is `.local-certs/guided-local/ca.pem`.
+Keep this local trust separate from other environments.
 
-Open [Identity Admin](https://localhost:8543/). The startup script provisions two independently credentialed synthetic operators under `.local-certs/preview/admin/`. The first two lines of the private `login.txt` or `reviewer-login.txt` are the operator identifier and password. Its third line is a sensitive authenticator seed. Keep that file local, separate from source control and build logs. To display the current code for this synthetic account only, run the following command.
+Open [Identity Admin](https://localhost:8543/). The startup script provisions two independently credentialed synthetic operators under `.local-certs/guided-local/admin/`. The first two lines of the private `login.txt` or `reviewer-login.txt` are the operator identifier and password. Its third line is a sensitive authenticator seed. Keep that file local, separate from source control and build logs. To display the current code for this synthetic account only, run the following command.
 
 ```sh
-python3 scripts/dev/operator-code.py
-python3 scripts/dev/operator-code.py --reviewer
+python3 scripts/dev/operator-code.py --guided
+python3 scripts/dev/operator-code.py --guided --reviewer
 ```
 
 A code can be used once. Wait for the next 30-second interval if it was just consumed. Never copy this local MFA arrangement to a hosted deployment. Operator sessions expire after 15 minutes idle or four hours absolute. Confirm each protected change with the password and a new code. This rotates the session and binds a single-use, five-minute proof to the reviewed action. A customer login cannot grant operator access.
@@ -34,6 +29,14 @@ Apply the provider migrations and the two Admin schema scripts in the order in t
 [completion runbook](platform-completion-runbook.md). The local startup script applies the Admin scripts on the
 selected synthetic project. Use independent enrollment and restricted key custody for any hosted deployment.
 
+## Browser workflows
+
+See the [workflow guide](ui-coverage.md) for enrollment, customer case custody, rollout reviews and workstation maintenance.
+For hosted installations provision separate non-owner logins `identity_enrollment` and `identity_case_custody`.
+Apply `scripts/db/server-changes.sql`, `scripts/db/enrollment.sql` and `scripts/db/case-custody.sql` after Admin workspace
+and publisher grants. Configure the two restricted connection strings using the deployment secret store.
+Local guided installation performs these steps and provides a separate synthetic case custodian.
+
 ## Supported actions
 
 | Section | What an operator can do |
@@ -41,9 +44,10 @@ selected synthetic project. Use independent enrollment and restricted key custod
 | Users | Search by display name or ID prefix, filter by state, inspect masked contacts, session counts and connected products. Review disable or enable, withdraw a verified contact or revoke exactly one reviewed customer session. |
 | Operators and Roles | Propose and independently review grants, suspensions, invitations and factor recovery. |
 | Cases | Claim or transfer, review evidence, decide independently and perform separately gated activation. |
-| Applications | Inspect registered destinations and turn client sign-in on or off. Manage confidential web drafts, hold new admissions or propose rollback. Verification and publication use deployment custody. |
+| [Servers](server-authority.md) | Request or renew a server. A different global reviewer checks certificate and network evidence and approves or rejects the request with fresh MFA. |
+| Applications | Inspect registered destinations and turn client sign-in on or off. Manage confidential web drafts, hold new admissions or propose rollback. Request verification, testing and activation by the restricted publisher. |
 | Audit | Page through masked events, filter by time and attribution, and request short-lived exports with a separate grant. The UI renders readable action names while retaining stable audit codes in storage. |
-| Settings | Change SMS delivery, lifecycle delivery, authenticator enrollment and emergency admission. Propose or approve a tighter session lifetime. Other seeded settings are read-only where enforcement or authority differs. |
+| Settings | Change the idle fallback interval, SMS delivery, lifecycle delivery, authenticator enrollment and emergency admission. Propose or approve a tighter session lifetime. Other seeded settings are read-only where enforcement or authority differs. |
 | Signing keys | Inspect OIDC and event registries, stage a key, promote it after overlap, retire a previous key or deny a compromised key. Provision private key material before registration. Supply only the event public JWK. Never submit a private key. |
 | Delivery | Pause or resume product events and per-client logout. Replay 1–500 consecutive retained delivered or quarantined positions for one product. |
 

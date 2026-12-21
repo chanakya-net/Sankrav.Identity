@@ -1,0 +1,17 @@
+<ng-container *transloco="let t; read: 'publishing'">
+  @if (changes().length) {
+    <p role="alert">{{ t('sharedWarning') }}</p>
+    <strong>{{ t('receiverChange') }}</strong>
+    <p>{{ policy().eventEndpoint }} → {{ fields().receiver }}{{ fields().eventPath }}</p>
+    <ul>
+      @for (change of changes(); track change.name) {
+        <li>
+          <strong>{{ change.name }}</strong>
+          @if (change.current && change.current !== change.next) {
+            <p>{{ t('logoutChange') }} · {{ change.current }} → {{ change.next }}</p>
+          }
+        </li>
+      }
+    </ul>
+  }
+</ng-container>

@@ -1,5 +1,6 @@
 <section>
   <h2>{{ 'operators.recover' | transloco }}</h2>
+  <p class="hint">{{ 'operators.recoveryHelp' | transloco }}</p>
   @for (row of store.recoveryCases(); track row.id) {
     <div class="record">
       <p>
@@ -16,12 +17,20 @@
         <button ibButton variant="outline" (click)="review(row, 'cancel')">{{ 'operators.cancel' | transloco }}</button>
       }
     </div>
+    @if (row.approved && store.enrollment() && !row.stale) {
+      <identity-operator-handoff [row]="row" />
+    }
   }
   @if (session.can('operators.recover')) {
     <label
       >{{ 'operators.recoveryRequest' | transloco }}
-      <select #target (change)="request(target.value)">
-        <option value="">—</option>
+      <select
+        #target
+        [value]="selected()"
+        [disabled]="!eligible().length || store.busy()"
+        (change)="request(target.value)"
+      >
+        <option value="">{{ (eligible().length ? 'operators.choose' : 'operators.noEligible') | transloco }}</option>
         @for (row of eligible(); track row.id) {
           <option [value]="row.id">{{ row.name }}</option>
         }

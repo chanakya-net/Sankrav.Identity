@@ -119,8 +119,7 @@ internal sealed class ClientRegistrationConfiguration : IEntityTypeConfiguration
             .IsUnique()
             .HasDatabaseName("ux_identity_client_registrations_client_id");
         builder.HasIndex(x => new { x.Product, x.Platform, x.Environment })
-            .IsUnique()
-            .HasDatabaseName("ux_identity_client_registrations_product_platform_env");
+            .HasDatabaseName("ix_identity_client_registrations_product_platform_env");
     }
 }
 

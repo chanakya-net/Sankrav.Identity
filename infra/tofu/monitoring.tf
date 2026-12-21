@@ -20,6 +20,19 @@ resource "azurerm_monitor_diagnostic_setting" "platform" {
   }
 }
 
+resource "azurerm_monitor_diagnostic_setting" "product" {
+  for_each                   = local.product_readers
+  name                       = "identity-product-${each.key}-diagnostics"
+  target_resource_id         = azurerm_key_vault.product[each.key].id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.identity.id
+  enabled_log {
+    category = "AuditEvent"
+  }
+  enabled_metric {
+    category = "AllMetrics"
+  }
+}
+
 variable "monitor_action_group_id" {
   type        = string
   description = "Existing Azure Monitor action group receiving restart and signing-key incidents."
@@ -87,7 +100,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "event_delivery_degrad
   resource_group_name   = azurerm_resource_group.identity.name
   location              = azurerm_resource_group.identity.location
   scopes                = [azurerm_log_analytics_workspace.identity.id]
-  description           = "Alerts when Worker reports event outbox lag, quarantined events, repeated failure escalation, or missing signing/issuer config."
+  description           = "Alerts when Worker reports a delivery setting refresh failure, event outbox lag, quarantined events, repeated failure escalation, or missing signing/issuer config."
   severity              = 1
   evaluation_frequency  = "PT1M"
   window_duration       = "PT5M"
@@ -97,7 +110,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "event_delivery_degrad
     query                   = <<-KQL
       ContainerAppConsoleLogs_CL
       | where ContainerAppName_s == "${azurerm_container_app.worker.name}"
-      | where Log_s has_any ("Event outbox lag alert", "Event outbox quarantine alert", "Event delivery escalated", "signing_key_unavailable", "issuer_unconfigured")
+      | where Log_s has_any ("Delivery setting refresh failed", "Event outbox lag alert", "Event outbox quarantine alert", "Event delivery escalated", "signing_key_unavailable", "issuer_unconfigured")
     KQL
     time_aggregation_method = "Count"
     operator                = "GreaterThan"

@@ -13,6 +13,7 @@ public sealed class IdentityCredentialReferences
 
 public sealed class IdentityClientOptions
 {
+    public long BindingGeneration { get; internal set; }
     public string Issuer { get; set; } = string.Empty;
     public string Product { get; set; } = string.Empty;
     public string ClientId { get; set; } = string.Empty;
@@ -65,12 +66,12 @@ public sealed class IdentityClientOptions
         && references.Signals == $"identity--product-signal--{Product}"
         && references.Delivery == $"identity--event-delivery--{Product}";
 
-    private static bool ExactOrigin(string? value) =>
+    internal static bool ExactOrigin(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.UserInfo.Length == 0
         && !uri.IsLoopback && uri.AbsolutePath == "/" && uri.Query.Length == 0 && uri.Fragment.Length == 0
         && string.Equals(value, uri.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal);
 
-    private static bool ValidPath(string? path) => path is { Length: > 1 and <= 256 }
+    internal static bool ValidPath(string? path) => path is { Length: > 1 and <= 256 }
         && path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal) && !path.Contains('\\')
         && !path.Contains('%') && path.Split('/').All(part => part is not ("." or ".."))
         && path.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '/' or '-' or '_' or '.');

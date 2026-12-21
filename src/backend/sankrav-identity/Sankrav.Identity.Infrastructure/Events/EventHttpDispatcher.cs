@@ -417,6 +417,8 @@ public sealed class EventHttpDispatcher(
             {
                 Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("logout_token", logoutJwt)]),
             };
+            request.Options.Set(ReceiverTransport.LogoutClient, target.ClientId);
+            request.Headers.Add("X-Sankrav-Client", target.ClientId);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ctx.Credential);
             using var response = await client.SendAsync(request, cancellationToken);
             var ok = response.IsSuccessStatusCode;

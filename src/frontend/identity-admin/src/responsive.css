@@ -174,14 +174,6 @@ nav a {
   color: var(--ib-muted);
   font-size: var(--sm);
 }
-.entry {
-  max-width: 430px;
-  margin: 10vh auto;
-}
-.entry h1 {
-  margin-bottom: 30px;
-}
-.entry input,
 .body input,
 .workspace input,
 textarea {
@@ -194,10 +186,6 @@ textarea {
   margin: 4px 0 12px;
   color: var(--ib-ink);
   font: inherit;
-}
-.entry button {
-  width: 100%;
-  margin-top: 12px;
 }
 [role='alert'] {
   color: var(--ib-danger-fg);

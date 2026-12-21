@@ -248,11 +248,11 @@ public sealed class LifecycleEventDeliveryProcessor(
         (string[] All, string[] Standard, string[] Retry) busy,
         CancellationToken cancellationToken)
     {
-        var leaseUntil = now.AddSeconds(Math.Max(10, options.Value.LeaseDurationSeconds));
+        var leaseDuration = TimeSpan.FromSeconds(Math.Max(10, options.Value.LeaseDurationSeconds));
         await using var cmd = database.CreateCommand(ClaimBatchSql);
-        cmd.Parameters.AddWithValue("now", now);
+        BindScheduleTime(cmd, now);
         cmd.Parameters.AddWithValue("lease_id", leaseId);
-        cmd.Parameters.AddWithValue("lease_until", leaseUntil);
+        cmd.Parameters.AddWithValue("lease_duration", leaseDuration);
         cmd.Parameters.AddWithValue("batch_size", batchSize);
         cmd.Parameters.Add(new NpgsqlParameter("busy_products", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = busy.All });
         cmd.Parameters.Add(new NpgsqlParameter("busy_standard_products", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = busy.Standard });
@@ -364,11 +364,11 @@ public sealed class LifecycleEventDeliveryProcessor(
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var leaseUntil = now.AddSeconds(Math.Max(10, options.Value.LeaseDurationSeconds));
+        var leaseDuration = TimeSpan.FromSeconds(Math.Max(10, options.Value.LeaseDurationSeconds));
         await using var cmd = database.CreateCommand(RenewLeaseAndSaveProgressSql);
         cmd.Parameters.AddWithValue("lease_id", leaseId);
-        cmd.Parameters.AddWithValue("now", now);
-        cmd.Parameters.AddWithValue("lease_until", leaseUntil);
+        BindScheduleTime(cmd, now);
+        cmd.Parameters.AddWithValue("lease_duration", leaseDuration);
         cmd.Parameters.Add(new NpgsqlParameter("acked_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
         {
             Value = ackedIds.Count == 0 ? Array.Empty<Guid>() : [.. ackedIds],
@@ -456,7 +456,8 @@ public sealed class LifecycleEventDeliveryProcessor(
         var count = outcomes.Length;
         var ids = new Guid[count];
         var statuses = new string[count];
-        var nextAttempts = new DateTimeOffset[count];
+        var retryDelays = new TimeSpan[count];
+        var now = clock.GetUtcNow();
         var eventDeliveredAt = new DateTimeOffset?[count];
         var deliveredAt = new DateTimeOffset?[count];
         var errors = new string?[count];
@@ -466,7 +467,7 @@ public sealed class LifecycleEventDeliveryProcessor(
         {
             ids[i] = outcomes[i].Id;
             statuses[i] = outcomes[i].Status;
-            nextAttempts[i] = outcomes[i].NextAttemptAtUtc;
+            retryDelays[i] = outcomes[i].NextAttemptAtUtc > now ? outcomes[i].NextAttemptAtUtc - now : TimeSpan.Zero;
             eventDeliveredAt[i] = outcomes[i].EventDeliveredAtUtc;
             deliveredAt[i] = outcomes[i].DeliveredAtUtc;
             errors[i] = outcomes[i].ErrorCode;
@@ -477,7 +478,8 @@ public sealed class LifecycleEventDeliveryProcessor(
         cmd.Parameters.AddWithValue("lease_id", leaseId);
         cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = ids });
         cmd.Parameters.Add(new NpgsqlParameter("statuses", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = statuses });
-        cmd.Parameters.Add(new NpgsqlParameter("next_attempts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = nextAttempts });
+        BindScheduleTime(cmd, now);
+        cmd.Parameters.Add(new NpgsqlParameter("retry_delays", NpgsqlDbType.Array | NpgsqlDbType.Interval) { Value = retryDelays });
         cmd.Parameters.Add(
             new NpgsqlParameter("event_delivered_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = eventDeliveredAt });
         cmd.Parameters.Add(new NpgsqlParameter("delivered_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = deliveredAt });
@@ -486,4 +488,9 @@ public sealed class LifecycleEventDeliveryProcessor(
             new NpgsqlParameter("logout_delivered_json", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = logoutDeliveredJson });
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
+
+    // Live replicas share the database clock. An explicitly supplied logical clock
+    // must drive both the due comparison and the writes in that time domain.
+    private void BindScheduleTime(NpgsqlCommand cmd, DateTimeOffset now) =>
+        cmd.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, clock == TimeProvider.System ? DBNull.Value : now);
 }

@@ -15,10 +15,10 @@ internal static class OperatorInvitations
         api.MapPost("/operator-invitations/{id:guid}/approve", ApproveAsync).RequireGrant("roles.approve");
     }
 
-    private static async Task<IResult> ListAsync(NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> ListAsync(NpgsqlDataSource db, IConfiguration config, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""
-            SELECT i.id,o.name,i.proposer,p.name,i.expires,i.reviewed IS NOT NULL
+            SELECT i.id,o.name,i.proposer,p.name,i.expires,i.reviewed IS NOT NULL,i.reviewer
             FROM admin.operator_invitation i JOIN admin.operator_account o ON o.id=i.operator_id
                 JOIN admin.operator_account p ON p.id=i.proposer
             WHERE i.cancelled IS NULL AND o.state='invited' AND i.expires>now()
@@ -35,10 +35,11 @@ internal static class OperatorInvitations
                 proposer = reader.GetGuid(2),
                 proposerName = reader.GetString(3),
                 expires = reader.GetDateTime(4),
-                approved = reader.GetBoolean(5)
+                approved = reader.GetBoolean(5),
+                reviewer = reader.IsDBNull(6) ? (Guid?)null : reader.GetGuid(6)
             });
         }
-        return Results.Ok(new { items });
+        return Results.Ok(new { items, enrollment = OperatorEnrollment.Enabled(config) });
     }
 
     private static async Task<IResult> CreateAsync(

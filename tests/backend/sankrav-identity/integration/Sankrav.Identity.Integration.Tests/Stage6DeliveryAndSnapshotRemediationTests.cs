@@ -114,11 +114,13 @@ public sealed class Stage6DeliveryAndSnapshotRemediationTests(SharedPostgresFixt
             new(actorId, "garage", 1, LifecycleEventTypes.ProfileChanged, "{\"profileVersion\":2}", 10, DateTimeOffset.UtcNow));
 
         var sc = new ServiceCollection();
+        sc.AddSingleton(harness.Database);
+        sc.AddSingleton(harness.Dispatcher);
         sc.AddSingleton(harness.Processor);
         await using var sp = sc.BuildServiceProvider();
         using var svc = new EventDeliveryWorkerService(
             sp,
-            Options.Create(new SessionsEventsOptions { FallbackPollSeconds = 1, CleanupIntervalSeconds = 60 }),
+            Options.Create(new SessionsEventsOptions { CleanupIntervalSeconds = 60 }),
             TimeProvider.System,
             NullLogger<EventDeliveryWorkerService>.Instance);
 

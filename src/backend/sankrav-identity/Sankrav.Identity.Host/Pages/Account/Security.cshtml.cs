@@ -170,7 +170,7 @@ public sealed class SecurityModel(
 
         // Preserving no session revokes the setup session in the same write that enrolls the factor.
         SignInAfterSetup = GuidedMfa && client is { IsConfidential: true }
-            && Options.SignInAfterGuidedSetupClients.Contains(client.ClientId, StringComparer.Ordinal);
+            && RequireSignInAfterSetup;
         var confirmed = await mfa.ConfirmEnrollmentAsync(
             new ConfirmMfaEnrollmentRequest(
                 active.AccountId,

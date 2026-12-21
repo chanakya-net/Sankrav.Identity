@@ -306,7 +306,7 @@ public sealed partial class OperatorAdminTests(SharedPostgresFixture fixture)
             END $$;
             SET ROLE identity_deployer;
             """;
-        foreach (var name in new[] { "admin.sql", "admin-workspaces.sql" })
+        foreach (var name in new[] { "admin.sql", "admin-workspaces.sql", "server-changes.sql" })
         {
             sql += "\n" + await File.ReadAllTextAsync(Path.Combine(fixture.RepoRoot, "scripts/db", name));
         }

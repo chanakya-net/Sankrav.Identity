@@ -1,13 +1,19 @@
 <section>
   <h2>{{ 'operators.invitations' | transloco }}</h2>
-  @if (session.can('operators.invite')) {
-    <button ibButton (click)="choose('invite')">{{ 'operators.invite' | transloco }}</button>
+  @if (!store.busy() && !store.error() && !store.invitations().length) {
+    <p class="hint">{{ 'operators.emptyInvites' | transloco }}</p>
+  }
+  @if (session.can('operators.invite') && !action()) {
+    <button ibButton variant="primary" (click)="choose('invite')">{{ 'operators.invite' | transloco }}</button>
   }
   @for (row of store.invitations(); track row.id) {
     <div class="record">
       <p>
         {{ row.name }} · {{ row.proposerName }} ·
-        {{ (row.approved ? 'operators.ready' : 'operators.eligible') | transloco }}
+        {{
+          (row.approved ? (store.enrollment() ? 'enrollment.approved' : 'operators.ready') : 'operators.eligible')
+            | transloco
+        }}
       </p>
       @if (!row.approved && row.proposer !== session.current()?.id && session.can('roles.approve')) {
         <button ibButton (click)="choose('approve', row)">{{ 'operators.approve' | transloco }}</button>
@@ -16,6 +22,9 @@
         <button ibButton variant="outline" (click)="choose('cancel', row)">{{ 'operators.cancel' | transloco }}</button>
       }
     </div>
+    @if (row.approved && store.enrollment()) {
+      <identity-operator-handoff [row]="row" />
+    }
   }
   @if (action()) {
     <form (submit)="submit($event, password, code)">

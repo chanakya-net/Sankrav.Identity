@@ -39,7 +39,8 @@ internal sealed class IdentityBrowser(
         AllowDuplicateProperties = false
     };
     private readonly IDataProtector _protector = protection.CreateProtector(
-        "Sankrav.Identity.Browser.v1", options.Value.Issuer, options.Value.ClientId, options.Value.Product, options.Value.PublicOrigin);
+        "Sankrav.Identity.Browser.v1", options.Value.Issuer, options.Value.ClientId, options.Value.Product, options.Value.PublicOrigin,
+        options.Value.CallbackPath, options.Value.BindingGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static CookieOptions Correlation() => new()
     {
@@ -106,10 +107,11 @@ internal sealed class IdentityBrowser(
             input.TabDigest, input.ReturnPage, RandomValue(), RandomValue(), Hash("state:" + handle), now.AddMinutes(5),
             input.ForceFresh || input.SharedDevice, invitation)
         {
-            RequireMfa = input.RequireMfa
+            RequireMfa = input.RequireMfa || invitation != null
         };
         var authorization = new AuthorizationRequest(request.State, request.Nonce, request.Verifier, request.Fresh)
         {
+            Invitation = invitation != null,
             RequireMfa = request.RequireMfa,
             SharedDevice = input.SharedDevice
         };
@@ -161,7 +163,8 @@ internal sealed class IdentityBrowser(
         try
         {
             var minimum = request.Fresh ? request.Until.AddMinutes(-5) : (DateTimeOffset?)null;
-            result = await protocol.RedeemAsync(new CodeRedemption(code, request.Nonce, request.Verifier, minimum), ct);
+            var redemption = new CodeRedemption(code, request.Nonce, request.Verifier, minimum) { Invitation = request.Invitation != null };
+            result = await protocol.RedeemAsync(redemption, ct);
         }
         catch (Exception ex) when (ex is IdentityClientException or HttpRequestException or TimeoutException or OperationCanceledException)
         {
@@ -175,7 +178,8 @@ internal sealed class IdentityBrowser(
             };
             return await FailureAsync(http, id, request, reason, redemption: true);
         }
-        if (options.Value.RequireVerifiedEmail && (result.EmailVerified != true || string.IsNullOrWhiteSpace(result.Email)))
+        if (request.Invitation == null && options.Value.RequireVerifiedEmail
+            && (result.EmailVerified != true || string.IsNullOrWhiteSpace(result.Email)))
         {
             return await FailureAsync(http, id, request, "contact_required", redemption: true);
         }

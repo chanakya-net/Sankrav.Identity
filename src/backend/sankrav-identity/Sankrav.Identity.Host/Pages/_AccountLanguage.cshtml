@@ -1,0 +1,27 @@
+@model string
+@inject IPortalLocalizer Localizer
+@{ var locale = Model; }
+<form method="get" class="lang-switcher" aria-label="@Localizer.GetString(locale, "nav.language")">
+    <span class="lang-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("globe")" /></span>
+    <label class="sr-only" for="portal-lang-select">@Localizer.GetString(locale, "nav.language")</label>
+    <span class="lang-select-wrap">
+        <select id="portal-lang-select" name="lang">
+            @foreach (var opt in Localizer.SupportedLocales)
+            {
+                <option value="@opt.Code" selected="@(string.Equals(opt.Code, locale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+            }
+        </select>
+        <span class="lang-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
+    </span>
+    @{
+        string[] safeKeys = ["returnUrl", "mode", "target", "id", "purpose", "shared", "complete", "contact_required", "signedOutAll", "saved", "notice", "focus", "phoneChallengeId", "challengeId"];
+    }
+    @foreach (var q in Context.Request.Query)
+    {
+        if (safeKeys.Contains(q.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            <input type="hidden" name="@q.Key" value="@q.Value.ToString()" />
+        }
+    }
+    <button type="submit" class="lang-apply">@Localizer.GetString(locale, "nav.language")</button>
+</form>

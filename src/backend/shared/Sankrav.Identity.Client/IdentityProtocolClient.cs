@@ -26,7 +26,7 @@ internal sealed class IdentityProtocolClient(
             IssuerAddress = metadata.AuthorizationEndpoint,
             ClientId = cfg.ClientId,
             RedirectUri = cfg.CallbackUri.AbsoluteUri,
-            Scope = string.Join(' ', cfg.Scopes),
+            Scope = request.Invitation ? "openid" : string.Join(' ', cfg.Scopes),
             ResponseType = OpenIdConnectResponseType.Code,
             State = request.State,
             Nonce = request.Nonce,
@@ -35,12 +35,12 @@ internal sealed class IdentityProtocolClient(
         {
             message.AcrValues = string.Join(' ', cfg.RequiredMethods);
         }
-        if (request.RequireMfa)
+        if (request.RequireMfa || request.Invitation)
         {
             message.AcrValues = string.Join(' ', cfg.RequiredMethods.Append("mfa").Distinct(StringComparer.Ordinal));
             message.SetParameter("require_mfa", "true");
         }
-        if (cfg.RequireVerifiedEmail)
+        if (cfg.RequireVerifiedEmail && !request.Invitation)
         {
             message.SetParameter("required_verified_email", "true");
         }
@@ -97,7 +97,9 @@ internal sealed class IdentityProtocolClient(
         {
             throw new IdentityClientException("contact_required");
         }
-        if (!ValidEmail(facts, cfg))
+        if (request.Invitation && (facts.Name != null || facts.Email != null || facts.EmailVerified != null
+                || !facts.Amr.Contains("mfa") || !facts.Amr.Any(m => m is "totp" or "recovery"))
+            || !ValidEmail(facts, cfg))
         {
             throw new IdentityClientException("invalid_token");
         }

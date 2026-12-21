@@ -1,0 +1,138 @@
+.signin-shell {
+  --header-space: clamp(1rem, 4vw, 4rem);
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--ib-bg);
+}
+.signin-shell header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  flex-wrap: nowrap;
+  padding: 1.125rem var(--header-space);
+  margin: 0;
+  border-bottom: var(--line);
+  background: var(--ib-surface);
+}
+.signin-shell .brand {
+  background: transparent;
+  padding: 0;
+  width: 13.25rem;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.signin-shell .brand img {
+  width: 100%;
+}
+.signin-shell .appearance-trigger {
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.75rem;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  border-color: var(--ib-border-strong);
+  box-shadow: var(--ib-shadow-xs);
+}
+.signin-shell:has(:popover-open) .appearance-trigger {
+  background: var(--ib-surface-2);
+}
+.signin-shell:has(:popover-open) .appearance-trigger svg:last-child {
+  transform: rotate(180deg);
+}
+.signin-shell [popover] {
+  position: fixed;
+  inset: auto;
+  inset-block-start: 4.25rem;
+  inset-inline-end: var(--header-space);
+  margin: 0;
+  width: min(20rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 5rem);
+  padding: 1rem;
+  border: var(--line);
+  border-radius: var(--ib-radius-md);
+  background: var(--ib-surface);
+  color: var(--ib-ink);
+  box-shadow: var(--ib-shadow-md);
+}
+@supports (anchor-name: --signin-trigger) {
+  .signin-shell .appearance-trigger {
+    anchor-name: --signin-trigger;
+  }
+  .signin-shell [popover] {
+    position-anchor: --signin-trigger;
+    inset-block-start: calc(anchor(bottom) + 0.625rem);
+  }
+}
+.entry {
+  max-width: 35rem;
+  margin-block: auto;
+  padding: clamp(2rem, 5vh, 4rem) 1.5rem clamp(3rem, 10vh, 7rem);
+}
+.entry h1 {
+  font-size: clamp(1.65rem, 2.2vw, 2rem);
+  line-height: 1.24;
+  text-align: center;
+  margin-bottom: 1.35rem;
+}
+.signin-panel {
+  border: var(--line);
+  border-radius: var(--ib-radius-lg);
+  background: var(--ib-surface);
+  padding: 1.5rem;
+  box-shadow: var(--ib-shadow-sm);
+}
+.signin-panel form {
+  display: grid;
+  gap: 1rem;
+}
+.signin-panel label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ib-ink-2);
+}
+.signin-panel input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.75rem;
+  background: var(--ib-surface);
+  color: var(--ib-ink);
+  border: 1px solid var(--ib-border-strong);
+  border-radius: var(--ib-radius-sm);
+  font: 400 1rem/1.4 var(--ib-font-body);
+}
+.signin-panel button {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+.signin-panel [role='alert'] {
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  background: var(--ib-danger-bg);
+  border-radius: var(--ib-radius-sm);
+}
+@media (max-width: 30rem) {
+  .signin-shell .appearance-trigger {
+    padding-inline: 0.625rem;
+    gap: 0.25rem;
+  }
+  .appearance-trigger span {
+    display: none;
+  }
+  .entry {
+    margin-block: 0;
+    padding: 1.75rem 5%;
+  }
+  .signin-panel {
+    padding: 1.15rem;
+  }
+}
+.signin-panel a {
+  display: inline-block;
+  margin-block-start: 1rem;
+  text-decoration: underline;
+  color: var(--ib-primary-ink);
+}

@@ -11,10 +11,7 @@ using Sankrav.Identity.Domain.Enums;
 
 namespace Sankrav.Identity.Host.Authentication;
 
-public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions
-{
-    public string[] InvitationClients { get; set; } = [];
-}
+public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions;
 
 public sealed class ProductServiceAuthenticationHandler(
     IOptionsMonitor<ProductServiceAuthenticationOptions> options,
@@ -54,42 +51,31 @@ public sealed class ProductServiceAuthenticationHandler(
             return AuthenticateResult.Fail("Missing product service credential.");
         }
 
-        var products = await registry.GetServiceProductsAsync(Context.RequestAborted);
-        if (products.Count == 0)
-        {
-            return AuthenticateResult.Fail("No active products registered.");
-        }
-
-        var providedBytes = Encoding.UTF8.GetBytes(token);
-        string? matchedProduct = null;
-        var matches = 0;
-        foreach (var product in products)
-        {
-            var secretResult = await credentialCache.GetCredentialAsync(
-                purpose.Value,
-                product,
-                Context.RequestAborted);
-            if (secretResult.IsError)
-            {
-                continue;
-            }
-
-            var expectedBytes = Encoding.UTF8.GetBytes(secretResult.Value);
-            if (CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes))
-            {
-                matchedProduct = product;
-                matches++;
-            }
-        }
-
-        if (matchedProduct is null || matches != 1)
+        var purposeValue = purpose.Value == ServiceCredentialPurpose.ProductSignal
+            ? SignalPurposeValue
+            : StatusPurposeValue;
+        var bytes = Encoding.UTF8.GetBytes(token);
+        var digest = Convert.ToHexString(SHA256.HashData(bytes));
+        var guarded = Request.Path.Value?.TrimEnd('/').ToLowerInvariant() is "/api/v1/status" or "/api/v1/signals" or "/api/v1/snapshot";
+        var matchedProduct = guarded
+            ? await registry.SelectServiceAsync(purposeValue, digest, Context.RequestAborted)
+            : await registry.FindCredentialOwnerAsync(purposeValue, digest, Context.RequestAborted);
+        if (matchedProduct is null
+            || Request.Headers.TryGetValue("X-Sankrav-Product", out var hint) && (hint.Count != 1 || hint[0] != matchedProduct))
         {
             return AuthenticateResult.Fail("Invalid product service credential.");
         }
 
-        var purposeValue = purpose.Value == ServiceCredentialPurpose.ProductSignal
-            ? SignalPurposeValue
-            : StatusPurposeValue;
+        var secret = await credentialCache.GetCredentialAsync(purpose.Value, matchedProduct, Context.RequestAborted);
+        if (secret.IsError || !CryptographicOperations.FixedTimeEquals(bytes, Encoding.UTF8.GetBytes(secret.Value)))
+        {
+            return AuthenticateResult.Fail("Invalid product service credential.");
+        }
+
+        if (guarded)
+        {
+            Context.RequestServices.GetRequiredService<Infrastructure.Events.ServiceAdmission>().Digest = digest;
+        }
         var claims = new[]
         {
             new Claim(ClaimTypes.Name, $"product:{matchedProduct}"),
@@ -112,39 +98,19 @@ public sealed class ProductServiceAuthenticationHandler(
             return AuthenticateResult.Fail(denied);
         }
 
-        if (!Options.InvitationClients.Contains(clientId, StringComparer.Ordinal))
-        {
-            return AuthenticateResult.Fail(denied);
-        }
-
         var ct = Context.RequestAborted;
-        var active = await registry.GetActiveClientsAsync(ct);
-        var enabled = active.Where(client => client is { IsConfidential: true, Disabled: false, Platform: "web" }
-            && Options.InvitationClients.Contains(client.ClientId, StringComparer.Ordinal))
-            .Select(client => client.ClientId)
-            .ToArray();
-        if (!enabled.Contains(clientId, StringComparer.Ordinal))
+        var token = Encoding.UTF8.GetBytes(header[7..]);
+        var digest = Convert.ToHexString(SHA256.HashData(token));
+        var owner = await registry.FindCredentialOwnerAsync(InvitationPurposeValue, digest, ct);
+        if (owner != clientId)
         {
             return AuthenticateResult.Fail(denied);
         }
 
-        // A bad credential can cause at most a lookup for the selected, registered invitation client.
-        // Only compare other enabled credentials after proving possession of the selected key.
-        var token = Encoding.UTF8.GetBytes(header[7..]);
-        if (!await MatchesInvitationAsync(clientId, token, ct))
-        {
-            return AuthenticateResult.Fail(denied);
-        }
-        foreach (var candidate in enabled)
-        {
-            if (candidate != clientId && await MatchesInvitationAsync(candidate, token, ct))
-            {
-                return AuthenticateResult.Fail(denied);
-            }
-        }
         var admission = await registry.FindForAdmissionAsync(clientId, ct);
-        if (admission is not { EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true, Platform: "web" } client }
-            || client.ClientId != clientId)
+        if (admission is not { Invitations: true, EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true } client }
+            || client.Platform != "web"
+            || client.ClientId != clientId || !await MatchesInvitationAsync(clientId, token, ct))
         {
             return AuthenticateResult.Fail(denied);
         }

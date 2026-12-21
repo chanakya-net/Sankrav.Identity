@@ -21,7 +21,7 @@ public sealed class InternalServiceAuthenticationOptions : AuthenticationSchemeO
 /// </summary>
 public sealed class InternalServiceCredentialCache(
     IServiceCredentialProvider credentials,
-    TimeProvider clock)
+    TimeProvider clock) : Infrastructure.Oidc.IRegistryCredentialCache
 {
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
     private readonly ConcurrentDictionary<string, CachedEntry> _entries = new(StringComparer.Ordinal);

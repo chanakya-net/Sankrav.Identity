@@ -9,11 +9,11 @@ namespace Sankrav.Identity.Infrastructure.Events;
 
 internal sealed class SignalStore(
     NpgsqlDataSource database,
-    TimeProvider clock) : ISignalService
+    TimeProvider clock, ServiceAdmission? admission = null) : ISignalService
 {
     // Exactly 1 round trip for every signal outcome (new, idempotent retry, conflict, not linked).
-    internal const string ProcessSignalSql = """
-        WITH existing_receipt AS (
+    internal const string ProcessSignalSql = $"""
+        WITH {ServiceAdmission.Signal}, existing_receipt AS (
           SELECT product, signal_id, actor, signal_type, case_id, review_status, review_revision
           FROM public.identity_signal_receipts
           WHERE product = @product AND signal_id = @signal_id
@@ -27,7 +27,7 @@ internal sealed class SignalStore(
                 AND er.case_id IS NOT DISTINCT FROM @case_id
                 AND er.review_status IS NOT DISTINCT FROM @review_status
                 AND er.review_revision IS NOT DISTINCT FROM @review_revision
-            ) AS matches
+            ) AS matches FROM current_service
         ), subject AS (
           SELECT u."Id" AS actor, u."Status" AS status, u.security_revision
           FROM public."AspNetUsers" u
@@ -235,6 +235,7 @@ internal sealed class SignalStore(
         CancellationToken cancellationToken)
     {
         await using var cmd = database.CreateCommand(ProcessSignalSql);
+        ServiceAdmission.Bind(cmd, admission);
         cmd.Parameters.AddWithValue("product", normalizedProduct);
         cmd.Parameters.AddWithValue("signal_id", signal.Id);
         cmd.Parameters.AddWithValue("actor", actorId);

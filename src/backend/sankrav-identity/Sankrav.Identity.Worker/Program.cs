@@ -68,11 +68,22 @@ public sealed class Program
                 new LivenessPayload("live", "worker", clock.GetUtcNow()),
                 IdentityJsonContext.Default.LivenessPayload));
 
+        // An unavailable setting must remain observable without removing a worker
+        // that can still drain urgent events with the last valid schedule.
+        app.MapGet("/health/event-delivery", (EventDeliveryWorkerService delivery) =>
+        {
+            var health = delivery.SettingHealth;
+            var code = health == "healthy" ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
+            return Results.Text(health, statusCode: code);
+        });
+
         app.MapGet("/health/ready", async (
             IMessageBus bus,
+            EventDeliveryWorkerService delivery,
             HttpContext context,
             CancellationToken cancellationToken) =>
         {
+            context.Response.Headers["X-Identity-Delivery-Setting"] = delivery.SettingHealth;
             IdentityTelemetry.ReadinessChecksCounter.Add(1);
             var result = await bus.InvokeAsync<ErrorOr<ReadinessSnapshot>>(
                 new GetReadinessQuery(),

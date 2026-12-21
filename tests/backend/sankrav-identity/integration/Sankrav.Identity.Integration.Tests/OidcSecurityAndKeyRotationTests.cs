@@ -323,6 +323,8 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
         var cache = factory.Services.GetRequiredService<Infrastructure.Oidc.ClientRegistryCache>();
         Assert.NotNull(await cache.FindByClientIdAsync("messages-sim-web-local", default));
         Assert.NotNull(await cache.FindByClientIdAsync("garage-web-local", default));
+        Assert.NotNull(await cache.FindByClientIdAsync("stub-web", default));
+        Assert.Contains(await cache.GetActiveClientsAsync(default), c => c.ClientId == "stub-web");
         Assert.True(cache.CachedCount <= 3, $"Cache exceeded cap: {cache.CachedCount}");
 
         await using (var conn = new NpgsqlConnection(db.DeployerConnectionString))

@@ -74,7 +74,7 @@ Before serving traffic from a restored copy, verify the following conditions.
 
 ## 5. Operating Feature Switches & Credential Rotation
 
-- **In Azure / Production (`IdentityPlatform__ExposeInternalEndpoints=false`):** `/internal/*` is disabled on the public Host (`404`). Operators manage feature switches exclusively through the dedicated non-DDL Container Apps Job (`caj-id-switches`, connected as `identity_host_runtime`, which cannot run DDL or alter `identity_feature_switch_audits`).
+- **In Azure / Production (`IdentityPlatform__ExposeInternalEndpoints=false`):** `/internal/*` is disabled on the public Host (`404`). The private console handles [switch changes and independent rollout reviews](ui-coverage.md). Authorized deployment operators can also use the dedicated non-DDL Container Apps Job (`caj-id-switches`, connected as `identity_host_runtime`, which cannot run DDL or alter `identity_feature_switch_audits`).
   ```sh
   # List switches
   dotnet Sankrav.Identity.Migrations.dll list-switches
@@ -218,18 +218,18 @@ All signing key mutations emit PostgreSQL `pg_notify` alerts to every Host repli
 
 Degraded and total-loss signing-key states (active key unreadable/denied/withdrawn, Key Vault outage on active or non-active keys, retaining a non-denied fallback key, serving a partial JWKS set on a fresh replica, or skipping an unreadable non-active key) increment `sankrav.identity.oidc.key_miss`, log `Signing key unavailable:` (`Critical`) or degraded-state events, and fire the Azure Monitor scheduled query alert `identity-<env>-host-signing-key-degraded` (defined in `infra/tofu/monitoring.tf`).
 
-> **Fresh Azure environment bootstrap (two-step `tofu apply`):** `enable_signing_key_log_alert` is a required variable with no default so environments cannot silently leave signing-key alerts disabled. On a brand-new Log Analytics workspace, `ContainerAppConsoleLogs_CL` does not exist until Host emits its first console logs, and Azure Monitor rejects scheduled query alerts referencing a missing custom table. Run the first `tofu apply` with `-var="enable_signing_key_log_alert=false"`, run `deploy` and `seed-clients`, confirm Host logs arrive in Log Analytics, and then set `enable_signing_key_log_alert = true` in steady-state tfvars and run the second `tofu apply` before go-live.
+> **Fresh Azure environment bootstrap (two-step `tofu apply`):** `enable_signing_key_log_alert` is a required variable with no default so environments cannot silently leave signing-key alerts disabled. On a brand-new Log Analytics workspace, `ContainerAppConsoleLogs_CL` does not exist until Host emits its first console logs, and Azure Monitor rejects scheduled query alerts referencing a missing custom table. Run the first `tofu apply` with `-var="enable_signing_key_log_alert=false"`, run `deploy`, confirm Host logs arrive in Log Analytics, and then set `enable_signing_key_log_alert = true` in steady-state tfvars and run the second `tofu apply` before go-live.
 
 ### Which Azure Container Apps Job runs each command
 
 | Command(s) | Azure Container Apps Job | PostgreSQL Role |
 |---|---|---|
-| `deploy`, `seed-clients --env <test\|production>` | `caj-id-migrate-<env>` | `identity_deployer` (DDL & full client registry seeding) |
-| `list-switches`, `set-switch`, `list-clients`, `set-client-disabled` | `caj-id-switches-<env>` | `identity_host_runtime` (no DDL; column-level `UPDATE` on `disabled` only) |
+| `deploy` | `caj-id-migrate-<env>` | `identity_deployer` (platform DDL) |
+| `list-switches`, `set-switch`, `list-clients` | `caj-id-switches-<env>` | `identity_host_runtime` (no DDL; column-level `UPDATE` on `disabled` only) |
 | `list-keys`, `register-next-key`, `promote-key`, `retire-key`, `deny-key` | `caj-id-switches-<env>` | `identity_host_runtime` (append/roll-forward on `identity_key_references`) |
 | `list-event-keys`, `register-event-key`, `promote-event-key`, `retire-event-key`, `deny-event-key` | `caj-id-switches-<env>` | `identity_host_runtime` (append/roll-forward on `identity_event_key_references`) |
 | `list-delivery-controls`, `set-delivery-control`, `replay-events` | `caj-id-switches-<env>` | `identity_host_runtime` (event outbox controls & replay) |
-| `disable-account`, `enable-account`, `close-account`, `withdraw-contact-verification`, `request-deletion-review` | `caj-id-switches-<env>` | `identity_host_runtime` (audited lifecycle transitions & outbox enqueue) |
+| `disable-account`, `enable-account`, `withdraw-contact-verification`, `request-deletion-review` | `caj-id-switches-<env>` | `identity_host_runtime` (audited lifecycle transitions & outbox enqueue) |
 
 ### Routine RS256 signing key rotation
 
@@ -296,19 +296,11 @@ dotnet Sankrav.Identity.Migrations.dll deny-key <compromised-kid>
 
 After running `deny-key`, **confirm `<compromised-kid>` has disappeared from `/.well-known/jwks` across every running Host replica** (do not rely solely on a `0` exit code from the CLI; verify replicas received the notification or reconnected and reloaded).
 
-### Client registry seeding, emergency disable, and product cutover
+### Applications and emergency admission
 
-- **Seed reviewed environment clients on every fresh environment and registry change (run via `caj-id-migrate-<env>` as `identity_deployer`):**
-  ```sh
-  dotnet Sankrav.Identity.Migrations.dll seed-clients --env <local|test|production>
-  dotnet Sankrav.Identity.Migrations.dll list-clients
-  ```
-- **Emergency disable vs. enabling at cutover (run via `caj-id-switches-<env>` as `identity_host_runtime`, or via the admin page):** `seed-clients` preserves `disabled = true` on existing rows so a redeploy cannot accidentally re-enable an emergency-disabled client, and automatically disables any client removed from that environment's seed file. Disabling an app stops new sign-ins only: disabled apps continue receiving back-channel logout calls so active sessions can still be revoked, and product lifecycle events continue even if all of a product's apps are disabled. If an app is retired or compromised and must not receive logout or event traffic, pause its `client_logout` delivery control as well (and pause `product_events` if needed) using the CLI below or the admin page. To intentionally disable a client in an emergency or enable a client for Phase 2/3 product cutover, run the audited command:
-  ```sh
-  dotnet Sankrav.Identity.Migrations.dll set-client-disabled <clientId> true --reason "INC-1234 compromise"
-  dotnet Sankrav.Identity.Migrations.dll set-client-disabled <clientId> false --reason "CHG-5678 product cutover"
-  ```
-- **Deployment prerequisite:** `deploy` requires `SecretStore__ActiveSigningKeyId` outside `Development`/`Local`/`Testing` and fails closed if missing. OpenTofu wires `var.active_signing_key_id` into both the Host and `caj-id-migrate-<env>`. Run `seed-clients --env <env>` on `caj-id-migrate-<env>` after `deploy` on fresh environments so the reviewed clients are registered.
+Follow [guided publishing](publishing.md). Deploy the platform once on fresh stores, then use Applications in Admin.
+An emergency hold stops sign-in independently of logout and event delivery.
+Pause delivery separately when an endpoint is no longer safe.
 
 ## 7. Event Signing Keys, Delivery Controls, Replay, and Account Lifecycle
 
@@ -347,7 +339,7 @@ Azure Monitor alert `identity-<env>-worker-event-delivery-degraded` fires whenev
 
 - **Pausing product event delivery (`product_events`)**: pauses all outbox claiming for that product; pending rows remain queued and deliver when re-enabled.
 - **Pausing back-channel logout (`client_logout`)**: signed lifecycle events still deliver once and transition to `logout_paused` (avoiding duplicate event posts and false lag alerts); re-enabling `client_logout` immediately schedules all remaining `logout_paused` rows for logout-only delivery without needing a manual replay. Logouts paused longer than the retention period (37 days by default, once any associated session tombstone has expired) are dropped by scheduled cleanup and are not sent on resume.
-- **Disabling vs. pausing a retired or compromised app:** disabling an app (`set-client-disabled` or the admin page) blocks new sign-ins only — back-channel logout calls still deliver to disabled apps and product events still deliver even when all apps for a product are disabled. For a retired or compromised app, also pause its `client_logout` delivery control (and `product_events` if the whole product should stop receiving events).
+- **Disabling vs. pausing a retired or compromised app:** disabling an app in Admin blocks new sign-ins only — back-channel logout calls still deliver to disabled apps and product events still deliver even when all apps for a product are disabled. For a retired or compromised app, also pause its `client_logout` delivery control (and `product_events` if the whole product should stop receiving events).
 - **Replaying outbox rows (`replay-events`)**: resets `status = 'pending'`, `attempts = 0`, `event_delivered_at_utc = NULL`, and schedules immediate delivery for the given product and stream-position range.
 
 ```sh
@@ -368,7 +360,10 @@ dotnet Sankrav.Identity.Migrations.dll replay-events --product retail --from-pos
 
 ### Account lifecycle, contact verification withdrawal, and deletion review
 
-Every command runs transactionally, appends an audit row attributed to `job:<db_role>@<execution_id>`, and enqueues signed lifecycle events for every linked product. `disable-account`, `close-account`, and `withdraw-contact-verification` increment `security_revision`, regenerate `SecurityStamp`, and revoke active sessions; `enable-account` increments `security_revision` without restoring prior sessions; `request-deletion-review` records a case event without changing `security_revision`.
+Direct `close-account` requests are refused by the lifecycle store. Open a deletion review instead.
+Use [Cases and independent evidence](platform-completion-runbook.md#customer-evidence-and-delivery) for closure.
+
+Every command runs transactionally, appends an audit row attributed to `job:<db_role>@<execution_id>`, and enqueues signed lifecycle events for every linked product. `disable-account` and `withdraw-contact-verification` increment `security_revision`, regenerate `SecurityStamp`, and revoke active sessions; `enable-account` increments `security_revision` without restoring prior sessions; `request-deletion-review` records a case event without changing `security_revision`.
 
 ```sh
 # Disable an active or pending account (revokes all sessions; remembers pre-disable state so re-enable cannot skip verification)
@@ -376,9 +371,6 @@ dotnet Sankrav.Identity.Migrations.dll disable-account <accountId> --reason "INC
 
 # Re-enable a disabled account (restores active or pending based on contact verification state)
 dotnet Sankrav.Identity.Migrations.dll enable-account <accountId> --reason "INC-201 hold cleared"
-
-# Permanently close an account (irreversible; revokes all sessions, tombstones sessions, emits AccountClosed)
-dotnet Sankrav.Identity.Migrations.dll close-account <accountId> --reason "USR-301 account closure"
 
 # Withdraw verification on a contact (refuses removing an active account's last verified sign-in contact; disable first if needed;
 # bumps contact_version and security_revision, revokes active sessions, and emits VerificationWithdrawn + SecurityRevisionChanged)

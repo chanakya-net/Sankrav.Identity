@@ -1,0 +1,21 @@
+@model string
+@inject IPortalLocalizer Localizer
+@{ var locale = Model; }
+<div class="modes" role="group" aria-label="@Localizer.GetString(locale, "theme.appearance")">
+    @foreach (var mode in new[] { "light", "dark", "system" })
+    {
+        <button type="button" data-mode="@mode">@Localizer.GetString(locale, "theme." + mode)</button>
+    }
+</div>
+<div class="palette-heading">
+    <span>@Localizer.GetString(locale, "theme.palette")</span>
+    <span id="palette-label"></span>
+</div>
+<div class="palettes" role="group" aria-label="@Localizer.GetString(locale, "theme.palette")">
+    @foreach (var (id, label) in new[] {
+        ("ib-default", "IB-Default"), ("indigo-ink", "Indigo Ink"), ("cobalt", "Cobalt"),
+        ("graphite", "Graphite"), ("lagoon", "Lagoon") })
+    {
+        <button type="button" data-swatch="@id" aria-label="@label" title="@label"><span></span></button>
+    }
+</div>

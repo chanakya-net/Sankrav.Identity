@@ -176,7 +176,8 @@ public static class DependencyInjection
 
                 return AzureKeyVaultSecretStore.Create(
                     vaultUri,
-                    secretOptions.Value.HealthProbeSecretName);
+                    secretOptions.Value.HealthProbeSecretName,
+                    secretOptions.Value.ProductVaultUri);
             }
 
             if (string.Equals(provider, "LocalFile", StringComparison.OrdinalIgnoreCase))

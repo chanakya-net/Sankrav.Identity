@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Sankrav.Identity.Admin;
-using Sankrav.Identity.Domain.Entities;
 
 namespace Sankrav.Identity.Integration.Tests;
 
@@ -55,50 +54,55 @@ public sealed class RegistryAdminPolicyTests(SharedPostgresFixture fixture)
     public async Task RegistrationDraftRejectsUnreviewedDestinationAndRequiresIndependentApproval()
     {
         await using var host = await CreateSutAsync();
-        using var app = host.WithWebHostBuilder(builder =>
-        {
-            const string prefix = "RegistrationDestinations:local:product:";
-            builder.UseSetting(prefix + "Owner", "reviewed-owner");
-            builder.UseSetting(prefix + "Origins:0", "https://product.test");
-            builder.UseSetting(prefix + "CodeRedemptionReferences:0", "product-web");
-            builder.UseSetting(prefix + "EventEndpoint", "https://product.test/events");
-            builder.UseSetting(prefix + "BackchannelLogoutEndpoint", "https://product.test/backchannel");
-        });
+        using var app = host.WithWebHostBuilder(builder => builder.UseSetting("IdentityPlatform:IssuerUri", "https://issuer.test"));
         var options = new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost/admin/v1/") };
         using var proposer = app.CreateClient(options);
         using var reviewer = app.CreateClient(options);
         await LoginAsync(proposer, host.Credentials());
         await LoginAsync(reviewer, host.Credentials() with { Name = "reviewer" });
-        var candidate = new ClientRegistrationSpec(Guid.NewGuid().ToString("D"), "product-web", "product", "web",
-            "local", "confidential", "Product", ["https://product.test/login"], ["https://product.test/logout"],
-            "https://product.test/backchannel", "https://product.test/events", ["openid"], ["product-web"],
-            "reviewed-owner", false, string.Empty);
-        var draft = new RegistrationCandidate(Guid.NewGuid(), 0, candidate, "Reviewed candidate");
-        var unsafeDraft = draft with { Registration = candidate with { RedirectUris = ["https://unreviewed.test/login"] } };
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await proposer.PostAsJsonAsync("registration-drafts", unsafeDraft)).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await proposer.PostAsJsonAsync("registration-drafts", draft)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await proposer.PostAsJsonAsync("registration-drafts", draft)).StatusCode);
-        var list = await proposer.GetFromJsonAsync<JsonElement>("registration-drafts");
-        Assert.Single(list.GetProperty("items").EnumerateArray());
-        var approval = new RegistrationReview(Guid.NewGuid(), "Reviewed destinations");
-        var url = $"registration-drafts/{draft.OperationId:D}/approve";
-        await ProveAsync(host, proposer, host.Credentials(), "applications.approve",
-            approval.OperationId, $"{draft.OperationId:D}|{approval.Reason}");
-        Assert.Equal(HttpStatusCode.Conflict, (await proposer.PostAsJsonAsync(url, approval)).StatusCode);
+        var index = await proposer.GetFromJsonAsync<JsonElement>("application-setups");
+        var version = Guid.NewGuid();
+        await host.SqlAsync($"""
+            INSERT INTO identity_workload_directory VALUES ('server','team','{index.GetProperty("environment").GetString()}',
+                ARRAY['https://product.test'],'https://receiver.test',ARRAY['10.0.0.1'],ARRAY['192.0.2.1'],
+                '{version:D}','proof',now()+interval '1 day','certificate');
+            """);
+        var start = new StartSetup(Guid.NewGuid(), true, "", "", null);
+        var url = $"application-setups/{start.OperationId:D}";
+        (await proposer.PostAsJsonAsync("application-setups", start)).EnsureSuccessStatusCode();
+        (await proposer.PostAsJsonAsync("application-setups", start)).EnsureSuccessStatusCode();
+        var fields = new SetupFields
+        {
+            Workload = "server",
+            Product = "product",
+            DisplayName = "Product",
+            ClientId = "product-web",
+            PublicOrigin = "https://unreviewed.test",
+            Receiver = "https://receiver.test"
+        };
+        var save = new SaveSetup(Guid.NewGuid(), 1, 6, fields);
+        (await proposer.PatchAsJsonAsync(url, save)).EnsureSuccessStatusCode();
+        (await proposer.PatchAsJsonAsync(url, save)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await proposer.PatchAsJsonAsync(url, save with { Step = 2 })).StatusCode);
+        var submit = new SubmitSetup(Guid.NewGuid(), 2, version, "Reviewed destinations");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await proposer.PostAsJsonAsync(url + "/submit", submit)).StatusCode);
+        fields = fields with { PublicOrigin = "https://product.test" };
+        (await proposer.PatchAsJsonAsync(url, new SaveSetup(Guid.NewGuid(), 2, 6, fields))).EnsureSuccessStatusCode();
+        submit = submit with { Version = 3 };
+        (await proposer.PostAsJsonAsync(url + "/submit", submit)).EnsureSuccessStatusCode();
+        var review = await reviewer.GetFromJsonAsync<JsonElement>(url);
+        var digest = review.GetProperty("review").GetProperty("decision").GetProperty("digest").GetString()!;
+        var approval = new Decision(Guid.NewGuid(), digest, "Reviewed destinations");
+        var approvalUrl = $"registration-drafts/{submit.OperationId:D}/approve";
+        Assert.Equal(HttpStatusCode.Forbidden, (await proposer.PostAsJsonAsync(approvalUrl, approval)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reviewer.PostAsJsonAsync(approvalUrl, approval)).StatusCode);
         await ProveAsync(host, reviewer, host.Credentials() with { Name = "reviewer" }, "applications.approve",
-            approval.OperationId, $"{draft.OperationId:D}|{approval.Reason}");
-        Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsJsonAsync(url, approval)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsJsonAsync(url, approval)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,
-            (await reviewer.PostAsJsonAsync(url, approval with { Reason = "Changed intent" })).StatusCode);
-        var stale = draft with { OperationId = Guid.NewGuid() };
-        Assert.Equal(HttpStatusCode.Created, (await proposer.PostAsJsonAsync("registration-drafts", stale)).StatusCode);
-        await host.SqlAsync("UPDATE admin.operator_account SET version=gen_random_uuid() WHERE name='operator'");
-        var staleApproval = approval with { OperationId = Guid.NewGuid() };
-        await ProveAsync(host, reviewer, host.Credentials() with { Name = "reviewer" }, "applications.approve",
-            staleApproval.OperationId, $"{stale.OperationId:D}|{staleApproval.Reason}");
-        Assert.Equal(HttpStatusCode.Conflict,
-            (await reviewer.PostAsJsonAsync($"registration-drafts/{stale.OperationId:D}/approve", staleApproval)).StatusCode);
+            approval.OperationId, RegistrationDrafts.Intent(submit.OperationId, "approve", approval));
+        var changed = approval with { Reason = "Different intent" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await reviewer.PostAsJsonAsync(approvalUrl, changed)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsJsonAsync(approvalUrl, approval)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsJsonAsync(approvalUrl, approval)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await reviewer.PostAsJsonAsync(approvalUrl, changed)).StatusCode);
     }
 
     [Fact]
@@ -121,7 +125,7 @@ public sealed class RegistryAdminPolicyTests(SharedPostgresFixture fixture)
         Assert.DoesNotContain("ClientSecret", item.GetRawText(), StringComparison.Ordinal);
     }
 
-    private async Task<OperatorAdminTests.OperatorHost> CreateSutAsync()
+    internal async Task<OperatorAdminTests.OperatorHost> CreateSutAsync()
     {
         var host = await new OperatorAdminTests(fixture).CreateSutAsync();
         await host.SqlAsync("""
@@ -139,13 +143,13 @@ public sealed class RegistryAdminPolicyTests(SharedPostgresFixture fixture)
         return host;
     }
 
-    private static async Task LoginAsync(HttpClient browser, Login login)
+    internal static async Task LoginAsync(HttpClient browser, Login login)
     {
         await OperatorAdminTests.StartAsync(browser);
         await OperatorAdminTests.LoginAsync(browser, login);
     }
 
-    private static async Task ProveAsync(
+    internal static async Task ProveAsync(
         OperatorAdminTests.OperatorHost host, HttpClient browser, Login login, string grant, Guid operation, string intent)
     {
         await host.SqlAsync("UPDATE admin.last_factor SET step=step-1");

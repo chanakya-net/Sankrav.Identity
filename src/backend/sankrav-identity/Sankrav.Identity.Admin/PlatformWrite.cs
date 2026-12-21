@@ -41,22 +41,32 @@ internal sealed class PlatformWrite(NpgsqlConnection connection, PlatformChange 
 
     internal async Task<bool> SetSwitchAsync(CancellationToken ct)
     {
-        if (change.Id is not ("sms_delivery" or "event_delivery" or "mfa_enrollment_available" or "client_emergency_disable")
+        if (!Rollout.Controlled(change.Id)
+            && change.Id is not ("sms_delivery" or "event_delivery" or "mfa_enrollment_available" or "client_emergency_disable")
             || change.Action is not ("enable" or "disable"))
         {
             return false;
         }
         await using var cmd = connection.CreateCommand();
+        // Serialize both MFA settings with rollout approval. The database invariant also covers CLI writers.
+        if (change.Id is "mfa_enrollment_available" or "mfa_customer_mandatory")
+        {
+            cmd.CommandText = "SELECT pg_advisory_xact_lock(501648984)";
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
         cmd.CommandText = """
             WITH changed AS (
               UPDATE identity_feature_switches SET enabled=$1,updated_by=$2,updated_at_utc=$3
               WHERE name=$4 AND xmin::text=$5 AND enabled<>$1
                 AND NOT (name='mfa_enrollment_available' AND NOT $1 AND EXISTS (
                   SELECT 1 FROM identity_feature_switches WHERE name='mfa_customer_mandatory' AND enabled))
+                AND NOT (name='mfa_customer_mandatory' AND $1 AND NOT EXISTS (
+                  SELECT 1 FROM identity_feature_switches WHERE name='mfa_enrollment_available' AND enabled))
               RETURNING name,enabled
             )
             INSERT INTO identity_feature_switch_audits(id,switch_name,previous_value,new_value,actor,reason,occurred_at_utc)
             SELECT gen_random_uuid(),name,NOT enabled,enabled,$2,$6,$3 FROM changed
+            RETURNING CASE WHEN switch_name='event_delivery' THEN pg_notify('identity_event_outbox_ready','control_changed') END
             """;
         cmd.Parameters.AddWithValue(change.Action == "enable");
         cmd.Parameters.AddWithValue(actor);

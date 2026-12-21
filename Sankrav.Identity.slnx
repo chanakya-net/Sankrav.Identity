@@ -6,6 +6,7 @@
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Application/Sankrav.Identity.Application.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/Sankrav.Identity.Infrastructure.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Host/Sankrav.Identity.Host.csproj" />
+  <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Publisher/Sankrav.Identity.Publisher.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Admin/Sankrav.Identity.Admin.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Worker/Sankrav.Identity.Worker.csproj" />
   <Project Path="src/backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj" />

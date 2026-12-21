@@ -99,49 +99,30 @@ run "scale" {
       azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].scopes[0] == azurerm_log_analytics_workspace.identity.id &&
       strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.signing_key_degraded[0].criteria[0].query, "Signing key unavailable:") &&
       length(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded) == 1 &&
+      strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded[0].criteria[0].query, "Delivery setting refresh failed") &&
       length(azurerm_monitor_scheduled_query_rules_alert_v2.operational_sample) == 1 &&
       strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.operational_sample[0].criteria[0].query, "heartbeat < ago(5m)") &&
       strcontains(azurerm_monitor_scheduled_query_rules_alert_v2.event_delivery_degraded[0].criteria[0].query, "Event outbox quarantine alert") &&
       contains(local.worker_secret_names, "identity--event-key--ekid-prod-2026-01") &&
-      contains(local.worker_secret_names, "identity--event-delivery--retail") &&
-      contains(local.worker_secret_names, "identity--event-delivery--garage") &&
-      contains(local.worker_secret_names, "identity--event-delivery--messages") &&
-      contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
-      contains(local.host_secret_names, "identity--product-invitation--messages-web-production") &&
-      toset([for e in azurerm_container_app.host.template[0].container[0].env :
-        e.value if startswith(e.name, "Accounts__BoundEnrollmentClients__")
-      ]) == toset(["garage-web-production", "retail-web-production"]) &&
-      toset([for e in azurerm_container_app.host.template[0].container[0].env :
-        e.value if startswith(e.name, "Accounts__SignInAfterGuidedSetupClients__")
-      ]) == toset(["retail-web-production"]) &&
-      contains(local.host_secret_names, "identity--product-invitation--retail-web-production") &&
-      contains(local.host_secret_names, "identity--code-redemption--retail-web-production") &&
-      anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
-        startswith(e.name, "Invitations__Clients__") && e.value == "retail-web-production"
+      !anytrue([for name in setunion(local.host_secret_names, local.worker_secret_names) :
+        can(regex("^identity--(code-redemption|product-invitation|event-delivery|status-query|product-signal)--", name))
       ]) &&
       !anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
-        startswith(e.name, "SessionsEvents__ApplicationReceivers__") && e.value == "retail"
+        can(regex("Clients__|ApplicationReceivers__|RegistrationDestinations", e.name))
       ]) &&
-      !contains(local.worker_secret_names, "identity--product-invitation--retail-web-production") &&
-      !contains(local.receipt_products, "retail") &&
-      contains(local.host_secret_names, "identity--product-invitation--garage-web-production") &&
-      contains(local.host_secret_names, "identity--code-redemption--garage-web-production") &&
-      !contains(local.worker_secret_names, "identity--product-invitation--garage-web-production") &&
-      !contains(local.worker_secret_names, "identity--code-redemption--garage-web-production") &&
-      contains(local.worker_secret_names, "identity--event-delivery--garage") &&
-      !contains(local.host_secret_names, "identity--event-delivery--garage") &&
-      anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "Invitations__Clients__0" && e.value == "messages-web-production"]) &&
-      !contains(local.worker_secret_names, "identity--product-invitation--messages-web-production") &&
-      contains(local.host_secret_names, "identity--status-query--messages") &&
-      contains(local.host_secret_names, "identity--product-signal--messages") &&
-      !contains(local.host_secret_names, "identity--event-delivery--messages") &&
-      !contains(local.worker_secret_names, "identity--code-redemption--messages-web-production") &&
-      !contains(local.host_secret_names, "identity--code-redemption--messages-sim-web-test") &&
       anytrue([for e in azurerm_container_app.worker.template[0].container[0].env : e.name == "IdentityPlatform__IssuerUri" && e.value == local.issuer]) &&
       length(distinct([for e in azurerm_container_app.host.template[0].container[0].env : e.name])) == length(azurerm_container_app.host.template[0].container[0].env) &&
       length(distinct([for e in azurerm_container_app.worker.template[0].container[0].env : e.name])) == length(azurerm_container_app.worker.template[0].container[0].env)
     )
     error_message = "Consumption sizing, GC policy, signing-key alert, duplicate env vars, or worker event delivery config drifted."
+  }
+  assert {
+    condition = alltrue([for role in ["host", "worker"] :
+      azurerm_monitor_diagnostic_setting.product[role].target_resource_id == azurerm_key_vault.product[role].id &&
+      azurerm_monitor_diagnostic_setting.product[role].log_analytics_workspace_id == azurerm_log_analytics_workspace.identity.id &&
+      anytrue([for log in azurerm_monitor_diagnostic_setting.product[role].enabled_log : log.category == "AuditEvent"])
+    ])
+    error_message = "Host and Worker product vaults must export AuditEvent logs to the platform workspace."
   }
   assert {
     condition = (
@@ -316,7 +297,7 @@ run "issuer_remove" {
   }
 }
 
-run "messaging_test_credentials" {
+run "empty_test_registry" {
   command = plan
   variables {
     environment          = "test"
@@ -324,47 +305,16 @@ run "messaging_test_credentials" {
   }
   assert {
     condition = (
-      anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "SessionsEvents__ApplicationReceivers__1" && e.value == "messages-metatest"]) &&
-      contains(local.host_secret_names, "identity--code-redemption--messages-sim-web-test") &&
-      contains(local.host_secret_names, "identity--code-redemption--messages-metatest-web-test") &&
-      contains(local.host_secret_names, "identity--product-invitation--messages-metatest-web-test") &&
-      contains(local.host_secret_names, "identity--product-invitation--messages-sim-web-test") &&
-      toset([for e in azurerm_container_app.host.template[0].container[0].env :
-        e.value if startswith(e.name, "Accounts__BoundEnrollmentClients__")
-      ]) == toset(["garage-web-test", "retail-web-test"]) &&
-      toset([for e in azurerm_container_app.host.template[0].container[0].env :
-        e.value if startswith(e.name, "Accounts__SignInAfterGuidedSetupClients__")
-      ]) == toset(["retail-web-test"]) &&
-      contains(local.host_secret_names, "identity--product-invitation--retail-web-test") &&
-      contains(local.host_secret_names, "identity--code-redemption--retail-web-test") &&
-      anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
-        startswith(e.name, "Invitations__Clients__") && e.value == "retail-web-test"
+      !anytrue([for name in setunion(local.host_secret_names, local.worker_secret_names) :
+        can(regex("^identity--(code-redemption|product-invitation|event-delivery|status-query|product-signal)--", name))
       ]) &&
       !anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
-        startswith(e.name, "SessionsEvents__ApplicationReceivers__") && e.value == "retail"
+        can(regex("Clients__|ApplicationReceivers__|RegistrationDestinations", e.name))
       ]) &&
-      !contains(local.worker_secret_names, "identity--product-invitation--retail-web-test") &&
-      !contains(local.receipt_products, "retail") &&
-      contains(local.host_secret_names, "identity--product-invitation--garage-web-test") &&
-      contains(local.host_secret_names, "identity--code-redemption--garage-web-test") &&
-      !contains(local.worker_secret_names, "identity--product-invitation--garage-web-test") &&
-      !contains(local.worker_secret_names, "identity--code-redemption--garage-web-test") &&
-      contains(local.worker_secret_names, "identity--event-delivery--garage") &&
-      !contains(local.host_secret_names, "identity--event-delivery--garage") &&
-      anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "Invitations__Clients__1" && e.value == "messages-metatest-web-test"]) &&
-      !contains(local.worker_secret_names, "identity--product-invitation--messages-sim-web-test") &&
-      contains(local.host_secret_names, "identity--status-query--messages-sim") &&
-      contains(local.host_secret_names, "identity--product-signal--messages-metatest") &&
-      contains(local.worker_secret_names, "identity--event-delivery--messages-sim") &&
-      contains(local.worker_secret_names, "identity--event-delivery--messages-metatest") &&
-      !contains(local.host_secret_names, "identity--event-delivery--messages-sim") &&
-      !contains(local.worker_secret_names, "identity--status-query--messages-metatest") &&
-      !contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
-      !contains(local.worker_secret_names, "identity--event-delivery--messages") &&
       length([for r in azurerm_network_security_group.apps_egress.security_rule :
         r.name if startswith(r.name, "AllowProductReceiver") && r.source_address_prefix == local.worker_subnet &&
       r.destination_address_prefix == "198.51.100.128/25"]) == 1
     )
-    error_message = "Messaging test credentials or Worker-only receiver network isolation drifted."
+    error_message = "Empty registry or Worker-only receiver network isolation drifted."
   }
 }

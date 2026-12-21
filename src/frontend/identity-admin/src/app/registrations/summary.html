@@ -1,0 +1,45 @@
+<ng-container *transloco="let t; read: 'publishing'">
+  @let f = fields();
+  <dl>
+    <dt>{{ t('displayName') }}</dt>
+    <dd>{{ f.displayName }}</dd>
+    <dt>{{ t('product') }}</dt>
+    <dd>{{ f.product }}</dd>
+    <dt>{{ t('clientId') }}</dt>
+    <dd>{{ f.clientId }}</dd>
+    <dt>{{ t('workload') }}</dt>
+    <dd>{{ f.workload }}</dd>
+    <dt>{{ t('callbackPath') }}</dt>
+    <dd>{{ f.publicOrigin }}{{ f.callbackPath }}</dd>
+    @for (url of f.extraCallbacks; track $index) {
+      <dd>{{ url }}</dd>
+    }
+    <dt>{{ t('logoutPath') }}</dt>
+    <dd>{{ f.publicOrigin }}{{ f.logoutPath }}</dd>
+    @for (url of f.extraLogouts; track $index) {
+      <dd>{{ url }}</dd>
+    }
+    <dt>{{ t('eventPath') }}</dt>
+    <dd>{{ f.receiver }}{{ f.eventPath }}</dd>
+    <dt>{{ t('backchannelPath') }}</dt>
+    <dd>{{ f.receiver }}{{ f.backchannelPath }}</dd>
+    <dt>{{ t('requested') }}</dt>
+    <dd>
+      openid
+      @if (f.profile) {
+        · profile
+      }
+      @if (f.email) {
+        · email
+      }
+    </dd>
+    @for (key of options; track key) {
+      <dt>{{ t(key) }}</dt>
+      <dd>{{ t(f[key] ? 'enabled' : 'disabled') }}</dd>
+    }
+    @if (f.invitations) {
+      <dt>{{ t('invitationDays') }}</dt>
+      <dd>{{ f.invitationDays }}</dd>
+    }
+  </dl>
+</ng-container>

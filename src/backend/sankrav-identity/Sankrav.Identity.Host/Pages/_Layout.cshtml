@@ -22,6 +22,7 @@
         or "/Account/Review"
         or "/Account/Passkeys";
     var showPortalShell = signedIn && isPortalPage && ViewData["EntryLayout"] is not true;
+    var signIn = string.Equals(currentPage, "/Account/SignIn", StringComparison.OrdinalIgnoreCase);
     var isWide = ViewData["WideLayout"] is true;
 }
 <!doctype html>
@@ -41,9 +42,13 @@
     <link rel="stylesheet" href="/theme/tokens.css" />
     <link rel="stylesheet" href="/theme/fonts.css" />
     <link rel="stylesheet" href="/account.css" />
+    @if (signIn)
+    {
+        <link rel="stylesheet" href="/signin.css" />
+    }
     <script src="/appearance.js" defer></script>
 </head>
-<body class="@(showPortalShell ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
+<body class="@(signIn ? "entry-layout signin-layout" : showPortalShell ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
     <a class="skip-link" href="#main-content">@Localizer.GetString(locale, "skip.main")</a>
     <header class="portal-header">
         <div class="portal-header-inner">
@@ -68,63 +73,45 @@
                 }
             </nav>
         }
-        <section id="appearance" class="appearance" hidden>
-            <h2>@Localizer.GetString(locale, "theme.appearance")</h2>
-            <div class="modes" role="group" aria-label="@Localizer.GetString(locale, "theme.appearance")">
-                @foreach (var mode in new[] { "light", "dark", "system" })
-                {
-                    <button type="button" data-mode="@mode">@Localizer.GetString(locale, "theme." + mode)</button>
-                }
+        @if (signIn)
+        {
+            <div class="account-tools">
+                <partial name="_AccountLanguage" model="locale" />
+                <details id="appearance" class="appearance-picker" hidden>
+                    <summary>
+                        <partial name="_AccountIcon" model="@("palette")" />
+                        <span>@Localizer.GetString(locale, "theme.appearance")</span>
+                        <partial name="_AccountIcon" model="@("chevron-down")" />
+                    </summary>
+                    <div class="appearance">
+                        <partial name="_AppearanceOptions" model="locale" />
+                    </div>
+                </details>
             </div>
-            <div class="palette-heading">
-                <span>@Localizer.GetString(locale, "theme.palette")</span>
-                <span id="palette-label"></span>
-            </div>
-            <div class="palettes" role="group" aria-label="@Localizer.GetString(locale, "theme.palette")">
-                @foreach (var (id, label) in new[] {
-                    ("ib-default", "IB-Default"), ("indigo-ink", "Indigo Ink"), ("cobalt", "Cobalt"),
-                    ("graphite", "Graphite"), ("lagoon", "Lagoon") })
-                {
-                    <button type="button" data-swatch="@id" aria-label="@label" title="@label"><span></span></button>
-                }
-            </div>
-        </section>
+        }
+        else
+        {
+            <section id="appearance" class="appearance" hidden>
+                <h2>@Localizer.GetString(locale, "theme.appearance")</h2>
+                <partial name="_AppearanceOptions" model="locale" />
+            </section>
+        }
     </header>
     <main id="main-content" class="@(isWide ? "portal-main portal-wide" : "portal-main")" tabindex="-1">
         <div class="page-top">
             <h1>@ViewData["Title"]</h1>
-            <div class="account-tools">
-            <form method="get" class="lang-switcher" aria-label="@Localizer.GetString(locale, "nav.language")">
-                <span class="lang-icon" aria-hidden="true"><partial name="_AccountIcon" model="@("globe")" /></span>
-                <label class="sr-only" for="portal-lang-select">@Localizer.GetString(locale, "nav.language")</label>
-                <span class="lang-select-wrap">
-                    <select id="portal-lang-select" name="lang">
-                        @foreach (var opt in Localizer.SupportedLocales)
-                        {
-                            <option value="@opt.Code" selected="@(string.Equals(opt.Code, locale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
-                        }
-                    </select>
-                    <span class="lang-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
-                </span>
-                @{
-                    string[] safeKeys = ["returnUrl", "mode", "target", "id", "purpose", "shared", "complete", "contact_required", "signedOutAll", "saved", "notice", "focus", "phoneChallengeId", "challengeId"];
-                }
-                @foreach (var q in Context.Request.Query)
-                {
-                    if (safeKeys.Contains(q.Key, StringComparer.OrdinalIgnoreCase))
-                    {
-                        <input type="hidden" name="@q.Key" value="@q.Value.ToString()" />
-                    }
-                }
-                <button type="submit" class="lang-apply">@Localizer.GetString(locale, "nav.language")</button>
-            </form>
-            @if (showPortalShell && currentPage == "/Account/Index")
+            @if (!signIn)
             {
-                <form method="post" asp-page="/Account/Devices" asp-page-handler="SignOutHere" class="inline-form">
-                    <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.signout")</button>
-                </form>
+                <div class="account-tools">
+                    <partial name="_AccountLanguage" model="locale" />
+                    @if (showPortalShell && currentPage == "/Account/Index")
+                    {
+                        <form method="post" asp-page="/Account/Devices" asp-page-handler="SignOutHere" class="inline-form">
+                            <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.signout")</button>
+                        </form>
+                    }
+                </div>
             }
-            </div>
         </div>
         @if (!ViewData.ModelState.IsValid)
         {

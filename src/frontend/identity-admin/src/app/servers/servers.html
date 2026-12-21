@@ -1,0 +1,335 @@
+<section *transloco="let t; read: 'servers'">
+  @let manage = session.can('applications.manage');
+  @if (store.error(); as failure) {
+    <p role="alert" tabindex="-1">{{ t('error.' + failure) }}</p>
+  }
+  @if (notice()) {
+    <p role="status">{{ t(notice()) }}</p>
+  }
+  @if (store.inventory(); as inventory) {
+    @if (decision(); as selection) {
+      <identity-server-decision [choice]="selection" [servers]="inventory.servers" (done)="refresh($event)" />
+    } @else if (review(); as command) {
+      <form class="workspace" (submit)="submit($event, command, password, code)">
+        <h2 tabindex="-1">{{ t('review.' + command.action) }} · {{ inventory.environment }}</h2>
+        @if (command.action === 'change') {
+          <p>{{ t('changeImpact') }}</p>
+        } @else if (command.action === 'renew') {
+          <p>{{ t('renewHelp') }}</p>
+        } @else if (command.action === 'withdraw') {
+          <p>{{ t('withdrawHelp') }}</p>
+        }
+        <dl>
+          <dt>{{ t('workload') }}</dt>
+          <dd>{{ command.workload }}</dd>
+          <dt>{{ t('owner') }}</dt>
+          <dd>{{ command.owner }}</dd>
+          <dt>{{ t('publicOrigin') }}</dt>
+          <dd>{{ command.publicOrigin }}</dd>
+          @for (url of command.extraOrigins; track url) {
+            <dd>{{ url }}</dd>
+          }
+          <dt>{{ t('receiverOrigin') }}</dt>
+          <dd>{{ command.receiverOrigin }}</dd>
+          <dt>{{ t('certificate') }}</dt>
+          <dd>{{ command.certificate }}</dd>
+        </dl>
+        <fieldset [disabled]="store.busy() || !!store.retry()" [hidden]="!!store.retry()">
+          <p>{{ t('confirm') }}</p>
+          <label
+            >{{ 'operators.password' | transloco
+            }}<input #password required minlength="12" maxlength="256" type="password" autocomplete="current-password"
+          /></label>
+          <label
+            >{{ 'operators.code' | transloco
+            }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
+          /></label>
+          <button ibButton type="submit" variant="primary">{{ t('action.' + command.action) }}</button>
+        </fieldset>
+        @if (store.retry()) {
+          <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="retry(command)">
+            {{ t('retry') }}
+          </button>
+        } @else if (editing()) {
+          <button ibButton type="button" [disabled]="store.busy()" (click)="edit(fields(), changing())">
+            {{ t('edit') }}
+          </button>
+        }
+        <button ibButton type="button" [disabled]="store.busy()" (click)="close()">{{ t('cancel') }}</button>
+      </form>
+    } @else if (editing()) {
+      <form
+        class="workspace"
+        novalidate
+        (submit)="
+          prepare($event, {
+            workload: workload.value,
+            owner: owner.value,
+            publicOrigin: origin.value,
+            extraOrigins: extra.value.split('\n'),
+            receiverOrigin: receiver.value,
+            certificate: cert.value,
+          })
+        "
+      >
+        <h2 tabindex="-1">{{ t(changing() ? 'change' : 'identification') }} · {{ inventory.environment }}</h2>
+        @if (changing()) {
+          <p>{{ t('changeHelp') }}</p>
+          <p>{{ t('changeImpact') }}</p>
+        } @else {
+          <p>{{ t('needs') }}</p>
+        }
+        <label
+          >{{ t('workload')
+          }}<input
+            #workload
+            id="server-workload"
+            [readOnly]="!!changing()"
+            required
+            autocomplete="off"
+            maxlength="90"
+            [value]="fields().workload"
+            aria-describedby="workload-help"
+            [attr.aria-invalid]="error() === 'workload'"
+        /></label>
+        <small id="workload-help">{{ t(error() === 'workload' ? 'error.workload' : 'workloadHelp') }}</small>
+        <label
+          >{{ t('owner')
+          }}<input
+            #owner
+            id="server-owner"
+            [readOnly]="!!changing()"
+            required
+            autocomplete="off"
+            maxlength="90"
+            [value]="fields().owner"
+            aria-describedby="owner-help"
+            [attr.aria-invalid]="error() === 'owner'"
+        /></label>
+        <small id="owner-help">{{ t(error() === 'owner' ? 'error.owner' : 'ownerHelp') }}</small>
+        <label
+          >{{ t('certificate')
+          }}<input
+            #cert
+            id="server-certificate"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            [value]="fields().certificate"
+            aria-describedby="cert-help"
+            [attr.aria-invalid]="error() === 'certificate'"
+        /></label>
+        <small id="cert-help">{{ t(error() === 'certificate' ? 'error.certificate' : 'certificateHelp') }}</small>
+        <h3>{{ t('addresses') }}</h3>
+        <p>{{ t('zone', { zone: inventory.zone }) }}</p>
+        <label
+          >{{ t('publicOrigin')
+          }}<input
+            #origin
+            id="server-publicOrigin"
+            required
+            autocomplete="off"
+            type="url"
+            [value]="fields().publicOrigin"
+            aria-describedby="public-help"
+            [attr.aria-invalid]="error() === 'publicOrigin'"
+        /></label>
+        <small id="public-help">{{
+          t(error() === 'publicOrigin' ? 'error.publicOrigin' : 'publicHelp', { zone: inventory.zone })
+        }}</small>
+        <label
+          >{{ t('extraOrigins') }}
+          <textarea
+            #extra
+            id="server-extraOrigins"
+            rows="3"
+            spellcheck="false"
+            [value]="fields().extraOrigins?.join('\n') ?? ''"
+            aria-describedby="extra-help"
+            [attr.aria-invalid]="error() === 'extraOrigins'"
+          ></textarea>
+        </label>
+        <small id="extra-help">{{ t(error() === 'extraOrigins' ? 'error.extraOrigins' : 'extraHelp') }}</small>
+        <label
+          >{{ t('receiverOrigin')
+          }}<input
+            #receiver
+            id="server-receiverOrigin"
+            required
+            autocomplete="off"
+            type="url"
+            [value]="fields().receiverOrigin"
+            aria-describedby="private-help"
+            [attr.aria-invalid]="error() === 'receiverOrigin'"
+        /></label>
+        <small id="private-help">{{
+          t(error() === 'receiverOrigin' ? 'error.receiverOrigin' : 'privateHelp', { zone: inventory.zone })
+        }}</small>
+        <div class="buttons">
+          <button ibButton type="submit" variant="primary">{{ t('preview') }}</button>
+          <button ibButton type="button" (click)="close()">{{ t('cancel') }}</button>
+        </div>
+      </form>
+    } @else {
+      <h2 tabindex="-1">{{ t(inventory.servers.length ? 'directory' : 'empty') }}</h2>
+      <p>{{ t('intro') }}</p>
+      @if (draft) {
+        <p>{{ t('saved') }}</p>
+      }
+      <div class="buttons">
+        @if (manage && inventory.zone) {
+          <button ibButton variant="primary" [disabled]="store.busy()" (click)="edit()">{{ t('add') }}</button>
+        }
+        <button ibButton variant="outline" [disabled]="store.busy()" (click)="refresh()">{{ t('refresh') }}</button>
+        @if (draft) {
+          <button ibButton (click)="backToDraft()">{{ t('return') }}</button>
+        } @else {
+          <a href="#/applications">{{ t('apps') }}</a>
+        }
+      </div>
+      @if (!inventory.zone) {
+        <p role="alert">{{ t('missingZone') }}</p>
+      }
+      @if (!manage) {
+        <p>{{ t('limited') }}</p>
+      }
+      @if (pending().length) {
+        <h3>{{ t('pending') }}</h3>
+        <p>{{ t('timing') }}</p>
+        <p>{{ t('reviewGuide') }}</p>
+        @for (r of pending(); track r.id) {
+          <article>
+            <strong>{{ r.workload }}</strong> · {{ r.owner }}
+            @if (r.change) {
+              <h3>{{ t('change') }}</h3>
+              <p>{{ t('changeImpact') }}</p>
+            } @else if (r.priorVersion) {
+              <h3>{{ t('renew') }}</h3>
+            }
+            <p>{{ t('requestedBy') }} {{ r.requestedBy }} · {{ r.requestedAt | date: 'medium' }}</p>
+            @if (r.seen) {
+              <p>{{ t('seen') }}</p>
+            } @else if (r.check === 'waiting') {
+              <p>{{ t('waiting') }}</p>
+            }
+            @if (r.seen || r.check !== 'waiting') {
+              <p>{{ t('check.' + r.check) }} {{ r.checkedAt | date: 'medium' }}</p>
+            }
+            <dl>
+              <dt>{{ t('publicOrigin') }}</dt>
+              <dd>{{ r.publicOrigin }}</dd>
+              @for (url of r.extraOrigins; track url) {
+                <dd>{{ url }}</dd>
+              }
+              @if (r.publicAddresses.length) {
+                <dd>{{ r.publicAddresses.join(', ') }}</dd>
+              }
+              <dt>{{ t('receiverOrigin') }}</dt>
+              <dd>{{ r.receiverOrigin }}</dd>
+              @if (r.approvedAddresses.length) {
+                <dd>{{ r.approvedAddresses.join(', ') }}</dd>
+              }
+              <dt>{{ t('certificate') }}</dt>
+              <dd>{{ r.certificate }}</dd>
+            </dl>
+            @if (r.reviewing) {
+              <p>{{ t('reviewing') }}</p>
+            } @else {
+              <div class="buttons">
+                @if (reviewer(session.current(), r)) {
+                  <button
+                    ibButton
+                    variant="primary"
+                    [disabled]="!ready(r) || store.busy() || !!store.error()"
+                    (click)="decision.set({ request: r, action: 'approve' })"
+                  >
+                    {{ t('approve') }}
+                  </button>
+                  <button
+                    ibButton
+                    variant="outline"
+                    [disabled]="store.busy() || !!store.error()"
+                    (click)="decision.set({ request: r, action: 'reject' })"
+                  >
+                    {{ t('reject') }}
+                  </button>
+                }
+                @if (manage) {
+                  <button ibButton size="sm" [disabled]="store.busy()" (click)="withdraw(r)">
+                    {{ t('withdraw') }}
+                  </button>
+                }
+              </div>
+            }
+          </article>
+        }
+      }
+      @if (inventory.servers.length) {
+        <p>{{ t('select') }}</p>
+        @for (s of servers(); track s.workload) {
+          <article>
+            <div class="line">
+              <h3>{{ s.workload }}</h3>
+              <strong [class.expired]="s.expired">{{ t(s.expired ? 'expired' : 'approved') }}</strong>
+            </div>
+            <p>{{ s.owner }} · {{ s.product ? t('assigned') + ' ' + s.product : t('unassigned') }}</p>
+            <p>{{ t(s.expired ? 'expired' : 'expires') }} {{ s.expiresAt | date: 'medium' }}</p>
+            <details>
+              <summary>{{ t('details') }}</summary>
+              <dl>
+                <dt>{{ t('publicOrigin') }}</dt>
+                @for (url of s.origins; track $index) {
+                  <dd>{{ url }}</dd>
+                }
+                <dt>{{ t('receiverOrigin') }}</dt>
+                <dd>{{ s.receiverOrigin }}</dd>
+                <dt>{{ t('certificate') }}</dt>
+                <dd>{{ s.certificate }}</dd>
+              </dl>
+            </details>
+            @if (manage && inventory.zone && !s.renewing) {
+              <div class="buttons">
+                <button ibButton variant="outline" size="sm" [disabled]="store.busy()" (click)="existing(s, 'change')">
+                  {{ t('change') }}
+                </button>
+                <button ibButton variant="outline" size="sm" [disabled]="store.busy()" (click)="existing(s, 'renew')">
+                  {{ t('renew') }}
+                </button>
+              </div>
+            }
+          </article>
+        }
+      } @else if (!pending().length) {
+        <div class="workspace">
+          <h3>{{ t('before') }}</h3>
+          <ol>
+            <li>{{ t('adapter') }}</li>
+            <li>{{ t('routes') }}</li>
+            <li>{{ t('process') }}</li>
+          </ol>
+        </div>
+      }
+      @if (history().length) {
+        <details>
+          <summary>{{ t('history') }}</summary>
+          @for (r of history(); track r.id) {
+            <div class="line">
+              <strong>{{ r.workload }}</strong>
+              <span
+                >{{ t('state.' + r.state) }} · {{ t('requestedBy') }} {{ r.requestedBy }} ·
+                {{ r.requestedAt | date: 'medium' }}</span
+              >
+              @if (r.reviewer) {
+                <span>{{ t('reviewedBy') }} {{ r.reviewer }}</span>
+              }
+            </div>
+          }
+        </details>
+      }
+    }
+  } @else if (store.busy()) {
+    <p role="status">{{ t('unavailable') }}</p>
+  } @else {
+    <button ibButton (click)="refresh()">{{ t('refresh') }}</button>
+  }
+</section>

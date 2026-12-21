@@ -1,3 +1,4 @@
+import { OperatorHandoff } from './operator-handoff';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
@@ -7,7 +8,7 @@ import { OperatorsStore, type OperatorRecoveryCase } from './operators.store';
 @Component({
   selector: 'identity-operator-recovery-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IbButtonDirective, TranslocoPipe],
+  imports: [IbButtonDirective, TranslocoPipe, OperatorHandoff],
   styleUrl: './operator-workflow.css',
   templateUrl: './operator-recovery-panel.html',
 })

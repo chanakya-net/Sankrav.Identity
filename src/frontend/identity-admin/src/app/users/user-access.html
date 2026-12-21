@@ -211,8 +211,8 @@
                   <button ibButton (click)="begin('withdraw-contact-verification', c.id)">Withdraw verification</button>
                 }
               }
-              @if (canClose()) {
-                <button ibButton variant="danger-soft" (click)="begin('close')">Review permanent closure</button>
+              @for (account of [p]; track account.id + ':' + account.revision) {
+                <identity-custody [account]="account" />
               }
             </details>
           }

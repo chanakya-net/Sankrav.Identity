@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -77,15 +79,11 @@ public sealed class SecretStoreApplicationManager(
 {
     public override ValueTask<OpenIddictEntityFrameworkCoreApplication?> FindByClientIdAsync(
         string identifier, CancellationToken cancellationToken = default) =>
-        registry.Accepted is { } validated && string.Equals(validated.ClientId, identifier, StringComparison.Ordinal)
-            ? Store.FindByClientIdAsync(identifier, cancellationToken)
-            : base.FindByClientIdAsync(identifier, cancellationToken);
+        Store.FindByClientIdAsync(identifier, cancellationToken);
 
     public override ValueTask<OpenIddictEntityFrameworkCoreApplication?> FindByIdAsync(
         string identifier, CancellationToken cancellationToken = default) =>
-        registry.Accepted is { } validated && string.Equals(validated.ApplicationId, identifier, StringComparison.Ordinal)
-            ? Store.FindByIdAsync(identifier, cancellationToken)
-            : base.FindByIdAsync(identifier, cancellationToken);
+        Store.FindByIdAsync(identifier, cancellationToken);
 
     public override async ValueTask<bool> ValidateClientSecretAsync(
         OpenIddictEntityFrameworkCoreApplication application,
@@ -98,8 +96,9 @@ public sealed class SecretStoreApplicationManager(
             return false;
         }
 
-        var reg = (await registry.FindForAdmissionAsync(application.ClientId, cancellationToken))?.Registration;
-        if (reg is null || !reg.IsConfidential || reg.Disabled)
+        var admission = await registry.FindForAdmissionAsync(application.ClientId, cancellationToken);
+        if (admission is not { EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true } reg }
+            || admission.Revision > 0 && admission.RedemptionDigest != Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret))))
         {
             return false;
         }

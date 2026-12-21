@@ -25,11 +25,19 @@ internal static class WorkspaceQueries
         """;
 
     private const string Switches = """
-        SELECT name,replace(name,'_',' '),updated_by, CASE WHEN enabled THEN 'On' ELSE 'Off' END,
-            description || E'\nUpdated ' || updated_at_utc::text, xmin::text,
-            CASE WHEN name IN ('sms_delivery','event_delivery','mfa_enrollment_available','client_emergency_disable')
-            THEN ARRAY[CASE WHEN enabled THEN 'disable' ELSE 'enable' END] ELSE ARRAY[]::text[] END
-        FROM identity_feature_switches ORDER BY name
+        SELECT s.name,replace(s.name,'_',' '),s.updated_by, CASE WHEN s.enabled THEN 'On' ELSE 'Off' END,
+            s.description || E'\nUpdated ' || s.updated_at_utc::text, coalesce(d.id::text,s.xmin::text),
+            CASE WHEN s.name IN ('sms_delivery','event_delivery','mfa_enrollment_available','client_emergency_disable')
+              THEN ARRAY[CASE WHEN s.enabled THEN 'disable' ELSE 'enable' END]
+              WHEN s.name NOT IN ('passkeys','recovery_activation','closure_processing','mfa_customer_mandatory') THEN ARRAY[]::text[]
+              WHEN d.id IS NULL THEN ARRAY[CASE WHEN s.enabled THEN 'request-off' ELSE 'request-on' END]
+              WHEN d.proposer=$1 THEN ARRAY['cancel']
+              WHEN d.base<>s.xmin::text OR d.created<=now()-interval '24 hours' OR a.version<>d.proposer_version
+                OR a.state<>'active' THEN ARRAY['reject']
+              ELSE ARRAY['approve','reject'] END,
+            a.name,d.reason,d.evidence,d.enable,d.created
+        FROM public.identity_feature_switches s LEFT JOIN admin.rollout d ON d.feature=s.name AND d.outcome IS NULL
+        LEFT JOIN admin.operator_account a ON a.id=d.proposer ORDER BY s.name
         """;
 
     private const string Keys = """
@@ -85,6 +93,10 @@ internal static class WorkspaceQueries
             cmd.Parameters.AddWithValue(actor.Global);
             cmd.Parameters.AddWithValue(actor.ProductScopes);
         }
+        if (area == "settings")
+        {
+            cmd.Parameters.AddWithValue(actor.Id);
+        }
         var items = new List<object>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
@@ -98,6 +110,14 @@ internal static class WorkspaceQueries
                 detail = reader.GetString(4),
                 version = reader.GetString(5),
                 actions = reader.GetFieldValue<string[]>(6),
+                rollout = area != "settings" || reader.IsDBNull(7) ? null : new
+                {
+                    proposer = reader.GetString(7),
+                    reason = reader.GetString(8),
+                    evidence = reader.GetString(9),
+                    enable = reader.GetBoolean(10),
+                    created = reader.GetDateTime(11)
+                },
                 invitationDays = area == "applications" ? reader.GetInt32(7) : (int?)null,
                 invitationHistory = area == "applications" ? reader.GetFieldValue<string[]>(8) : null
             });

@@ -1,103 +1,252 @@
-<section class="workspace" aria-label="Registration drafts">
-  <h2>Registration drafts</h2>
-  @if (store.notice()) {
-    <p role="status">{{ store.notice() }}</p>
-  }
-  @if (store.error()) {
-    <p role="alert">{{ store.error() }}</p>
-  }
-  <div class="buttons">
-    <button ibButton [disabled]="store.busy()" (click)="store.load()">Refresh drafts</button>
-    @if (session.can('applications.manage')) {
-      <button ibButton (click)="showProposal.set(!showProposal())">New confidential web draft</button>
-    }
-  </div>
-  @if (showProposal()) {
-    <form (submit)="propose($event)">
-      <p>
-        Use reviewed HTTPS destinations and credential references. Publication requires deployment-owner verification.
-      </p>
-      <label>Client ID<input name="clientId" maxlength="128" required /></label>
-      <label>Application ID<input name="applicationId" maxlength="128" required /></label>
-      <label>Product<input name="product" maxlength="128" required /></label>
-      <label>Environment<input name="environment" maxlength="128" required /></label>
-      <label>Deployment owner<input name="owner" maxlength="128" required /></label>
-      <label>Display name<input name="displayName" maxlength="128" required /></label>
-      <label>Published base revision<input name="baseRevision" type="number" min="0" value="0" required /></label>
-      <label>Exact callback URIs, one per line<textarea name="redirects" required maxlength="4096"></textarea></label>
-      <label>Exact logout URIs, one per line<textarea name="logouts" required maxlength="4096"></textarea></label>
-      <label>Back-channel logout endpoint<input name="backchannel" type="url" required maxlength="1024" /></label>
-      <label>Event endpoint<input name="events" type="url" required maxlength="1024" /></label>
-      <label>Scopes, one per line<textarea name="scopes" required maxlength="128">openid</textarea></label>
-      <label
-        >Code-redemption references, one per line<textarea name="references" required maxlength="512"></textarea>
-      </label>
-      <label><input type="checkbox" name="sharedDevice" /> Shared device by default</label>
-      <label>Reason<input name="reason" minlength="4" maxlength="120" required /></label>
-      <button ibButton variant="primary" [disabled]="store.busy()" type="submit">Record draft</button>
-    </form>
-  }
-  <form (submit)="$event.preventDefault(); store.loadHistory(historyClient.value)">
-    <label>Client revision history<input #historyClient name="historyClient" maxlength="128" required /></label>
-    <button ibButton type="submit" [disabled]="store.busy()">Load history</button>
-  </form>
-  @for (revision of store.history(); track revision.revision) {
-    <details>
-      <summary>
-        Revision {{ revision.revision }} · {{ revision.candidate.ClientId }} · {{ revision.recordedAt }}
-      </summary>
-      <p>Callbacks {{ revision.candidate.RedirectUris.join(', ') }}</p>
-      <p>Logout {{ revision.candidate.LogoutUris.join(', ') }}</p>
-      <p>Events {{ revision.candidate.EventEndpointUri }}</p>
-      <p>Credential references {{ revision.candidate.KeyReferences.join(', ') }}</p>
-      @if (session.can('applications.manage') && revision.revision < revision.activeRevision) {
-        <form
-          (submit)="
-            $event.preventDefault(); store.propose(revision.candidate, revision.activeRevision, rollbackReason.value)
-          "
-        >
-          <label>Rollback reason<input #rollbackReason minlength="4" maxlength="120" required /></label>
-          <button ibButton type="submit" [disabled]="store.busy()">Propose rollback as new revision</button>
-        </form>
-      }
-    </details>
-  }
-  @for (draft of store.items(); track draft.id) {
-    <details>
-      <summary>
-        {{ draft.clientId }} · {{ draft.product }} ·
-        {{ draft.published ? 'Published' : draft.approved ? 'Approved' : 'Pending review' }}
-      </summary>
-      <p>Base revision {{ draft.baseRevision }} · Owner {{ draft.registration.Owner }}</p>
-      <p>Environment {{ draft.registration.Environment }} · {{ draft.registration.DisplayName }}</p>
-      <p>Callback URIs {{ draft.registration.RedirectUris.join(', ') }}</p>
-      <p>Logout URIs {{ draft.registration.LogoutUris.join(', ') }}</p>
-      <p>Back-channel {{ draft.registration.BackchannelLogoutUri }}</p>
-      <p>Events {{ draft.registration.EventEndpointUri }}</p>
-      <p>Scopes {{ draft.registration.Scopes.join(', ') }}</p>
-      <p>Credential references {{ draft.registration.KeyReferences.join(', ') }}</p>
-      <p>Candidate SHA-256 {{ draft.candidateDigest }}</p>
-      @if (draft.verifiedAt) {
-        <p>Deployment verification recorded {{ draft.verifiedAt }}</p>
+<section *transloco="let t; read: 'publishing'" class="workspace publishing">
+  <ng-template #failure>
+    @if (store.error(); as error) {
+      <p role="alert" tabindex="-1" data-publishing-focus>{{ t('error.' + error) }}</p>
+      @if (store.pending(); as pending) {
+        <button ibButton (click)="store.send(pending)" [disabled]="store.busy()">{{ t('retry') }}</button>
+      } @else if (store.conflict(); as conflict) {
+        <details>
+          <summary>{{ t('compare') }}</summary>
+          <identity-publishing-summary [fields]="conflict.fields" />
+        </details>
+        <button ibButton (click)="store.load(conflict.id)">{{ t('reload') }}</button>
+      } @else if (store.dirty()) {
+        <button ibButton (click)="store.flush()">{{ t('retry') }}</button>
       } @else {
-        <p>Awaiting deployment DNS, TLS, credential and synthetic-test checks.</p>
+        <button ibButton (click)="store.load()">{{ t('refresh') }}</button>
       }
-      @if (!draft.approved && !draft.published && session.can('applications.approve')) {
-        <button ibButton (click)="review.set(draft.id)">Review and approve</button>
-        @if (review() === draft.id) {
-          <form (submit)="approve($event, draft.id)">
-            <label>Approval reason<input name="reason" minlength="4" maxlength="120" required /></label>
-            <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
-            <label
-              >Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" required
-            /></label>
-            <label><input type="checkbox" required /> I reviewed this immutable candidate.</label>
-            <button ibButton variant="primary" type="submit" [disabled]="store.busy()">Approve draft</button>
-          </form>
+    }
+  </ng-template>
+  @if (!store.dirty()) {
+    <ng-container *ngTemplateOutlet="failure" />
+  }
+  @if (store.busy()) {
+    <p role="status">{{ t('busy') }}</p>
+  }
+  @if (store.index(); as index) {
+    @if (store.setup(); as s) {
+      <p class="meta">
+        {{ index.environment }} · {{ s.fields.clientId || t('untitled') }} · {{ t('revision') }}
+        {{ s.baseRevision + 1 }}
+      </p>
+      <h2 tabindex="-1" data-publishing-focus>{{ t('steps.' + step()) }}</h2>
+      <div class="progress" [attr.aria-label]="t('progress')" role="group">
+        @for (n of steps; track n) {
+          <span [attr.aria-current]="n === step() ? 'step' : null" [class.done]="n < step()" [title]="t('steps.' + n)">
+            {{ n < step() ? '✓' : n
+            }}<span class="hidden">{{ t('steps.' + n) }} {{ n < step() ? t('complete') : '' }}</span>
+          </span>
+        }
+      </div>
+      @if (s.current; as current) {
+        @if (current.held) {
+          <p role="alert">{{ t('held') }}</p>
+        }
+        @if (current.disabled) {
+          <p role="alert">{{ t('off') }}</p>
         }
       }
-    </details>
-  } @empty {
-    <p>No registration drafts available.</p>
+      @if (s.review; as review) {
+        @let d = review.decision;
+        <p role="status">{{ t('state.' + d.state) }}</p>
+        @if (!s.closed && !d.fresh) {
+          <p role="alert">{{ t('staleReview') }}</p>
+        }
+        @if (['published', 'ready', 'applying', 'held', 'live'].includes(d.state)) {
+          <h3>{{ t('releaseChecks') }}</h3>
+          <dl>
+            <dt>{{ t('lastAck') }}</dt>
+            <dd>{{ d.acknowledgedAt ? (d.acknowledgedAt | date: 'medium') : t('pendingAck') }}</dd>
+            <dt>{{ t('rehearsal') }}</dt>
+            <dd>{{ d.rehearsalAt ? (d.rehearsalAt | date: 'medium') : t('waitRehearsal') }}</dd>
+            <dt>{{ t('smoke') }}</dt>
+            <dd>{{ d.smoke === null ? t('waitSmoke') : t(d.smoke ? 'passed' : 'failed') }}</dd>
+          </dl>
+          @if (canTestSignIn(s)) {
+            <a [href]="s.fields.publicOrigin" target="_blank" rel="noopener noreferrer">{{ t('openSmoke') }}</a>
+          }
+        }
+        @if (d.state === 'applying') {
+          <p>{{ t('applying') }}</p>
+        }
+        @if (d.failure) {
+          <p role="alert">{{ d.failure }}</p>
+        }
+        @if (d.state === 'live' && s.current?.revision === s.baseRevision + 1) {
+          @if (!s.current?.disabled && !s.current?.held) {
+            <a [href]="s.fields.publicOrigin" target="_blank" rel="noopener noreferrer">{{ t('check') }}</a>
+          }
+          <p>{{ t('controls') }}</p>
+        }
+        <dl>
+          <dt>{{ t('proposer') }}</dt>
+          <dd>{{ d.proposer }} · {{ d.submittedAt | date: 'medium' }} · {{ d.reason }}</dd>
+          @if (d.approvedAt) {
+            <dt>{{ t('approved') }}</dt>
+            <dd>
+              {{ d.approver }} · {{ d.approvalReason }} · {{ t('expires') }} {{ d.approvalExpires | date: 'medium' }}
+            </dd>
+          }
+          <dt>{{ t('issuer') }}</dt>
+          <dd>{{ d.issuer }}</dd>
+          <dt>{{ t('owner') }}</dt>
+          <dd>{{ d.owner }}</dd>
+          <dt>{{ t('evidence') }}</dt>
+          <dd>{{ d.evidence || t('recorded') }}</dd>
+          @if (d.evidenceExpires) {
+            <dt>{{ t('expires') }}</dt>
+            <dd>{{ d.evidenceExpires | date: 'medium' }}</dd>
+          }
+        </dl>
+        @if (s.prior; as prior) {
+          <details>
+            <summary>{{ t('before') }}</summary>
+            <identity-publishing-summary [fields]="prior" />
+          </details>
+        }
+        <h3>{{ t('after') }}</h3>
+        <identity-publishing-summary [fields]="s.fields" />
+        @for (policy of index.products; track policy.product) {
+          @if (policy.product === s.fields.product) {
+            @if (!s.closed) {
+              <identity-receiver-impact [fields]="s.fields" [policy]="policy" />
+            }
+            <p>{{ t('siblings') }} · {{ policy.clients.join(', ') }}</p>
+          }
+        }
+        @if (review.operations.length) {
+          <h3>{{ t('checks') }}</h3>
+        }
+        @for (op of review.operations; track op.id) {
+          <details [open]="$first">
+            <summary>
+              {{ t('action.' + op.action) }} · {{ t(op.status) }} · {{ op.requestedAt | date: 'medium' }}
+            </summary>
+            <small>{{ t('reference') }} · {{ op.id }}</small>
+            <p>{{ op.reason }}</p>
+            @if (op.failure) {
+              <p role="alert">{{ op.failure }} {{ t('blocked') }}</p>
+            }
+            @for (check of op.checks; track $index) {
+              <p>{{ check.name }} · {{ t(check.passed ? 'passed' : 'failed') }} · {{ check.detail }}</p>
+            }
+          </details>
+        }
+        @if (choice(); as action) {
+          <form (submit)="decide($event, action, why.value, password, code)">
+            <h3>
+              {{ t('action.' + action) }} · {{ index.environment }} · {{ s.fields.clientId }} · {{ t('revision') }}
+              {{ s.baseRevision + 1 }}
+            </h3>
+            <label>{{ t('reason') }}<input #why required minlength="4" maxlength="120" autocomplete="off" /></label>
+            <small>{{ t('reasonHelp') }}</small>
+            <p>{{ t('proof') }}</p>
+            <label
+              >{{ 'operators.password' | transloco
+              }}<input #password required type="password" autocomplete="current-password"
+            /></label>
+            <label
+              >{{ 'operators.code' | transloco
+              }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
+            /></label>
+            <label class="confirm"><input type="checkbox" required />{{ t('confirm') }}</label>
+            <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
+              {{ t('action.' + action) }}
+            </button>
+            <button ibButton type="button" (click)="choice.set(null)">{{ t('back') }}</button>
+          </form>
+        } @else {
+          <div class="buttons">
+            @for (action of options(); track action) {
+              <button
+                ibButton
+                [variant]="$first ? 'primary' : 'outline'"
+                [disabled]="store.busy() || !!store.pending()"
+                (click)="choice.set(action)"
+              >
+                {{ t('action.' + action) }}
+              </button>
+            }
+            @if (session.can('applications.manage') && editableRevision(s); as current) {
+              <button
+                ibButton
+                [disabled]="store.busy()"
+                (click)="
+                  store.start(
+                    s.fields.product,
+                    s.fields.clientId,
+                    current.revision === s.baseRevision + 1 ? null : s.baseRevision + 1
+                  )
+                "
+              >
+                {{ t(current.revision === s.baseRevision + 1 ? 'edit' : 'rollback') }}
+              </button>
+            }
+            <button ibButton variant="ghost" [disabled]="store.busy()" (click)="store.load()">{{ t('close') }}</button>
+          </div>
+        }
+      } @else {
+        <small class="save-status">
+          <span role="status">{{ t(store.saving() ? 'saving' : store.dirty() ? 'dirty' : 'saved') }}</span>
+          <time [attr.datetime]="s.updatedAt">{{ s.updatedAt | date: 'medium' }}</time>
+        </small>
+        <identity-setup-editor />
+        @if (store.dirty()) {
+          <ng-container *ngTemplateOutlet="failure" />
+        }
+      }
+    } @else {
+      @if (!index.products.length && !index.items.length) {
+        <h2>{{ t('empty') }}</h2>
+        <p>{{ t('intro') }}</p>
+        <ul>
+          <li>{{ t('preparation') }}</li>
+          <li>{{ t('addresses') }}</li>
+          <li>{{ t('reviewHelp') }}</li>
+        </ul>
+      }
+      @if (session.can('applications.manage')) {
+        @if (index.global) {
+          <button ibButton variant="primary" [disabled]="store.busy() || !!store.pending()" (click)="store.start()">
+            {{ t(index.products.length || index.items.length ? 'create' : 'first') }}
+          </button>
+        }
+        @if (index.products.length) {
+          <details>
+            <summary>{{ t('existing') }}</summary>
+            @for (p of index.products; track p.product) {
+              <button ibButton [disabled]="store.busy()" (click)="store.start(p.product)">{{ p.product }}</button>
+            }
+          </details>
+        }
+      }
+      @if (index.items.length) {
+        <h3>{{ t('continue') }} · {{ t('requests') }}</h3>
+        @for (item of index.items; track item.id) {
+          @if (!item.closed) {
+            <div class="row">
+              <button ibButton variant="outline" [disabled]="store.busy()" (click)="store.load(item.id)">
+                {{ item.displayName || item.clientId || t('untitled') }}
+              </button>
+              <span>{{ t('state.' + item.state) }} · {{ t('revision') }} {{ item.revision }}</span>
+              <small>{{ item.updatedAt | date: 'medium' }}</small>
+            </div>
+          }
+        }
+        @if (index.products.length) {
+          <details>
+            <summary>{{ t('active') }}</summary>
+            @for (item of index.items; track item.id) {
+              @if (item.closed) {
+                <button ibButton [disabled]="store.busy()" (click)="store.load(item.id)">
+                  {{ item.clientId }} · {{ t('revision') }} {{ item.revision }} · {{ t('state.' + item.state) }}
+                </button>
+              }
+            }
+          </details>
+        }
+      }
+      <button ibButton variant="ghost" [disabled]="store.busy()" (click)="store.load()">{{ t('refresh') }}</button>
+    }
   }
 </section>

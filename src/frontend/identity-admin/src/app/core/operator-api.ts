@@ -7,14 +7,14 @@ export class OperatorApi extends AdminApi {
   private csrf = '';
   private generation = 0;
 
-  private async send<T>(path: string, data?: object): Promise<T> {
+  private async send<T>(path: string, data?: object, method?: 'PATCH' | 'PUT'): Promise<T> {
     const headers = new Headers({ Accept: 'application/json' });
     if (data) {
       headers.set('Content-Type', 'application/json');
       headers.set('X-CSRF', this.csrf);
     }
     const response = await fetch('/admin/v1/' + path, {
-      method: data ? 'POST' : 'GET',
+      method: method ?? (data ? 'POST' : 'GET'),
       body: data ? JSON.stringify(data) : undefined,
       cache: 'no-store',
       credentials: 'same-origin',
@@ -22,7 +22,12 @@ export class OperatorApi extends AdminApi {
       signal: AbortSignal.timeout(12000),
       headers,
     });
-    if (!response.ok) throw new RequestFailure(response.status);
+    if (!response.ok) {
+      const detail = response.headers.get('content-type')?.includes('application/json')
+        ? await response.json().catch(() => undefined)
+        : undefined;
+      throw new RequestFailure(response.status, detail);
+    }
     if (response.status === 204) return undefined as T;
     if (!response.headers.get('content-type')?.includes('application/json')) throw new RequestFailure(502);
     return response.json() as Promise<T>;
@@ -48,8 +53,8 @@ export class OperatorApi extends AdminApi {
     return this.accept(await this.send<Operator>('session/login', { name, password, code }), generation);
   }
 
-  override request<T>(path: string, data?: object) {
-    return this.send<T>(path, data);
+  override request<T>(path: string, data?: object, method?: 'PATCH' | 'PUT') {
+    return this.send<T>(path, data, method);
   }
 
   override async stepUp(password: string, code: string, grant: string, operationId: string, intent: string) {

@@ -10,6 +10,7 @@ using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Domain.Common.Errors;
 using Sankrav.Identity.Domain.Enums;
 using Sankrav.Identity.Infrastructure.Accounts;
+using Sankrav.Identity.Infrastructure.Oidc;
 
 namespace Sankrav.Identity.Infrastructure.Events;
 
@@ -64,8 +65,15 @@ public static class EventsInfrastructureExtensions
         services.AddOptions<SessionsEventsOptions>()
             .Bind(configuration.GetSection(SessionsEventsOptions.SectionName));
 
+        if (roleKind is DatabaseRoleKind.HostRuntime or DatabaseRoleKind.WorkerRuntime)
+        {
+            services.AddSingleton<RegistryPulse>();
+            services.AddHostedService<RegistryObserver>();
+        }
+
         if (roleKind == DatabaseRoleKind.HostRuntime)
         {
+            services.AddScoped<ServiceAdmission>();
             services.AddScoped<IStatusQueryService, StatusQueryStore>();
             services.AddScoped<ISignalService, SignalStore>();
             services.AddScoped<Sankrav.Identity.Infrastructure.Cases.CustomerCases>();
@@ -79,11 +87,8 @@ public static class EventsInfrastructureExtensions
         else if (roleKind == DatabaseRoleKind.WorkerRuntime)
         {
             services.AddHttpClient(EventHttpDispatcher.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
-                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-                {
-                    PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-                    MaxConnectionsPerServer = 8,
-                });
+                .RemoveAllLoggers()
+                .ConfigurePrimaryHttpMessageHandler(sp => new ReceiverTransport(sp.GetRequiredService<NpgsqlDataSource>()).Create());
             services.AddSingleton<WorkerEventSigningKeyCache>();
             services.AddSingleton<ProductEndpointCache>();
             services.AddSingleton<EventHttpDispatcher>();

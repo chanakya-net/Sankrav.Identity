@@ -28,8 +28,18 @@ public sealed class AdminProgram
         builder.Services.AddKeyedSingleton("operator-auth", (_, _) => NpgsqlDataSource.Create(
             builder.Configuration.GetConnectionString("OperatorAuthenticationDb")
                 ?? throw new InvalidOperationException("Missing operator authentication DB.")));
+        foreach (var (key, name) in new[] { ("enrollment", "OperatorEnrollmentDb"), ("case-custody", "CaseCustodyDb") })
+        {
+            if (builder.Configuration.GetConnectionString(name) is { Length: > 0 } connection)
+            {
+                builder.Services.AddKeyedSingleton(key, (_, _) => NpgsqlDataSource.Create(connection));
+            }
+        }
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<OperatorContext>();
+        builder.Services.AddScoped<SetupQueries>();
+        builder.Services.AddScoped<ServerDirectory>();
+        builder.Services.AddScoped<ApplicationSetups>();
         builder.Services.AddSingleton<OperatorDirectory>();
         builder.Services.AddScoped<OperatorSessions>();
         builder.Services.AddScoped<AccountDirectory>();

@@ -20,6 +20,9 @@ public static class IdentityTelemetry
     public static readonly Counter<long> ReadinessChecksCounter =
         Meter.CreateCounter<long>("identity.readiness.checks");
 
+    public static readonly Counter<long> EventScanCounter =
+        Meter.CreateCounter<long>("identity.events.delivery.scans");
+
     public static readonly Counter<long> DeliverySentCounter =
         Meter.CreateCounter<long>("identity.delivery.sent");
 

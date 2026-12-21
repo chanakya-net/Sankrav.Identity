@@ -9,8 +9,10 @@
     <InternalsVisibleTo Include="Sankrav.Identity.Integration.Tests" />
     <None Include="../../../../scripts/db/post-migration-grants.sql" Link="post-migration-grants.sql"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../../../scripts/db/publishing.sql;../../../../scripts/db/application-setups.sql;../../../../scripts/db/event-delivery.sql"
+                      LogicalName="%(Filename)%(Extension)" />
     <None Include="Seed/Clients/*.json"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <ProjectReference Include="..\Sankrav.Identity.Infrastructure\Sankrav.Identity.Infrastructure.csproj" />
   </ItemGroup>
 

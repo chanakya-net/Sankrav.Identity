@@ -1,0 +1,276 @@
+<ng-container *transloco="let t; read: 'publishing'">
+  @if (store.setup(); as s) {
+    @let f = s.fields;
+    @if (s.feedback) {
+      <p role="status">{{ t('correction') }} · {{ s.feedback }}</p>
+    }
+    @if (s.step !== 1 && invalid()) {
+      <p id="invalid" role="alert" tabindex="-1">{{ t('error.' + invalid()) }}</p>
+    }
+    <fieldset [disabled]="store.busy() || !!store.pending() || moving()">
+      @switch (s.step) {
+        @case (1) {
+          @let problem = unsavable() || invalid();
+          @let productError = problem === 'product' || problem === 'reservedProduct';
+          <label
+            >{{ t('displayName')
+            }}<input
+              #name
+              aria-describedby="name-hint"
+              [attr.aria-invalid]="problem === 'displayName'"
+              maxlength="128"
+              [value]="f.displayName"
+              autocomplete="off"
+              (input)="store.update({ displayName: name.value })"
+          /></label>
+          @if (problem === 'displayName') {
+            <small id="name-hint" role="alert">{{ t('error.displayName') }}</small>
+          } @else {
+            <small id="name-hint">{{ t('nameHelp') }}</small>
+          }
+          <label
+            >{{ t('product')
+            }}<input
+              #productName
+              aria-describedby="productName-hint"
+              [attr.aria-invalid]="productError"
+              maxlength="64"
+              [readOnly]="!s.newProduct"
+              [value]="f.product"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              (input)="identifier('product', productName)"
+          /></label>
+          @if (productError) {
+            <small id="productName-hint" role="alert">{{ t('error.' + problem) }}</small>
+          } @else {
+            <small id="productName-hint">{{ t('productHelp') }}</small>
+          }
+          <label
+            >{{ t('clientId')
+            }}<input
+              #client
+              aria-describedby="client-hint"
+              [attr.aria-invalid]="problem === 'clientId'"
+              maxlength="90"
+              [readOnly]="s.baseRevision > 0"
+              [value]="f.clientId"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              (input)="identifier('clientId', client)"
+          /></label>
+          @if (problem === 'clientId') {
+            <small id="client-hint" role="alert">{{ t('error.clientId') }}</small>
+          } @else {
+            <small id="client-hint">{{ t('clientHelp') }}</small>
+          }
+          <label
+            >{{ t('workload') }}
+            <select
+              #server
+              aria-describedby="server-hint"
+              [attr.aria-invalid]="problem === 'workload'"
+              (change)="select(server.value)"
+              [disabled]="!s.newProduct || !directory()?.length"
+            >
+              <option value="" [selected]="!target()">{{ t('choose') }}</option>
+              @for (d of directory(); track d.workload) {
+                <option [value]="d.workload" [selected]="f.workload === d.workload">
+                  {{ d.owner }} · {{ d.workload }}
+                </option>
+              }
+            </select>
+          </label>
+          @if (!directory()?.length) {
+            <p id="server-hint" role="status">{{ t('noWorkload') }}</p>
+          } @else if (problem === 'workload') {
+            <small id="server-hint" role="alert">{{ t('error.workload') }}</small>
+          } @else {
+            <small id="server-hint">{{ t('workloadHelp') }}</small>
+          }
+          @if (store.index()?.global) {
+            <button ibButton type="button" variant="outline" [disabled]="!!unsavable()" (click)="openServers()">
+              {{ t('openServers') }}
+            </button>
+          }
+          <button ibButton size="sm" variant="ghost" [disabled]="!!unsavable()" (click)="refresh()">
+            {{ t('refreshHelp') }}
+          </button>
+        }
+        @case (2) {
+          <label
+            >{{ t('publicOrigin')
+            }}<input
+              #origin
+              maxlength="768"
+              [value]="f.publicOrigin"
+              (input)="store.update({ publicOrigin: origin.value })"
+              autocomplete="off"
+              list="origins"
+          /></label>
+          <datalist id="origins">
+            @for (value of target()?.origins; track value) {
+              <option [value]="value">{{ value }}</option>
+            }
+          </datalist>
+          <small>{{ t('originHelp') }} {{ target()?.origins?.join(', ') }}</small>
+          @for (pair of publicPaths; track pair[0]) {
+            <label
+              >{{ t(pair[0]) }}<input #path maxlength="256" [value]="f[pair[0]]" (input)="set(pair[0], path.value)"
+            /></label>
+            <small>{{ t(pair[1]) }}</small>
+            <p class="preview">{{ f.publicOrigin }}{{ f[pair[0]] }}</p>
+          }
+          @if (f.extraCallbacks.length || f.extraLogouts.length) {
+            <h3>{{ t('extras') }}</h3>
+            <p>{{ t('extraHelp') }}</p>
+            <p>{{ f.extraCallbacks.join(', ') }} {{ f.extraLogouts.join(', ') }}</p>
+          }
+        }
+        @case (3) {
+          <label
+            >{{ t('receiver') }}
+            <select #receiver [disabled]="!store.index()?.global" (change)="store.update({ receiver: receiver.value })">
+              <option value="" [selected]="!f.receiver">{{ t('choose') }}</option>
+              @if (target(); as d) {
+                <option [value]="d.receiver" [selected]="d.receiver === f.receiver">{{ d.receiver }}</option>
+              }
+            </select>
+          </label>
+          <small>{{ t('receiverHelp') }}</small>
+          @if (!store.index()?.global) {
+            <small>{{ t('sharedLocked') }}</small>
+          }
+          @for (pair of privatePaths; track pair[0]) {
+            <label
+              >{{ t(pair[0])
+              }}<input
+                #path
+                maxlength="256"
+                [readOnly]="pair[0] === 'eventPath' && !store.index()?.global"
+                [value]="f[pair[0]]"
+                (input)="set(pair[0], path.value)"
+            /></label>
+            <small>{{ t(pair[1]) }}</small>
+            <p class="preview">{{ f.receiver }}{{ f[pair[0]] }}</p>
+          }
+        }
+        @case (4) {
+          <h3>{{ t('fields') }}</h3>
+          <p>{{ t('scope') }}</p>
+          <label class="confirm"
+            ><input
+              type="checkbox"
+              #profile
+              [checked]="f.profile"
+              (change)="store.update({ profile: profile.checked })"
+            />
+            {{ t('profile') }}</label
+          >
+          <label class="confirm"
+            ><input type="checkbox" #email [checked]="f.email" (change)="store.update({ email: email.checked })" />
+            {{ t('email') }}</label
+          >
+          <label class="confirm"
+            ><input
+              type="checkbox"
+              #shared
+              [checked]="f.sharedDevice"
+              (change)="store.update({ sharedDevice: shared.checked })"
+            />{{ t('sharedDevice') }}</label
+          >
+          <small>{{ t('sharedHelp') }}</small>
+          <label class="confirm"
+            ><input type="checkbox" #invite [checked]="f.invitations" (change)="toggleInvitations(invite.checked)" />{{
+              t('invitations')
+            }}</label
+          >
+          <small>{{ t('inviteHelp') }}</small>
+          @if (f.invitations) {
+            <label
+              >{{ t('invitationDays')
+              }}<input
+                #days
+                type="number"
+                [value]="f.invitationDays"
+                min="1"
+                max="30"
+                step="1"
+                (input)="store.update({ invitationDays: days.valueAsNumber })"
+            /></label>
+            <small>{{ t('daysHelp') }}</small>
+          }
+          @for (pair of choices; track pair[0]) {
+            <label class="confirm"
+              ><input
+                type="checkbox"
+                #check
+                [checked]="f[pair[0]]"
+                [disabled]="pair[0] === 'eventConfirmation' && !store.index()?.global"
+                (change)="set(pair[0], check.checked)"
+              />{{ t(pair[0]) }}</label
+            >
+            <small>{{ t(pair[1]) }}</small>
+          }
+        }
+        @case (5) {
+          <p>{{ t('preparationHelp') }}</p>
+          <dl>
+            <dt>{{ t('issuer') }}</dt>
+            <dd>{{ store.index()?.issuer }}</dd>
+            <dt>{{ t('adapter') }}</dt>
+            <dd>{{ t('adapterValue') }}</dd>
+            <dt>{{ t('owner') }}</dt>
+            <dd>{{ target()?.owner }}</dd>
+            <dt>{{ t('evidence') }}</dt>
+            <dd>{{ target()?.evidence }} · {{ t('expires') }} {{ target()?.expires | date: 'medium' }}</dd>
+          </dl>
+          <identity-publishing-summary [fields]="f" />
+          <p>{{ t('prerequisites') }}</p>
+        }
+        @case (6) {
+          @if (s.prior; as prior) {
+            <details>
+              <summary>{{ t('before') }}</summary>
+              <identity-publishing-summary [fields]="prior" />
+            </details>
+          }
+          <h3>{{ t('after') }}</h3>
+          <identity-publishing-summary [fields]="f" />
+          <form (submit)="submit($event, why.value)">
+            <label>{{ t('change') }}<input #why required maxlength="120" minlength="4" autocomplete="off" /></label>
+            <small>{{ t('reasonHelp') }}</small>
+            <label class="confirm"><input type="checkbox" required />{{ t('confirm') }}</label>
+            <button ibButton variant="primary" type="submit" [disabled]="!target()">{{ t('submit') }}</button>
+          </form>
+        }
+      }
+      @if (product(); as policy) {
+        @if (s.step >= 3) {
+          <identity-receiver-impact [fields]="f" [policy]="policy" />
+        }
+        <p>{{ t('siblings') }} · {{ policy.clients.join(', ') }}</p>
+      }
+      <div class="buttons">
+        @if (s.step > 1) {
+          <button ibButton variant="outline" (click)="move(-1)">{{ t('back') }}</button>
+        }
+        @if (s.step < 6) {
+          <button ibButton variant="primary" [disabled]="s.step === 1 && !directory()?.length" (click)="move(1)">
+            {{ t('next.' + s.step) }}
+          </button>
+        }
+        <button ibButton variant="ghost" [disabled]="!!unsavable()" (click)="store.exit()">{{ t('exit') }}</button>
+      </div>
+      @if (discard()) {
+        <p role="alert">{{ t('discardConfirm') }}</p>
+        <button ibButton (click)="store.discard()">{{ t('yesDiscard') }}</button>
+        <button ibButton variant="ghost" (click)="discard.set(false)">{{ t('cancel') }}</button>
+      } @else {
+        <button ibButton size="sm" variant="ghost" (click)="discard.set(true)">{{ t('discard') }}</button>
+      }
+    </fieldset>
+  }
+</ng-container>

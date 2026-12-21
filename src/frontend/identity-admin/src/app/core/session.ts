@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, resource, signal } from '@angular/core';
 import type { Operator } from './contracts';
 import { AdminApi, RequestFailure } from './contracts';
 
@@ -13,6 +13,17 @@ export class Session {
   readonly error = signal('');
   readonly retryLogout = signal(false);
   readonly ready = signal(false);
+  readonly enrollment = resource({
+    params: () => (this.ready() && !this.current() ? true : undefined),
+    loader: async () => {
+      try {
+        const result = await this.api.request<{ enabled: boolean }>('enrollment');
+        return result.enabled === true;
+      } catch {
+        return false;
+      }
+    },
+  });
   constructor() {
     this.channel.onmessage = () => this.expire();
     const timer = window.setInterval(() => {

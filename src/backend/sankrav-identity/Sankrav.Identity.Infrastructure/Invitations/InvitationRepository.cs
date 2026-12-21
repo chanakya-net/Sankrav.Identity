@@ -48,7 +48,7 @@ public sealed class InvitationRepository(
     internal async Task<ClientRegistration?> ClientAsync(string product, string client, CancellationToken ct)
     {
         var admission = await registry.FindForAdmissionAsync(client, ct);
-        if (admission is not { EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true } current }
+        if (admission is not { Invitations: true, EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true } current }
             || current.Product != product || current.ClientId != client)
         {
             return null;

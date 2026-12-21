@@ -32,7 +32,11 @@ internal static class CaseReceipts
     }
 
     internal static async Task RecordAsync(
-        NpgsqlConnection connection, Guid actor, Guid caseId, CaseChange change, string intent, CancellationToken ct)
+        NpgsqlConnection connection, Guid actor, Guid caseId, CaseChange change, string intent, CancellationToken ct) =>
+        await RecordVersionAsync(connection, actor, caseId, (change.OperationId, change.Version + 1), intent, ct);
+
+    internal static async Task RecordVersionAsync(
+        NpgsqlConnection connection, Guid actor, Guid caseId, (Guid OperationId, long Version) change, string intent, CancellationToken ct)
     {
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = """
@@ -43,7 +47,7 @@ internal static class CaseReceipts
         cmd.Parameters.AddWithValue(actor);
         cmd.Parameters.AddWithValue(caseId);
         cmd.Parameters.AddWithValue(OperatorContext.IntentHash(intent));
-        cmd.Parameters.AddWithValue(change.Version + 1);
+        cmd.Parameters.AddWithValue(change.Version);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }

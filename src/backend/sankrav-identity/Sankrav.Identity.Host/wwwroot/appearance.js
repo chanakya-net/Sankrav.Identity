@@ -53,6 +53,20 @@
     if (event.key === paletteKey || event.key === null) palette = read(paletteKey);
     apply();
   });
+  if (choices instanceof HTMLDetailsElement) {
+    document.addEventListener("click", event => {
+      if (!choices.contains(event.target)) choices.open = false;
+    });
+    document.addEventListener("focusin", event => {
+      if (!choices.contains(event.target)) choices.open = false;
+    });
+    choices.addEventListener("keydown", event => {
+      if (event.key === "Escape" && choices.open) {
+        choices.open = false;
+        choices.querySelector("summary").focus();
+      }
+    });
+  }
   apply();
   choices.hidden = false;
 })();

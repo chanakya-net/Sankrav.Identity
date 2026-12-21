@@ -224,9 +224,8 @@ public partial class ClientRegistrationEntityType
         index.AddAnnotation("Relational:Name", "ux_identity_client_registrations_client_id");
 
         var index0 = runtimeEntityType.AddIndex(
-            new[] { product, platform, environment },
-            unique: true);
-        index0.AddAnnotation("Relational:Name", "ux_identity_client_registrations_product_platform_env");
+            new[] { product, platform, environment });
+        index0.AddAnnotation("Relational:Name", "ix_identity_client_registrations_product_platform_env");
 
         return runtimeEntityType;
     }

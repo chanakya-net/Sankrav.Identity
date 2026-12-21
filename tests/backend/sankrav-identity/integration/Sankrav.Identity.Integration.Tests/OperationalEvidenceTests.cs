@@ -113,7 +113,7 @@ public sealed class OperationalEvidenceTests(SharedPostgresFixture fixture)
             var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: path);
             await using var host = new IdentityHostFactory(db.HostRuntimeConnectionString, path,
                 db.LatestMigrationId, new QueryCountInterceptor());
-            await using var app = host.WithWebHostBuilder(b => b.UseSetting("SessionsEvents:ApplicationReceivers:0", "retail"));
+            var app = host;
             using var client = app.CreateClient();
             var creds = app.Services.GetRequiredService<IServiceCredentialProvider>();
             var retail = (await creds.GetCredentialAsync(ServiceCredentialPurpose.ProductSignal, "retail", default)).Value;

@@ -1,13 +1,29 @@
-<div class="layout">
-  <aside>
-    <div class="brand">
-      <img class="day" src="/brand/logo.svg" alt="Sankrav Identity" /><img
-        class="night"
-        src="/brand/logo-on-dark.svg"
-        alt="Sankrav Identity"
-      />
-    </div>
-    @if (session.current()) {
+<ng-template #logo>
+  <div class="brand">
+    <img class="day" src="/brand/logo.svg" alt="Sankrav Identity" /><img
+      class="night"
+      src="/brand/logo-on-dark.svg"
+      alt="Sankrav Identity"
+    />
+  </div>
+</ng-template>
+<ng-template #theme>
+  <ib-theme-toggle
+    mode="segmented"
+    [appearanceLabel]="'appearance' | transloco"
+    [ariaLabel]="'mode' | transloco"
+    [modeLabel]="'mode' | transloco"
+    [paletteLabel]="'palette' | transloco"
+    [lightLabel]="'light' | transloco"
+    [darkLabel]="'dark' | transloco"
+    [systemLabel]="'system' | transloco"
+  />
+</ng-template>
+
+@if (session.current(); as operator) {
+  <div class="layout">
+    <aside>
+      <ng-container *ngTemplateOutlet="logo" />
       <nav aria-label="Operator navigation">
         @for (item of nav(); track item.key) {
           <a [href]="'#/' + item.key" [attr.aria-current]="area()?.key === item.key ? 'page' : null">
@@ -20,25 +36,12 @@
           >
         }
       </nav>
-    }
-    <section class="appearance">
-      <h2>Appearance</h2>
-      <ib-theme-toggle
-        mode="segmented"
-        [appearanceLabel]="'appearance' | transloco"
-        ariaLabel="Brightness"
-        [modeLabel]="'mode' | transloco"
-        [paletteLabel]="'palette' | transloco"
-        [lightLabel]="'light' | transloco"
-        [darkLabel]="'dark' | transloco"
-        [systemLabel]="'system' | transloco"
-      />
-    </section>
-  </aside>
-  <main>
-    @if (!session.ready()) {
-      <p role="status">Checking your operator session…</p>
-    } @else if (session.current(); as operator) {
+      <section class="appearance">
+        <h2>{{ 'appearance' | transloco }}</h2>
+        <ng-container *ngTemplateOutlet="theme" />
+      </section>
+    </aside>
+    <main>
       <header>
         <h1>{{ area()?.title ?? 'Operator access' }}</h1>
         <div class="tools">
@@ -58,40 +61,86 @@
       } @else {
         <p role="alert">You have no active operator permissions. Contact your administrator.</p>
       }
-    } @else {
-      <div class="entry">
-        <h1>Operator sign-in</h1>
-        @if (session.error()) {
-          <p role="alert">{{ session.error() }}</p>
-        }
-        @if (session.retryLogout()) {
-          <button ibButton (click)="session.logout()" [disabled]="session.busy()">Retry sign-out</button>
+    </main>
+  </div>
+} @else {
+  <div class="signin-shell">
+    <header>
+      <ng-container *ngTemplateOutlet="logo" />
+      <button
+        class="appearance-trigger"
+        ibButton
+        variant="outline"
+        type="button"
+        popovertarget="signin-appearance"
+        [attr.aria-label]="'appearance' | transloco"
+      >
+        <svg lucidePalette [size]="18" aria-hidden="true" />
+        <span>{{ 'appearance' | transloco }}</span>
+        <svg lucideChevronDown [size]="15" aria-hidden="true" />
+      </button>
+      <section id="signin-appearance" popover="auto" [attr.aria-label]="'appearance' | transloco">
+        <ng-container *ngTemplateOutlet="theme" />
+      </section>
+    </header>
+    <main class="entry" aria-labelledby="signin-title">
+      <h1 id="signin-title">
+        {{
+          (route() === 'enroll' && session.enrollment.value() ? 'enrollment.title' : 'operatorLogin.title') | transloco
+        }}
+      </h1>
+      <div class="signin-panel">
+        @if (!session.ready()) {
+          <p role="status">{{ 'operatorLogin.checking' | transloco }}</p>
+        } @else if (route() === 'enroll' && session.enrollment.value() && !session.retryLogout()) {
+          @defer (on immediate) {
+            <identity-operator-setup />
+          }
         } @else {
-          <form (submit)="submit($event, name, password, code)">
-            <label>Operator ID<input #name name="operator" required autocomplete="username" maxlength="128" /></label>
-            <label
-              >Password<input
-                #password
-                name="password"
-                required
-                type="password"
-                autocomplete="current-password"
-                maxlength="256"
-            /></label>
-            <label
-              >Authenticator code<input
-                #code
-                name="code"
-                required
-                inputmode="numeric"
-                pattern="[0-9]{6}"
-                maxlength="6"
-                autocomplete="one-time-code"
-            /></label>
-            <button ibButton variant="primary" [disabled]="session.busy()">Sign in</button>
-          </form>
+          @if (session.error()) {
+            <p role="alert">{{ session.error() }}</p>
+          }
+          @if (session.retryLogout()) {
+            <button ibButton (click)="session.logout()" [disabled]="session.busy()">
+              {{ 'operatorLogin.retry' | transloco }}
+            </button>
+          } @else {
+            <form (submit)="submit($event, name, password, code)">
+              <label
+                >{{ 'operatorLogin.id' | transloco
+                }}<input #name name="operator" required autocomplete="username" maxlength="128"
+              /></label>
+              <label
+                >{{ 'operators.password' | transloco
+                }}<input
+                  #password
+                  name="password"
+                  required
+                  type="password"
+                  autocomplete="current-password"
+                  maxlength="256"
+              /></label>
+              <label
+                >{{ 'operators.code' | transloco
+                }}<input
+                  #code
+                  name="code"
+                  required
+                  inputmode="numeric"
+                  pattern="[0-9]{6}"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+              /></label>
+              <button ibButton variant="primary" [disabled]="session.busy()">
+                {{ 'operatorLogin.submit' | transloco }}
+              </button>
+            </form>
+            @if (session.enrollment.value()) {
+              <a href="#/enroll">{{ 'enrollment.open' | transloco }}</a>
+            }
+          }
         }
       </div>
-    }
-  </main>
-</div>
+    </main>
+  </div>
+}

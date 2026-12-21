@@ -42,8 +42,8 @@ public sealed class DeploymentCliValidationTests(SharedPostgresFixture fixture)
                 ["set-delivery-control", "client_logout", "unknown-client", "false", "--reason", "Test invalid"]));
             Assert.Equal(1, await Migrations.Program.Main(
                 ["replay-events", "--product", "unknown-product", "--from-position", "1", "--to-position", "5"]));
-            Assert.Equal(1, await Migrations.Program.Main(["adopt-client", "missing"]));
-            Assert.Equal(1, await Migrations.Program.Main(["activate-client-revision", "missing", "2", "test evidence"]));
+            Assert.Equal(2, await Migrations.Program.Main(["adopt-client", "missing"]));
+            Assert.Equal(2, await Migrations.Program.Main(["activate-client-revision", "missing", "2", "test evidence"]));
         }
         finally
         {

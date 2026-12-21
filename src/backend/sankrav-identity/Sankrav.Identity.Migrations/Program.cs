@@ -19,7 +19,7 @@ public static class Program
             ?? string.Empty;
 
         // Fail-closed allow-list: seeding and destructive resets are allowed ONLY in local/test environments.
-        if (command is "seed" or "drop-recreate" or "seed-volume")
+        if (command is "seed" or "initialize-local" or "drop-recreate")
         {
             if (!DatabaseOperations.IsAllowedNonProductionEnvironment(env))
             {
@@ -59,13 +59,7 @@ public static class Program
             "bootstrap-roles" => await DatabaseOperations.BootstrapRolesAsync(dbContext),
             "list-switches" => await DatabaseOperations.ListSwitchesAsync(dbContext),
             "set-switch" => await RunSetSwitchAsync(dbContext, args),
-            "seed-clients" => await RunSeedClientsAsync(dbContext, args),
-            "verify-client-draft" => await RegistrationVerifier.VerifyAsync(dbContext, args, new RegistrationNetworkTransport()),
-            "activate-client-revision" => await RegistrationActivation.ActivateAsync(dbContext, args),
-            "publish-client-draft" => await RegistrationPublisher.PublishAsync(dbContext, args),
-            "adopt-client" => await RegistrationOwnershipOperations.AdoptAsync(dbContext, args),
             "list-clients" => await DatabaseOperations.ListClientsAsync(dbContext),
-            "set-client-disabled" => await RunSetClientDisabledAsync(dbContext, args),
             "replay-events" => await RunReplayEventsAsync(dbContext, args),
             "list-delivery-controls" => await Stage6CliOperations.ListDeliveryControlsAsync(dbContext),
             "set-delivery-control" => await RunSetDeliveryControlAsync(dbContext, args),
@@ -76,9 +70,8 @@ public static class Program
                 await Stage6CliOperations.RunAccountLifecycleCommandAsync(dbContext, command, args),
             "list-keys" or "register-next-key" or "promote-key" or "retire-key" or "deny-key" =>
                 await RunKeyCommandAsync(dbContext, command, args),
-            "seed" => await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
+            "seed" or "initialize-local" => await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
             "drop-recreate" => await DropRecreateAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
-            "seed-volume" => await SeedVolumeAsync(dbContext, ParseCount(args, 10_000)),
             "verify-schema" => await VerifySchemaAsync(dbContext),
             _ => FailUnknownCommand(command),
         };
@@ -95,35 +88,6 @@ public static class Program
         ActiveDataProtectionKeyId = Environment.GetEnvironmentVariable("IDENTITY_DP_KEY_ID")
             ?? "dp-local-2026-01",
     };
-
-    private static async Task<int> RunSeedClientsAsync(IdentityDbContext dbContext, string[] args)
-    {
-        var env = ParseOption(args, "--env") ?? "local";
-        var file = ParseOption(args, "--file");
-        var actor = await DatabaseOperations.ResolveAuthenticatedCliActorAsync(dbContext);
-        var seeder = new ClientRegistrySeeder(dbContext, TimeProvider.System);
-        var result = await seeder.SeedEnvironmentAsync(env, actor, CancellationToken.None, file);
-        if (result.IsError)
-        {
-            Console.Error.WriteLine($"Client registry seed failed: {result.FirstError.Code} - {result.FirstError.Description}");
-            return 1;
-        }
-
-        Console.WriteLine($"Seeded {result.Value} reviewed client registrations for environment '{env}'.");
-        return 0;
-    }
-
-    private static async Task<int> RunSetClientDisabledAsync(IdentityDbContext dbContext, string[] args)
-    {
-        if (args.Length < 3 || !bool.TryParse(args[2], out var disabled))
-        {
-            Console.Error.WriteLine("Usage: set-client-disabled <clientId> <true|false> --reason <reason>");
-            return 2;
-        }
-
-        var reason = ParseOption(args, "--reason") ?? string.Empty;
-        return await DatabaseOperations.SetClientDisabledAsync(dbContext, args[1], disabled, reason);
-    }
 
     private static async Task<int> RunReplayEventsAsync(IdentityDbContext dbContext, string[] args)
     {
@@ -264,6 +228,7 @@ public static class Program
         await MigrateAsync(dbContext);
         await DatabaseOperations.ApplyGrantsAsync(dbContext);
         await KeyRegistryCliOperations.EnsureBootstrapKeyIfEmptyAsync(dbContext, signingKeyId);
+        await new PlatformSeeder(dbContext, TimeProvider.System).InitializePlatformAsync(signingKeyId, CancellationToken.None);
         return await VerifySchemaAsync(dbContext);
     }
 
@@ -277,24 +242,24 @@ public static class Program
         if (bootstrapSecrets)
         {
             var hostStore = new LocalFileSecretStore(Options.Create(hostSecretOptions));
-            await PlatformSeeder.BootstrapHostLocalSecretsAsync(hostStore, hostSecretOptions, CancellationToken.None);
+            await PlatformSeeder.BootstrapPlatformHostSecretsAsync(hostStore, hostSecretOptions, CancellationToken.None);
 
             var workerStore = new LocalFileSecretStore(Options.Create(workerSecretOptions));
             await PlatformSeeder.ShareDeliveryKeyAsync(hostStore, workerStore, CancellationToken.None);
-            eventPublicJwk = await PlatformSeeder.BootstrapWorkerLocalSecretsAsync(
+            eventPublicJwk = await PlatformSeeder.BootstrapPlatformWorkerSecretsAsync(
                 workerStore,
                 workerSecretOptions.HealthProbeSecretName,
                 CancellationToken.None);
         }
 
         var seeder = new PlatformSeeder(dbContext, TimeProvider.System);
-        await seeder.SeedFixturesAsync(hostSecretOptions.ActiveSigningKeyId, CancellationToken.None);
+        await seeder.InitializePlatformAsync(hostSecretOptions.ActiveSigningKeyId, CancellationToken.None);
         if (!string.IsNullOrWhiteSpace(eventPublicJwk))
         {
             await seeder.SeedEventKeyReferenceAsync("ekid-local-2026-01", eventPublicJwk, CancellationToken.None);
         }
 
-        Console.WriteLine("Seed fixtures applied successfully.");
+        Console.WriteLine("Platform initialized successfully.");
         return 0;
     }
 
@@ -308,15 +273,6 @@ public static class Program
         await dbContext.Database.MigrateAsync();
         await DatabaseOperations.ApplyGrantsAsync(dbContext);
         return await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets);
-    }
-
-    private static async Task<int> SeedVolumeAsync(IdentityDbContext dbContext, int count)
-    {
-        var seeder = new PlatformSeeder(dbContext, TimeProvider.System);
-        await seeder.SeedVolumeUsersAsync(count, CancellationToken.None);
-        await seeder.SeedVolumeQueuesAsync(count, CancellationToken.None);
-        Console.WriteLine($"Volume seed applied for {count} accounts, {3L * count} authorization rows and {10L * count} deliveries.");
-        return 0;
     }
 
     private static async Task<int> VerifySchemaAsync(IdentityDbContext dbContext)
@@ -333,27 +289,12 @@ public static class Program
         return 0;
     }
 
-    private static int ParseCount(string[] args, int defaultValue)
-    {
-        for (var i = 0; i < args.Length - 1; i++)
-        {
-            if (string.Equals(args[i], "--accounts", StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(args[i + 1], out var parsed)
-                && parsed > 0)
-            {
-                return parsed;
-            }
-        }
-
-        return defaultValue;
-    }
-
     private static int FailUnknownCommand(string command)
     {
         Console.Error.WriteLine(
             $"Unknown command '{command}'. Supported: " +
             "migrate, apply-grants, deploy, bootstrap-roles, list-switches, set-switch, " +
-            "seed-clients, list-clients, set-client-disabled, seed, drop-recreate, seed-volume, verify-schema.");
+            "list-clients, initialize-local, drop-recreate, verify-schema.");
         return 2;
     }
 }

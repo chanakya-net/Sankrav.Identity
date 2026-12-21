@@ -12,22 +12,22 @@ namespace Sankrav.Identity.Infrastructure.Events;
 internal sealed class SnapshotStore(
     NpgsqlDataSource database,
     IOptions<SessionsEventsOptions> options,
-    TimeProvider clock) : ISnapshotService
+    TimeProvider clock, ServiceAdmission? admission = null) : ISnapshotService
 {
     // Exactly 1 DB round trip per page: if any active tombstone bound to @product lacks both a per-session
     // outbox row and a covering subject-wide revocation outbox row (e.g. manual deletion / restore gap),
     // atomically assigns and persists a REAL unique stream_position on identity_product_stream_counters +
     // identity_event_outbox so cursor positions are strictly unique and never reused by later events.
     // Normal reads (including after SignOutEverywhere / Disable / Close) have 0 orphans and take 0 write locks.
-    internal const string SnapshotPageSql = """
-        WITH missing_tombstones AS MATERIALIZED (
+    internal const string SnapshotPageSql = $"""
+        WITH {ServiceAdmission.Status}, missing_tombstones AS MATERIALIZED (
           SELECT
             t.session_id,
             t.actor,
             t.revoked_at_utc,
             row_number() OVER (ORDER BY t.revoked_at_utc ASC, t.session_id ASC) AS seq
           FROM public.identity_session_tombstones t
-          WHERE t.retain_until_utc > @now
+          WHERE t.retain_until_utc > @now AND EXISTS(SELECT FROM current_service)
             AND EXISTS (
               SELECT 1 FROM public.identity_session_client_bindings b
               WHERE b.product = @product AND b.session_id = t.session_id
@@ -84,7 +84,7 @@ internal sealed class SnapshotStore(
             ON l.product = o.product AND l.actor = o.actor
           LEFT JOIN public.identity_session_tombstones t
             ON o.event_type = 'SessionRevoked' AND t.session_id = o.logout_sid
-          WHERE o.product = @product
+          WHERE o.product = @product AND EXISTS(SELECT FROM current_service)
             AND o.stream_position > @after
           ORDER BY o.stream_position ASC
           LIMIT @page_limit
@@ -145,6 +145,7 @@ internal sealed class SnapshotStore(
             for (var attempt = 0; attempt < 4; attempt++)
             {
                 await using var cmd = database.CreateCommand(SnapshotPageSql);
+                ServiceAdmission.Bind(cmd, admission);
                 cmd.Parameters.AddWithValue("product", normalizedProduct);
                 cmd.Parameters.AddWithValue("after", afterPosition);
                 cmd.Parameters.AddWithValue("now", clock.GetUtcNow());

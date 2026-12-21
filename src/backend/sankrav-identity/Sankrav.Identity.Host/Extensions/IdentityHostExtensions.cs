@@ -53,6 +53,7 @@ public static class IdentityHostExtensions
     private static void AddHostWebServices(IServiceCollection services, SessionsEventsOptions eventsOptions)
     {
         services.AddSingleton<InternalServiceCredentialCache>();
+        services.AddSingleton<Infrastructure.Oidc.IRegistryCredentialCache>(sp => sp.GetRequiredService<InternalServiceCredentialCache>());
         services.AddSingleton<CachedDiscoveryDocumentService>();
         services.AddSingleton<EventJwksCache>();
         services.AddScoped<AntiforgeryValidationFilter>();

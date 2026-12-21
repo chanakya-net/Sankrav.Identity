@@ -26,7 +26,6 @@ public sealed class SessionsEventsOptions
     public int LeaseDurationSeconds { get; set; } = 60;
     public int LogoutMaxConcurrency { get; set; } = 8;
     public int LogoutBudgetSeconds { get; set; } = 30;
-    public int FallbackPollSeconds { get; set; } = 5;
     public int EnvelopeLifetimeSeconds { get; set; } = 300;
     public int LogoutTokenLifetimeSeconds { get; set; } = 300;
     public int LongestProductRefreshDays { get; set; } = 30;

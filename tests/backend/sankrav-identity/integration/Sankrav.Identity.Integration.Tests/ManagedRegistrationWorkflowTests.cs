@@ -7,6 +7,7 @@ using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 using Sankrav.Identity.Domain.Entities;
+using Sankrav.Identity.Integration.Tests.LegacyVerifier;
 
 namespace Sankrav.Identity.Integration.Tests;
 
@@ -14,7 +15,7 @@ namespace Sankrav.Identity.Integration.Tests;
 public sealed class ManagedRegistrationWorkflowTests(SharedPostgresFixture fixture)
 {
     [Fact]
-    public async Task AdoptPublishAndActivateRequireReviewedEvidenceAndPreserveAdmissionHold()
+    public async Task LegacyCommandsCannotPublishEvenWithValidVerificationEvidence()
     {
         await using var host = await new OperatorAdminTests(fixture).CreateSutAsync();
         await using var connection = new NpgsqlConnection(host.Owner);
@@ -23,49 +24,20 @@ public sealed class ManagedRegistrationWorkflowTests(SharedPostgresFixture fixtu
         Environment.SetEnvironmentVariable("IDENTITY_MIGRATIONS_CONNECTION", host.Owner);
         try
         {
-            Assert.Equal(0, await Migrations.Program.Main(["adopt-client", "stub-web"]));
-            await using var cmd = connection.CreateCommand();
-            cmd.CommandText = """
-                UPDATE public.identity_client_registrations SET admission_held=true
-                WHERE client_id='stub-web' AND management_authority='managed' AND active_revision=1
-                """;
-            Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
+            Assert.Equal(2, await Migrations.Program.Main(["adopt-client", "stub-web"]));
             var id = Guid.NewGuid();
             var digest = await SeedApprovedDraftAsync(connection, id);
-            Assert.Equal(1, await Migrations.Program.Main(["publish-client-draft", id.ToString("D"), digest]));
             await VerifyWithSyntheticTransportAsync(host.Owner, id);
             await RejectUnreviewedManifestAsync(id);
-            Assert.Equal(1, await Migrations.Program.Main(["publish-client-draft", id.ToString("D"), digest]));
-            await VerifyWithSyntheticTransportAsync(host.Owner, id);
-            await host.SqlAsync("UPDATE admin.operator_account SET version=gen_random_uuid() WHERE name='reviewer'");
-            Assert.Equal(1, await Migrations.Program.Main(["publish-client-draft", id.ToString("D"), digest]));
-            // A new immutable draft binds the replacement approval to the current operator version.
-            var replacement = Guid.NewGuid();
-            var replacementDigest = await SeedApprovedDraftAsync(connection, replacement);
-            await VerifyWithSyntheticTransportAsync(host.Owner, replacement);
-            Assert.Equal(0, await Migrations.Program.Main(["publish-client-draft", replacement.ToString("D"), replacementDigest]));
+            Assert.Equal(2, await Migrations.Program.Main(["publish-client-draft", id.ToString("D"), digest]));
+            Assert.Equal(2, await Migrations.Program.Main(["set-client-disabled", "stub-web", "false", "--reason", "override"]));
+            Assert.Equal(2, await Migrations.Program.Main(["activate-client-revision", "stub-web", "2", "synthetic-test"]));
+            await using var cmd = connection.CreateCommand();
             cmd.CommandText = """
-                SELECT disabled AND service_retained_during_publication FROM identity_client_registrations WHERE client_id='stub-web'
+                SELECT active_revision=0 AND management_authority='seed'
+                FROM identity_client_registrations WHERE client_id='stub-web'
                 """;
             Assert.True((bool)(await cmd.ExecuteScalarAsync())!);
-            Assert.Equal(1, await Migrations.Program.Main(["set-client-disabled", "stub-web", "false", "--reason", "not ready"]));
-            Assert.Equal(0, await Migrations.Program.Main(["set-client-disabled", "stub-web", "true", "--reason", "explicit shutdown"]));
-            Assert.False((bool)(await cmd.ExecuteScalarAsync())!);
-            Assert.Equal(0, await Migrations.Program.Main(["activate-client-revision", "stub-web", "2", "synthetic-test"]));
-
-            cmd.CommandText = """
-                SELECT r.display_name,r.disabled,r.admission_held,r.active_revision,a."DisplayName"
-                FROM public.identity_client_registrations r
-                JOIN public."OpenIddictApplications" a ON a."Id"=r.application_id
-                WHERE r.client_id='stub-web'
-                """;
-            await using var reader = await cmd.ExecuteReaderAsync();
-            Assert.True(await reader.ReadAsync());
-            Assert.Equal("Reviewed Stub", reader.GetString(0));
-            Assert.False(reader.GetBoolean(1));
-            Assert.True(reader.GetBoolean(2));
-            Assert.Equal(2L, reader.GetInt64(3));
-            Assert.Equal("Reviewed Stub", reader.GetString(4));
         }
         finally
         {
@@ -97,7 +69,7 @@ public sealed class ManagedRegistrationWorkflowTests(SharedPostgresFixture fixtu
             var worker = new Dictionary<string, string> { ["identity--event-delivery--stub"] = new string('d', 64) };
             await File.WriteAllTextAsync(hostPath, JsonSerializer.Serialize(host));
             await File.WriteAllTextAsync(workerPath, JsonSerializer.Serialize(worker));
-            var manifest = new Migrations.RegistrationVerificationManifest("stub", "local", "identity-platform",
+            var manifest = new RegistrationVerificationManifest("stub", "local", "identity-platform",
                 ["https://stub.sankrav.test/signin-callback", "https://stub.sankrav.test/signout-callback",
                     "https://stub.sankrav.test/internal/identity/backchannel-logout", "https://stub.sankrav.test/internal/identity/events"],
                 ["192.0.2.1"], ["stub-web"]);
@@ -105,7 +77,7 @@ public sealed class ManagedRegistrationWorkflowTests(SharedPostgresFixture fixtu
             var options = new DbContextOptionsBuilder<IdentityDbContext>().UseNpgsql(connection).Options;
             await using var context = new IdentityDbContext(options);
             var network = new RegistrationVerificationTests.TestNetwork([IPAddress.Parse("192.0.2.1")], true);
-            Assert.Equal(0, await Migrations.RegistrationVerifier.VerifyAsync(
+            Assert.Equal(0, await RegistrationVerifier.VerifyAsync(
                 context, ["verify-client-draft", draftId.ToString("D"), manifestPath, "synthetic-test"], network));
             Assert.Equal(4, network.Probes);
         }
@@ -124,10 +96,10 @@ public sealed class ManagedRegistrationWorkflowTests(SharedPostgresFixture fixtu
         var path = Path.Combine(Path.GetTempPath(), $"registration-manifest-{Guid.NewGuid():N}.json");
         try
         {
-            var manifest = new Migrations.RegistrationVerificationManifest(
+            var manifest = new RegistrationVerificationManifest(
                 "stub", "local", "wrong-owner", ["https://stub.sankrav.test/signin-callback"], ["192.0.2.1"], ["stub-web"]);
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(manifest));
-            Assert.Equal(1, await Migrations.Program.Main(["verify-client-draft", id.ToString("D"), path, "test-evidence"]));
+            Assert.Equal(2, await Migrations.Program.Main(["verify-client-draft", id.ToString("D"), path, "test-evidence"]));
         }
         finally
         {

@@ -1,0 +1,94 @@
+<ng-container *transloco="let t; read: 'servers'">
+  @let r = choice().request;
+  @let approve = choice().action === 'approve';
+  <form class="workspace" (submit)="submit($event, reference.value, password, code)">
+    <h2 tabindex="-1">{{ t(approve ? 'approveHeading' : 'rejectHeading') }} · {{ r.workload }}</h2>
+    <p>{{ t('requestedBy') }} {{ r.requestedBy }} · {{ r.requestedAt | date: 'medium' }}</p>
+    @if (r.change) {
+      <p>{{ t('changeImpact') }}</p>
+      @for (s of servers(); track s.workload) {
+        @if (s.version === r.priorVersion) {
+          <h3>{{ t('current') }} · {{ s.product ?? t('unassigned') }}</h3>
+          <dl>
+            <dt>{{ t('publicOrigin') }}</dt>
+            @for (url of s.origins; track url) {
+              <dd>{{ url }}</dd>
+            }
+            <dt>{{ t('receiverOrigin') }}</dt>
+            <dd>{{ s.receiverOrigin }}</dd>
+            <dt>{{ t('certificate') }}</dt>
+            <dd>{{ s.certificate }}</dd>
+          </dl>
+        }
+      }
+      <h3>{{ t('proposed') }}</h3>
+    }
+    <p>{{ t('verify') }}</p>
+    <dl>
+      <dt>{{ t('owner') }}</dt>
+      <dd>{{ r.owner }}</dd>
+      <dt>{{ t('certificate') }}</dt>
+      <dd>{{ r.certificate }}</dd>
+      <dt>{{ t('publicOrigin') }}</dt>
+      <dd>{{ r.publicOrigin }}</dd>
+      <dd>{{ r.originIps?.[0] || r.publicAddresses.join(', ') || t('unknownAddresses') }}</dd>
+      @for (url of r.extraOrigins; track url; let i = $index) {
+        <dd>{{ url }}</dd>
+        <dd>{{ r.originIps?.[i + 1] || t('unknownAddresses') }}</dd>
+      }
+      <dt>{{ t('receiverOrigin') }}</dt>
+      <dd>{{ r.receiverOrigin }}</dd>
+      <dd>{{ r.approvedAddresses.join(', ') || t('unknownAddresses') }}</dd>
+    </dl>
+    @if (r.seen) {
+      <p>{{ t('seen') }}</p>
+    } @else if (r.check === 'waiting') {
+      <p>{{ t('waiting') }}</p>
+    }
+    @if (r.seen || r.check !== 'waiting') {
+      <p>{{ t('check.' + r.check) }} {{ r.checkedAt | date: 'medium' }}</p>
+    }
+    <p>{{ t(approve ? 'approveHelp' : 'rejectHelp') }}</p>
+    @if (store.error(); as error) {
+      <p role="alert" tabindex="-1">{{ t('check.' + error) }}</p>
+    }
+    @if (store.polling() && store.busy()) {
+      <p role="status">{{ t('reviewing') }}</p>
+    }
+    <fieldset [disabled]="store.busy() || !!store.retry() || store.terminal()">
+      <label
+        >{{ t('evidence') }}
+        <input
+          #reference
+          required
+          autocomplete="off"
+          pattern="[A-Za-z0-9._\-]{4,120}"
+          maxlength="120"
+          aria-describedby="evidence-help"
+        />
+      </label>
+      <small id="evidence-help">{{ t('evidenceHelp') }}</small>
+      <label class="confirm"><input type="checkbox" required />{{ t(approve ? 'affirm' : 'affirmReject') }}</label>
+      <p>{{ t('confirm') }}</p>
+      <label
+        >{{ 'operators.password' | transloco
+        }}<input #password required minlength="12" maxlength="256" type="password" autocomplete="current-password"
+      /></label>
+      <label
+        >{{ 'operators.code' | transloco
+        }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
+      /></label>
+      @if (!store.retry() && !store.terminal()) {
+        <button ibButton type="submit" variant="primary">
+          {{ t(approve ? 'confirmApproval' : 'confirmRejection') }}
+        </button>
+      }
+    </fieldset>
+    @if (store.retry()) {
+      <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="retry()">
+        {{ t(store.polling() ? 'checkAgain' : 'retryDecision') }}
+      </button>
+    }
+    <button ibButton type="button" [disabled]="store.busy()" (click)="done.emit('')">{{ t('back') }}</button>
+  </form>
+</ng-container>
