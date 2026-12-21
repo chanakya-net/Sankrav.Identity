@@ -9,7 +9,7 @@ namespace Sankrav.Identity.Client;
 
 internal sealed class ProductIdentityClient(
     IdentityHttp http, IOptions<IdentityClientOptions> options, IIdentityCredentialSource credentials, TimeProvider clock)
-    : IProductIdentityClient
+    : IProductIdentityClient, IInvitationClient
 {
     public async Task<StatusCheck> CheckAsync(StatusRequest request, CancellationToken cancellationToken)
     {
@@ -88,6 +88,89 @@ internal sealed class ProductIdentityClient(
         }
     }
 
+    public async Task<InvitationStatus> RegisterAsync(RegisterInvitation request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Offer?.IsValid() != true || !TokenValidation.ValidText(request.Email, 254)
+            || request.ReturnKey != "join" || request.Expires <= clock.GetUtcNow())
+        {
+            throw new IdentityClientException("invalid_proof");
+        }
+        var response = await SendInvitationAsync("register", request, ContractJson.Default.RegisterInvitation, ct);
+        return ReadInvitation(response, request.Offer, null);
+    }
+
+    public async Task<InvitationStatus> CancelOfferAsync(InvitationReference offer, CancellationToken ct)
+    {
+        if (offer?.IsValid() != true)
+        {
+            throw new IdentityClientException("invalid_proof");
+        }
+        var response = await SendInvitationAsync("cancel-offer", offer, ContractJson.Default.InvitationReference, ct);
+        return Cancelled(ReadInvitation(response, offer, null));
+    }
+
+    public async Task<InvitationStatus> CancelAsync(InvitationLookup request, CancellationToken ct) =>
+        Cancelled(await LookupAsync("cancel", request, ct));
+
+    private static InvitationStatus Cancelled(InvitationStatus result) =>
+        result.Delivery == "Cancelled" ? result : throw new IdentityClientException("invalid_response");
+
+    public Task<InvitationStatus> StatusAsync(InvitationLookup request, CancellationToken ct) =>
+        LookupAsync("status", request, ct);
+
+    private async Task<InvitationStatus> LookupAsync(string action, InvitationLookup request, CancellationToken ct)
+    {
+        if (request?.IsValid() != true)
+        {
+            throw new IdentityClientException("invalid_proof");
+        }
+        var response = await SendInvitationAsync(action, request, ContractJson.Default.InvitationLookup, ct);
+        return ReadInvitation(response, request.Offer, request.ChallengeId);
+    }
+
+    private static InvitationStatus ReadInvitation(IdentityHttpResponse response, InvitationReference offer, Guid? expected)
+    {
+        var status = Read(response, ContractJson.Default.InvitationStatus);
+        if (status.Offer != offer || status.ChallengeId == Guid.Empty || expected.HasValue && status.ChallengeId != expected
+            || status.Delivery is not ("Queued" or "Submitted" or "Failed" or "Cancelled")
+            || status.MaskedEmail is { } masked && (!TokenValidation.ValidText(masked, 254) || masked.Contains(' ')))
+        {
+            throw new IdentityClientException("invalid_response");
+        }
+        return status;
+    }
+
+    public async Task<InvitationEvidence> ResolveAsync(ResolveInvitation request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Handoff?.IsValid() != true || !TokenValidation.ValidText(request.Subject)
+            || !TokenValidation.ValidText(request.Sid) || request.SecurityRevision <= 0)
+        {
+            throw new IdentityClientException("invalid_proof");
+        }
+        var response = await SendInvitationAsync("resolve", request, ContractJson.Default.ResolveInvitation, ct);
+        var evidence = Read(response, ContractJson.Default.InvitationEvidence);
+        var now = clock.GetUtcNow();
+        if (evidence.Invitation != request.Handoff.Invitation || evidence.Issuer != options.Value.Issuer
+            || evidence.Subject != request.Subject || evidence.Sid != request.Sid || evidence.SecurityRevision != request.SecurityRevision
+            || evidence.ContactVersion < 0 || evidence.Expires <= now || evidence.Expires > now.AddMinutes(5))
+        {
+            throw new IdentityClientException("invalid_response");
+        }
+        return evidence;
+    }
+
+    private Task<IdentityHttpResponse> SendInvitationAsync<T>(string action, T request, JsonTypeInfo<T> type, CancellationToken ct)
+    {
+        var reference = options.Value.CredentialReferences.Invitations;
+        if (reference != $"identity--product-invitation--{options.Value.ClientId}")
+        {
+            throw new IdentityClientException("invalid_client");
+        }
+        return PostAsync("/api/v1/invitations/" + action, request, type, reference, 4096, ct);
+    }
+
     private async Task<IdentityHttpResponse> PostAsync<T>(string path, T body, JsonTypeInfo<T> jsonType,
         string reference, int maxBytes, CancellationToken ct)
     {
@@ -100,6 +183,10 @@ internal sealed class ProductIdentityClient(
         {
             Content = new ByteArrayContent(bytes),
         };
+        if (path.StartsWith("/api/v1/invitations/", StringComparison.Ordinal))
+        {
+            request.Headers.Add("X-Sankrav-Client", options.Value.ClientId);
+        }
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         IdentityHttp.Bearer(request, await credentials.GetAsync(reference, ct));
         return await http.SendAsync(request, maxBytes, ct);

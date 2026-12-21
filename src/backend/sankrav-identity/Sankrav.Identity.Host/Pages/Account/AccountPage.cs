@@ -254,6 +254,21 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             });
     }
 
+    protected RedirectToPageResult ChallengeInvitedAccount(Application.Accounts.Authentication auth, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(auth);
+        PortalProtectedTokens.SetPendingMfaSignIn(
+            HttpContext,
+            new PendingMfaSignIn(
+                auth.Actor,
+                auth.Revision,
+                auth.Method,
+                SessionModes.Browser,
+                InvitationModel.PagePath,
+                now.AddMinutes(10)));
+        return RedirectToPage("/Account/VerifyAdditional");
+    }
+
     protected async Task<IActionResult> CompleteAsync(
         Application.Accounts.Authentication auth,
         string sessionMode = SessionModes.Browser)
@@ -312,7 +327,7 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
         return RedirectToPage("/Account/SignIn", new { complete = true });
     }
 
-    protected async Task WriteAccountCookieAsync(
+    protected async Task<ClaimsPrincipal> WriteAccountCookieAsync(
         Guid actor,
         string sid,
         long revision,
@@ -342,10 +357,9 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             IsPersistent = isPersistent,
             ExpiresUtc = isPersistent ? session.IdleExpiresAtUtc : session.AbsoluteExpiresAtUtc,
         };
-        await HttpContext.SignInAsync(
-            IdentityConstants.ApplicationScheme,
-            new ClaimsPrincipal(new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme)),
-            props);
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme));
+        await HttpContext.SignInAsync(IdentityConstants.ApplicationScheme, principal, props);
+        return principal;
     }
 
     protected IActionResult? RequireFreshProofOrRedirect(

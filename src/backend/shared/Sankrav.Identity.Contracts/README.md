@@ -71,3 +71,15 @@ The 21 named defaults in v1/defaults.json mirror spec section 14. Stage 3 owns S
   409. Wait for the provider to record durable receipt before retrying an early acknowledgement. A later
   applied position never acknowledges an earlier gap. A v1 transport acknowledgement alone leaves
   application status unknown.
+
+## Product invitations
+
+`InvitationReference` identifies one product-owned offer version and workspace. `RegisterInvitation`
+is sent only over the authenticated back channel. The challenge reference returned in
+`InvitationStatus` conveys no authority. `InvitationHandoff` is short-lived and sensitive.
+Keep its encoded form in memory until the adapter captures the protected attempt.
+`InvitationEvidence` applies to the exact invitation, issuer, subject, session and security and
+contact versions. Check its expiry and all local policies at the grant boundary.
+
+An offer-only cancellation uses `InvitationReference`. Its `InvitationStatus` receipt has delivery state
+`Cancelled` and returns the existing challenge ID, or the original invitation ID when no challenge exists.

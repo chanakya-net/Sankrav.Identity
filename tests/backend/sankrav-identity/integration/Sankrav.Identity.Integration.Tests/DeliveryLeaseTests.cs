@@ -47,6 +47,7 @@ public sealed class DeliveryLeaseTests(SharedPostgresFixture fixture)
         var policy = Options.Create(new DeliveryOptions
         {
             ForwardToExternalSinks = true,
+            LocalSmtp = true,
             SmtpHost = mail.Hostname,
             SmtpPort = mail.GetMappedPublicPort(1025),
             SmsWebhookUri = uri + "/sms",

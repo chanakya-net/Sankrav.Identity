@@ -245,5 +245,20 @@
   "home.devices": "साइन इन किए गए डिवाइस देखें और सत्र समाप्त करें।",
   "home.review": "व्यवसाय छोड़ने या खाता बंद करने के विकल्प देखें।",
   "audit.generic": "खाते की गतिविधि",
-  "audit.recorded": "दर्ज किया गया"
+  "audit.recorded": "दर्ज किया गया",
+  "invitation.title": "संक्रव खाते से जुड़ें",
+  "invitation.address": "{0} ने {1} को आमंत्रित किया है।",
+  "invitation.existing": "पहले से संक्रव खाता है?",
+  "invitation.register": "खाता बनाएँ और जुड़ें",
+  "invitation.login": "साइन इन करके जुड़ें",
+  "invitation.code": "आमंत्रण ईमेल का कोड",
+  "invitation.authenticator": "अपने ऑथेंटिकेटर ऐप का कोड",
+  "invitation.continue": "{0} पर जारी रखें",
+  "invitation.switch_button": "खाता बदलें",
+  "invitation.switch": "खाता बदलकर आमंत्रित पते से साइन इन करें।",
+  "invitation.unavailable": "नवीनतम आमंत्रण ईमेल खोलें। लिंक की अवधि समाप्त हो गई है तो नया आमंत्रण माँगें।",
+  "invitation.resent": "नवीनतम आमंत्रण ईमेल खोलें और उसका नया कोड इस्तेमाल करें।",
+  "invitation.check": "आमंत्रण कोड जाँचें। खाता पहले से है तो साइन इन करें।",
+  "invitation.confirm": "अपनी पहचान की पुष्टि करें",
+  "invitation.recheck": "यह आमंत्रण इसी खाते के लिए है। आगे बढ़ने के लिए यह सत्र समाप्त करके फिर से साइन इन करें।"
 }

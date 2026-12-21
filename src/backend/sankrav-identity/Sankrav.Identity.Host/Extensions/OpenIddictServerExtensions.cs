@@ -24,6 +24,9 @@ public static class OpenIddictServerExtensions
         ArgumentNullException.ThrowIfNull(oidcOptions);
 
         AddAspNetIdentityAndAuth(services);
+        services.AddOptions<ProductServiceAuthenticationOptions>(ProductServiceAuthenticationHandler.SchemeName)
+            .Configure<IConfiguration>((options, config) =>
+                options.InvitationClients = config.GetSection("Invitations:Clients").Get<string[]>() ?? []);
         services.AddScoped<IUserStore<IdentityApplicationUser>, PasskeyLookup>();
         services.AddScoped<IPasskeyHandler<IdentityApplicationUser>, PasskeyHandler<IdentityApplicationUser>>();
         services.Configure<IdentityPasskeyOptions>(options =>
@@ -100,6 +103,15 @@ public static class OpenIddictServerExtensions
                 policy.RequireClaim(
                     ProductServiceAuthenticationHandler.PurposeClaimType,
                     ProductServiceAuthenticationHandler.StatusPurposeValue);
+            })
+            .AddPolicy(ProductServiceAuthenticationHandler.InvitationPolicy, policy =>
+            {
+                policy.AddAuthenticationSchemes(ProductServiceAuthenticationHandler.SchemeName);
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(ProductServiceAuthenticationHandler.InvitationClientClaim);
+                policy.RequireClaim(
+                    ProductServiceAuthenticationHandler.PurposeClaimType,
+                    ProductServiceAuthenticationHandler.InvitationPurposeValue);
             })
             .AddPolicy(ProductServiceAuthenticationHandler.SignalPolicy, policy =>
             {

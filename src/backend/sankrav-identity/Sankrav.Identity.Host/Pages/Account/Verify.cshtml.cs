@@ -104,16 +104,7 @@ public sealed class VerifyModel(
 
         if (purpose == ProofPurpose.Reset)
         {
-            var reset = await Accounts.ResetAsync(proof, password ?? string.Empty, Origin, HttpContext.RequestAborted);
-            if (reset.IsError)
-            {
-                return Failure(reset.FirstError);
-            }
-
-            PortalProtectedTokens.ClearResendState(HttpContext);
-            Complete = true;
-            ModelState.Clear();
-            return Page();
+            return await ResetPasswordAsync(proof, password);
         }
 
         var result = await Accounts.VerifyAsync(proof, Origin, HttpContext.RequestAborted);
@@ -148,6 +139,24 @@ public sealed class VerifyModel(
             return SafeReturnUrl is { } resume ? LocalRedirect(resume) : RedirectToPage("/Account/PersonalDetails", new { saved = true });
         }
 
+        Complete = true;
+        ModelState.Clear();
+        return Page();
+    }
+
+    private async Task<IActionResult> ResetPasswordAsync(Proof proof, string? password)
+    {
+        var reset = await Accounts.ResetAsync(proof, password ?? string.Empty, Origin, HttpContext.RequestAborted);
+        if (reset.IsError)
+        {
+            return Failure(reset.FirstError);
+        }
+
+        PortalProtectedTokens.ClearResendState(HttpContext);
+        if (InvitationInteraction.ResumeAfterReset(HttpContext, proof.Id, clock.GetUtcNow()))
+        {
+            return RedirectToPage(InvitationModel.PagePath);
+        }
         Complete = true;
         ModelState.Clear();
         return Page();

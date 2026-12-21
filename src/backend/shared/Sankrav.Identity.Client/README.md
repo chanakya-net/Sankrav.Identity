@@ -11,3 +11,17 @@ The prerelease 1.1 package line targets .NET 11, using IdentityModel 8.23 for OI
 Synthetic local PostgreSQL integration exercises the actual Identity Host: account enrollment and MFA, fresh authorization with S256, exact issuer on successful and error callbacks, one confidential redemption, normalized ID-token validation, status, LinkEstablished signals, and admission hold versus client disable. The Worker reader accepts the public EventAcknowledgement wire shape. Unit tests cover malformed and misaddressed tokens, separate keys, stale status, incomplete snapshots, credential separation and concurrent key refresh. Test fixtures do not contact hosted Identity or external messaging endpoints.
 
 Product adapters own durable attempts, proof and session state, replay suppression, inbox transactions and status freshness policy. The SDK supplies the authoritative evaluated-at instant from the status response. Apply a negotiated application receipt only after durable application of the original event. Before enabling hosted clients, verify private receiver routing, TLS, key and purpose credential rotation, and controlled admission in the actual deployment. Do not assume successful compilation authorizes a provider release.
+
+## Product invitations
+
+Register the client-specific invitation secret reference under `CredentialReferences:Invitations`.
+Use `IInvitationClient` on the server. Register an immutable offer with the original expiry, obtain
+delivery status and cancel it on withdrawal. For acceptance, resolve the one-use handoff against
+the authenticated OIDC subject and session. Enforce the current contact and security versions and
+active session before saving the product's own membership. Keep the destination, code and handoff
+out of logs. A transient retry of registration must reuse the original offer and destination.
+
+For a lost or delayed registration response, call `CancelOfferAsync` with the same invitation reference.
+The service records the cancellation even if the registration has not arrived. Require a Cancelled receipt.
+For throttling, `IdentityClientException.RetryAfterSeconds` carries the relay's delay on HTTP 429 or 503,
+bounded to 1–3600 seconds. Apply local backoff if it is absent.

@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Sankrav.Identity.Infrastructure.Portal;
+using Sankrav.Identity.Infrastructure.Invitations;
+using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Events;
 using Sankrav.Identity.Infrastructure.Events;
@@ -41,24 +43,46 @@ public sealed class PasskeysModel(
     private string Rp => HttpContext.RequestServices.GetRequiredService<IOptions<IdentityPasskeyOptions>>().Value.ServerDomain!;
     private CancellationToken Aborted => HttpContext.RequestAborted;
 
-    private async Task<bool> AllowedAsync(bool login)
+    public Guid? InvitationCorrelation { get; private set; }
+
+    internal static Task<bool> LoginAvailableAsync(HttpContext http) => AvailableAsync(http, true);
+
+    private static async Task<bool> AvailableAsync(HttpContext http, bool login)
     {
-        if (!settings.GetValue<bool>("PasskeyPilot:Visible") || (login && !settings.GetValue<bool>("PasskeyPilot:Authenticate"))
-            || !Request.IsHttps || !string.Equals(Request.Host.Host, Rp, StringComparison.OrdinalIgnoreCase))
+        var services = http.RequestServices;
+        var config = services.GetRequiredService<IConfiguration>();
+        if (!config.GetValue<bool>("PasskeyPilot:Visible") || (login && !config.GetValue<bool>("PasskeyPilot:Authenticate"))
+            || !http.Request.IsHttps)
         {
             return false;
         }
-        await using var cmd = database.CreateCommand("SELECT enabled FROM identity_feature_switches WHERE name='passkeys'");
-        return await cmd.ExecuteScalarAsync(Aborted) is true;
+        var domain = services.GetRequiredService<IOptions<IdentityPasskeyOptions>>().Value.ServerDomain;
+        if (!string.Equals(http.Request.Host.Host, domain, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var db = services.GetRequiredService<NpgsqlDataSource>();
+        await using var cmd = db.CreateCommand("SELECT enabled FROM identity_feature_switches WHERE name='passkeys'");
+        return await cmd.ExecuteScalarAsync(http.RequestAborted) is true;
     }
 
     public async Task<IActionResult> OnGetAsync(bool login = false)
     {
-        if (!await AllowedAsync(login))
+        if (!await AvailableAsync(HttpContext, login))
         {
             return NotFound();
         }
         Login = login;
+        if (login && ReturnUrl == InvitationModel.PagePath)
+        {
+            var now = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            var interaction = InvitationInteraction.Read(HttpContext, now);
+            if (interaction is not { Key: null } || ValidatedSession != null)
+            {
+                return RedirectToPage(InvitationModel.PagePath);
+            }
+            InvitationCorrelation = interaction.Correlation;
+        }
         if (login)
         {
             return Page();
@@ -86,7 +110,7 @@ public sealed class PasskeysModel(
 
     public async Task<IActionResult> OnPostOptionsAsync([FromForm] bool login)
     {
-        if (!await AllowedAsync(login))
+        if (!await AvailableAsync(HttpContext, login))
         {
             return NotFound();
         }
@@ -157,7 +181,7 @@ public sealed class PasskeysModel(
 
     public async Task<IActionResult> OnPostFinishAsync([FromForm] bool login, [FromForm] string credential, [FromForm] string? label)
     {
-        if (!await AllowedAsync(login) || Request.Cookies[Ticket] is not { Length: 43 } token
+        if (!await AvailableAsync(HttpContext, login) || Request.Cookies[Ticket] is not { Length: 43 } token
             || credential is not { Length: > 0 and <= 12000 } || (!login && (!CanEnroll || ValidatedSession is null || !Fresh())))
         {
             return BadRequest();
@@ -241,12 +265,31 @@ public sealed class PasskeysModel(
             }
             auth = new(assertion.User.Id, reader.GetInt64(0), "passkey", reader.GetDateTime(2), reader.GetBoolean(1));
         }
-        return await CompleteAsync(auth);
+        return ReturnUrl == InvitationModel.PagePath ? await CompleteInvitationAsync(auth) : await CompleteAsync(auth);
+    }
+
+    private async Task<IActionResult> CompleteInvitationAsync(Application.Accounts.Authentication auth)
+    {
+        var now = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        var interaction = InvitationInteraction.Read(HttpContext, now);
+        var journey = HttpContext.RequestServices.GetRequiredService<InvitationJourney>();
+        if (ValidatedSession != null || interaction is not { Key: null }
+            || !Guid.TryParseExact(Request.Form["correlation"], "D", out var id) || interaction.Correlation != id
+            || (await journey.InspectAsync(interaction.Ticket, Aborted))?.Owner != auth.Actor)
+        {
+            return RedirectToPage(InvitationModel.PagePath);
+        }
+        if (auth.RequiresSecondFactor)
+        {
+            return ChallengeInvitedAccount(auth, now);
+        }
+        var result = await CompleteAsync(auth);
+        return result is RedirectToPageResult ? RedirectToPage(InvitationModel.PagePath) : result;
     }
 
     public async Task<IActionResult> OnPostManageAsync([FromForm] Guid id, [FromForm] string? label, [FromForm] bool remove)
     {
-        if (id == Guid.Empty || !await AllowedAsync(false) || ValidatedSession is not { } active || !Fresh()
+        if (id == Guid.Empty || !await AvailableAsync(HttpContext, false) || ValidatedSession is not { } active || !Fresh()
             || (!remove && string.IsNullOrWhiteSpace(label)))
         {
             return BadRequest();

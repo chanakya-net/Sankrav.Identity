@@ -21,8 +21,10 @@ internal sealed class IdentityBrowser(
     TimeProvider clock)
 {
     private sealed record Challenge(
-        string Digest, string ReturnPage, string Nonce, string Verifier, string State, DateTimeOffset Until, bool Fresh);
-    private sealed record Evidence(string Digest, string ReturnPage, IdentityResult Identity, DateTimeOffset Until);
+        string Digest, string ReturnPage, string Nonce, string Verifier, string State, DateTimeOffset Until, bool Fresh,
+        InvitationHandoff? Invitation);
+    private sealed record Evidence(
+        string Digest, string ReturnPage, IdentityResult Identity, DateTimeOffset Until, InvitationHandoff? Invitation);
     private sealed record CompletionTicket(string Handle, string Digest, DateTimeOffset Until);
     private const string Cookie = "__Host-sankrav-attempt";
     private const int Maximum = 2048;
@@ -68,10 +70,29 @@ internal sealed class IdentityBrowser(
     internal async Task<IResult> StartAsync(HttpContext http)
     {
         var input = await ReadAsync<StartIdentity>(http);
-        if (input is null || !RandomFormat(input.TabDigest) || !routes.ReturnPages.Contains(input.ReturnPage, StringComparer.Ordinal))
+        if (input is null || !RandomFormat(input.TabDigest) || input.ReturnPage == "/join"
+            || !routes.ReturnPages.Contains(input.ReturnPage, StringComparer.Ordinal))
         {
             return Results.BadRequest();
         }
+        return await BeginAsync(http, input, null);
+    }
+
+    internal async Task<IResult> StartInvitationAsync(HttpContext http)
+    {
+        var input = await ReadAsync<StartInvitation>(http);
+        if (input is null || !RandomFormat(input.TabDigest) || !InvitationHandoff.TryDecode(input.Handoff, out var handoff)
+            || http.Request.QueryString.HasValue || options.Value.CredentialReferences.Invitations is null
+            || !string.Equals(http.Request.Headers.Origin, options.Value.PublicOrigin, StringComparison.OrdinalIgnoreCase)
+            || http.RequestServices.GetService<IIdentityInvitationCompletion>() == null)
+        {
+            return Results.BadRequest();
+        }
+        return await BeginAsync(http, new StartIdentity(input.TabDigest, "/join"), handoff);
+    }
+
+    private async Task<IResult> BeginAsync(HttpContext http, StartIdentity input, InvitationHandoff? invitation)
+    {
         if (CurrentHandle(http) is { } previous)
         {
             await store.CancelAsync(previous, http.RequestAborted);
@@ -79,7 +100,8 @@ internal sealed class IdentityBrowser(
         var handle = RandomValue();
         var now = clock.GetUtcNow();
         var request = new Challenge(
-            input.TabDigest, input.ReturnPage, RandomValue(), RandomValue(), Hash("state:" + handle), now.AddMinutes(5), input.ForceFresh);
+            input.TabDigest, input.ReturnPage, RandomValue(), RandomValue(), Hash("state:" + handle), now.AddMinutes(5),
+            input.ForceFresh, invitation);
         var uri = await protocol.CreateAuthorizationAsync(
             new AuthorizationRequest(request.State, request.Nonce, request.Verifier, input.ForceFresh), http.RequestAborted);
         await store.CreateAsync(Hash(handle), _protector.Protect(JsonSerializer.Serialize(request)), request.Until, http.RequestAborted);
@@ -108,6 +130,7 @@ internal sealed class IdentityBrowser(
             return Redirect(http, routes.ErrorPage + "?error=identity");
         }
         if (request.Until <= now || request.State != query["state"].ToString()
+            || (request.ReturnPage == "/join") != (request.Invitation != null)
             || query.ContainsKey("error_description") && !query.ContainsKey("error"))
         {
             return Failed(http);
@@ -127,7 +150,7 @@ internal sealed class IdentityBrowser(
             var verified = result with { Email = null, EmailVerified = null, PhoneNumber = null, PhoneNumberVerified = null, Name = null };
             var staged = clock.GetUtcNow();
             var until = new[] { staged.AddSeconds(120), request.Until, DateTimeOffset.FromUnixTimeSeconds(verified.Exp) }.Min();
-            var evidence = new Evidence(request.Digest, request.ReturnPage, verified, until);
+            var evidence = new Evidence(request.Digest, request.ReturnPage, verified, until, request.Invitation);
             if (until > staged && await store.StageAsync(id, _protector.Protect(JsonSerializer.Serialize(evidence)), until, ct))
             {
                 var cookie = Correlation();
@@ -171,6 +194,17 @@ internal sealed class IdentityBrowser(
             Encoding.UTF8.GetBytes(evidence.Digest), Encoding.UTF8.GetBytes(Hash(input.TabSecret))))
         {
             return Results.Json(new { error = "InvalidAttempt" }, statusCode: 401);
+        }
+        if (evidence.ReturnPage == "/join" || evidence.Invitation != null)
+        {
+            var invitation = http.RequestServices.GetService<IIdentityInvitationCompletion>();
+            if (evidence.ReturnPage != "/join" || evidence.Invitation?.IsValid() != true || invitation == null
+                || options.Value.CredentialReferences.Invitations is null || evidence.Identity.Iss != options.Value.Issuer
+                || evidence.Identity.Aud != options.Value.ClientId)
+            {
+                return Results.Json(new { error = "InvalidAttempt" }, statusCode: 401);
+            }
+            return await invitation.CompleteInvitationAsync(http, evidence.Identity, evidence.Invitation, http.RequestAborted);
         }
         var completion = http.RequestServices.GetRequiredService<IIdentityCompletion>();
         return await completion.CompleteAsync(http, evidence.Identity, evidence.ReturnPage, http.RequestAborted);

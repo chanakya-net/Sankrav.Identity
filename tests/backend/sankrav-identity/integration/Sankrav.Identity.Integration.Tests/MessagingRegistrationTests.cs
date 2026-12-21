@@ -5,6 +5,7 @@ using Npgsql;
 using Sankrav.Identity.Contracts;
 using Sankrav.Identity.Infrastructure.Events;
 using Sankrav.Identity.Infrastructure.Secrets;
+using Sankrav.Identity.Migrations.Seed;
 
 namespace Sankrav.Identity.Integration.Tests;
 
@@ -12,6 +13,34 @@ namespace Sankrav.Identity.Integration.Tests;
 public sealed class MessagingRegistrationTests(SharedPostgresFixture fixture) : IDisposable
 {
     private readonly string _temp = Directory.CreateTempSubdirectory().FullName;
+
+    [Fact]
+    public async Task LocalUpgradeAddsInvitationCredentialAndPreservesEveryExistingKeyOnRetry()
+    {
+        var path = Path.Combine(_temp, "host.json");
+        var options = new SecretStoreOptions
+        {
+            LocalStorePath = path,
+            ActiveSigningKeyId = "kid-local-2026-01",
+            ActiveEncryptionKeyId = "enc-local-2026-01",
+            ActiveDataProtectionKeyId = "dp-local-2026-01",
+        };
+        var store = new LocalFileSecretStore(Options.Create(options));
+        await PlatformSeeder.BootstrapHostLocalSecretsAsync(store, options, default);
+        var before = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(path))!;
+        const string invitation = "identity--product-invitation--messages-sim-web-local";
+        Assert.True(before.Remove(invitation));
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(before));
+        await PlatformSeeder.BootstrapHostLocalSecretsAsync(store, options, default);
+        var added = await store.GetSecretAsync(invitation, default);
+        Assert.False(added.IsError);
+        Assert.True(added.Value.Length >= 32);
+        await PlatformSeeder.BootstrapHostLocalSecretsAsync(store, options, default);
+        before[invitation] = added.Value;
+        var after = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(path))!;
+        Assert.Equal(before.Count, after.Count);
+        Assert.All(before, pair => Assert.True(after[pair.Key] == pair.Value));
+    }
 
     [Fact]
     public async Task SimulationCredentialsAreIsolatedAndDisabledMetaTestDoesNotBlockServiceAuthentication()
@@ -27,6 +56,7 @@ public sealed class MessagingRegistrationTests(SharedPostgresFixture fixture) : 
             foreach (var name in new[]
             {
                 "identity--code-redemption--" + product + "-web-local",
+                "identity--product-invitation--" + product + "-web-local",
                 "identity--status-query--" + product,
                 "identity--product-signal--" + product,
             })

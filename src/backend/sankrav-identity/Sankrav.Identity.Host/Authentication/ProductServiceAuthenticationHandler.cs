@@ -11,7 +11,10 @@ using Sankrav.Identity.Domain.Enums;
 
 namespace Sankrav.Identity.Host.Authentication;
 
-public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions;
+public sealed class ProductServiceAuthenticationOptions : AuthenticationSchemeOptions
+{
+    public string[] InvitationClients { get; set; } = [];
+}
 
 public sealed class ProductServiceAuthenticationHandler(
     IOptionsMonitor<ProductServiceAuthenticationOptions> options,
@@ -23,6 +26,9 @@ public sealed class ProductServiceAuthenticationHandler(
 {
     public const string SchemeName = "ProductService";
     public const string StatusPolicy = "ProductStatusPolicy";
+    public const string InvitationPolicy = "ProductInvitationPolicy";
+    public const string InvitationClientClaim = "sankrav_invitation_client";
+    public const string InvitationPurposeValue = "product-invitation";
     public const string SignalPolicy = "ProductSignalPolicy";
     public const string ProductClaimType = "sankrav_product";
     public const string PurposeClaimType = "sankrav_service_purpose";
@@ -32,6 +38,10 @@ public sealed class ProductServiceAuthenticationHandler(
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        if (Request.Path.StartsWithSegments("/api/v1/invitations", StringComparison.OrdinalIgnoreCase))
+        {
+            return await AuthenticateInvitationAsync();
+        }
         var purpose = ResolveRequiredPurpose(Request.Path);
         if (purpose is null)
         {
@@ -89,6 +99,66 @@ public sealed class ProductServiceAuthenticationHandler(
         var identity = new ClaimsIdentity(claims, SchemeName);
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
         return AuthenticateResult.Success(ticket);
+    }
+
+    private async Task<AuthenticateResult> AuthenticateInvitationAsync()
+    {
+        const string denied = "Invalid invitation credential.";
+        if (Request.Headers["X-Sankrav-Client"] is not [string { Length: > 0 and <= 90 } clientId]
+            || Request.Headers.Authorization is not [string { Length: >= 39 and <= 2048 } header]
+            || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            || Request.Headers.ContainsKey(ServiceKeyHeaderName))
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+
+        if (!Options.InvitationClients.Contains(clientId, StringComparer.Ordinal))
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+
+        var ct = Context.RequestAborted;
+        var active = await registry.GetActiveClientsAsync(ct);
+        var enabled = active.Where(client => client is { IsConfidential: true, Disabled: false, Platform: "web" }
+            && Options.InvitationClients.Contains(client.ClientId, StringComparer.Ordinal))
+            .Select(client => client.ClientId)
+            .ToArray();
+        if (!enabled.Contains(clientId, StringComparer.Ordinal))
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+
+        // A bad credential can cause at most a lookup for the selected, registered invitation client.
+        // Only compare other enabled credentials after proving possession of the selected key.
+        var token = Encoding.UTF8.GetBytes(header[7..]);
+        if (!await MatchesInvitationAsync(clientId, token, ct))
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+        foreach (var candidate in enabled)
+        {
+            if (candidate != clientId && await MatchesInvitationAsync(candidate, token, ct))
+            {
+                return AuthenticateResult.Fail(denied);
+            }
+        }
+        var admission = await registry.FindForAdmissionAsync(clientId, ct);
+        if (admission is not { EmergencyStop: false, Registration: { Disabled: false, IsConfidential: true, Platform: "web" } client }
+            || client.ClientId != clientId)
+        {
+            return AuthenticateResult.Fail(denied);
+        }
+        var identity = new ClaimsIdentity(SchemeName);
+        identity.AddClaim(new Claim(ProductClaimType, client.Product));
+        identity.AddClaim(new Claim(InvitationClientClaim, client.ClientId));
+        identity.AddClaim(new Claim(PurposeClaimType, InvitationPurposeValue));
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
+    }
+
+    private async Task<bool> MatchesInvitationAsync(string client, byte[] token, CancellationToken ct)
+    {
+        var expected = await credentialCache.GetCredentialAsync(ServiceCredentialPurpose.ProductInvitation, client, ct);
+        return !expected.IsError && CryptographicOperations.FixedTimeEquals(token, Encoding.UTF8.GetBytes(expected.Value));
     }
 
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)

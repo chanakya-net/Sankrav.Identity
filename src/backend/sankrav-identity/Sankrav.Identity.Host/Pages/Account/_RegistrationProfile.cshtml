@@ -1,0 +1,18 @@
+@model AccountPage
+@inject IPortalLocalizer Localizer
+<div class="field">
+    <label for="create-name">@Model.T("create.name")</label>
+    <input id="create-name" name="name" maxlength="200" autocomplete="name" required />
+</div>
+<div class="field">
+    <label for="create-language">@Model.T("create.language")</label>
+    <div class="select-wrap">
+        <select id="create-language" name="language">
+            @foreach (var opt in Localizer.SupportedLocales)
+            {
+                <option value="@opt.Code" selected="@(string.Equals(opt.Code, Model.CurrentLocale, StringComparison.OrdinalIgnoreCase))">@opt.NativeName</option>
+            }
+        </select>
+        <span class="select-chevron" aria-hidden="true"><partial name="_AccountIcon" model="@("chevron-down")" /></span>
+    </div>
+</div>

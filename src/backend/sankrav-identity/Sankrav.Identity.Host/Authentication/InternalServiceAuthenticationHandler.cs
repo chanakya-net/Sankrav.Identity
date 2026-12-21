@@ -40,7 +40,7 @@ public sealed class InternalServiceCredentialCache(
         }
 
         var fresh = await credentials.GetCredentialAsync(purpose, principal, cancellationToken);
-        if (!fresh.IsError || fresh.FirstError.Code == Errors.KeyCustody.CredentialNotFoundCode)
+        if (!fresh.IsError || fresh.FirstError.Code is Errors.KeyCustody.CredentialNotFoundCode or Errors.KeyCustody.VaultAccessDeniedCode)
         {
             var lifetime = fresh.IsError ? TimeSpan.FromSeconds(5) : CacheTtl;
             _entries[key] = new CachedEntry(fresh, now.Add(lifetime), version);

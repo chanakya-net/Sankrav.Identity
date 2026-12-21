@@ -31,3 +31,13 @@ public sealed record CompleteIdentity(string TabSecret)
 {
     public override string ToString() => nameof(CompleteIdentity);
 }
+
+public interface IIdentityInvitationCompletion
+{
+    Task<IResult> CompleteInvitationAsync(HttpContext context, IdentityResult verified, InvitationHandoff handoff, CancellationToken ct);
+}
+
+public sealed record StartInvitation(string TabDigest, string Handoff)
+{
+    public override string ToString() => nameof(StartInvitation);
+}

@@ -27,6 +27,7 @@ public static class IdentityClientRegistration
         services.TryAddSingleton<IIdentityMessageValidator, IdentityMessageValidator>();
         services.TryAddScoped<IIdentityProtocolClient, IdentityProtocolClient>();
         services.TryAddScoped<IProductIdentityClient, ProductIdentityClient>();
+        services.TryAddScoped<IInvitationClient, ProductIdentityClient>();
         return services;
     }
 }

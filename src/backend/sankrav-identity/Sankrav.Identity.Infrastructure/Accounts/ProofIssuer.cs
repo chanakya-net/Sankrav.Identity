@@ -20,7 +20,7 @@ internal sealed class ProofIssuer(
     AccountLimits limits,
     IPortalLocalizer? localizer = null)
 {
-    private const string NewAccount = """
+    internal const string NewAccount = """
         WITH subject AS (
           INSERT INTO "AspNetUsers" ("Id","UserName","NormalizedUserName","EmailConfirmed","PhoneNumberConfirmed",
             "TwoFactorEnabled","LockoutEnabled","AccessFailedCount","SecurityStamp","ConcurrencyStamp",display_name,
@@ -43,7 +43,7 @@ internal sealed class ProofIssuer(
         ),
         """;
 
-    private const string InsertContact = """
+    internal const string InsertContact = """
         destination AS (
           INSERT INTO account_contact(id,actor,kind,original,normalized,notice,state)
           SELECT @contact,actor,@kind,@original,@value,@notice,'pending' FROM subject

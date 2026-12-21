@@ -26,7 +26,10 @@ internal sealed class IdentityHttp(IHttpClientFactory factory, IOptions<Identity
             if (!response.IsSuccessStatusCode)
             {
                 var code = await ReadErrorAsync(response, Math.Min(maxBytes, 4096), timeout.Token);
-                throw new IdentityClientException(code, (int)response.StatusCode);
+                throw new IdentityClientException(code, (int)response.StatusCode)
+                {
+                    RetryAfterSeconds = RetryDelay(response)
+                };
             }
             var body = await ReadBoundedAsync(response.Content, maxBytes, timeout.Token);
             if (response.StatusCode != HttpStatusCode.NoContent && response.Content.Headers.ContentType?.MediaType != "application/json")
@@ -52,6 +55,18 @@ internal sealed class IdentityHttp(IHttpClientFactory factory, IOptions<Identity
         {
             throw new IdentityClientException("unavailable");
         }
+    }
+
+    private static int? RetryDelay(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            || !response.Headers.TryGetValues("Retry-After", out var values)
+            || values.ToArray() is not [var value] || !RetryConditionHeaderValue.TryParse(value, out var retry))
+        {
+            return null;
+        }
+        var delay = retry.Delta ?? retry.Date - (response.Headers.Date ?? DateTimeOffset.UtcNow);
+        return delay.HasValue ? (int)Math.Clamp(Math.Ceiling(delay.Value.TotalSeconds), 1, 3600) : null;
     }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, int maxBytes, CancellationToken ct)

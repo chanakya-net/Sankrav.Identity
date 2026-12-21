@@ -7,6 +7,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Sankrav.Identity.AspNetCore" Version="[1.1.0-preview.4]" />
+    <PackageReference Include="Sankrav.Identity.AspNetCore" Version="[1.1.0-preview.6]" />
   </ItemGroup>
 </Project>

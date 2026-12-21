@@ -8,4 +8,5 @@ public enum ServiceCredentialPurpose
     PlatformAdmin = 3,
     TestSink = 4,
     ProductSignal = 5,
+    ProductInvitation = 6,
 }

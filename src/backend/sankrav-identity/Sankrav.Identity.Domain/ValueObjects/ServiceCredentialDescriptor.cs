@@ -33,6 +33,7 @@ public sealed record ServiceCredentialDescriptor(
             ServiceCredentialPurpose.PlatformAdmin => "platform-admin",
             ServiceCredentialPurpose.TestSink => "test-sink",
             ServiceCredentialPurpose.ProductSignal => "product-signal",
+            ServiceCredentialPurpose.ProductInvitation => "product-invitation",
             _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
         };
 

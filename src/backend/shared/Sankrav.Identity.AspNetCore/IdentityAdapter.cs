@@ -43,6 +43,10 @@ public static class IdentityAdapter
         }
         var web = app.MapGroup(prefix).AddEndpointFilter((context, next) => GuardAsync(context, next, false));
         web.MapPost("/start", (HttpContext http, IdentityBrowser flow) => flow.StartAsync(http));
+        if (settings.CredentialReferences.Invitations != null)
+        {
+            web.MapPost("/invitation", (HttpContext http, IdentityBrowser flow) => flow.StartInvitationAsync(http));
+        }
         web.MapGet("/callback", (HttpContext http, IdentityBrowser flow) => flow.CallbackAsync(http));
         web.MapPost("/complete", (HttpContext http, IdentityBrowser flow) => flow.CompleteAsync(http));
     }

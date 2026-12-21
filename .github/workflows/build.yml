@@ -50,6 +50,9 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run build
+      - name: Package the private console and verify its CSP entry point
+        run: |
+          docker build -f src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile -t identity-admin:ci .
 
   build_and_test:
     name: Build, test, coverage (>90%), plans, and contracts
@@ -60,6 +63,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Reserve space for isolated PostgreSQL databases and coverage
+        if: runner.environment == 'github-hosted'
+        run: |
+          # This Linux job runs no Android builds. Free the unused SDK before creating test databases.
+          df -h .
+          sudo rm -rf -- /usr/local/lib/android/sdk
+          df -h .
 
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
@@ -91,9 +102,6 @@ jobs:
         with:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Package the private console and verify its CSP entry point
-        run: |
-          docker build -f src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile -t identity-admin:ci .
       - name: Install the WebAuthn test browser
         run: bunx playwright install --with-deps chromium
 

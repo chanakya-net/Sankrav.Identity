@@ -1,0 +1,162 @@
+@page
+@model InvitationModel
+@{
+    ViewData["Title"] = Model.T("invitation.title");
+    ViewData["WideLayout"] = Model.Enrollment != null || Model.RecoveryCodes != null;
+}
+<form hidden id="invitation-open" method="post" asp-page-handler="Open">
+    <input type="hidden" name="ticket" />
+</form>
+@if (Model.Offer is not { } offer)
+{
+    <section class="auth-panel">
+        <div class="auth-body">
+            <p role="status">@Model.T(Model.Resent ? "invitation.resent" : "invitation.unavailable")</p>
+            <a class="btn-link" asp-page="/Account/SignIn">@Model.T("signin.title")</a>
+        </div>
+    </section>
+}
+else
+{
+    <p class="notice" data-masked-destination="@offer.MaskedEmail">@Model.TF("invitation.address", offer.ProductName, offer.MaskedEmail)</p>
+    @if (Model.RecoveryCodes is { } codes)
+    {
+        <section class="panel" data-recovery-codes="shown-once">
+            <div class="panel-head"><h2>@Model.T("security.mfa.recovery_heading")</h2></div>
+            <div class="panel-body">
+                <p class="notice notice-warn">@Model.T("security.mfa.recovery_warning")</p>
+                <ul class="code-grid">
+                    @foreach (var code in codes)
+                    {
+                        <li>@code</li>
+                    }
+                </ul>
+            </div>
+        </section>
+    }
+    else if (Model.Enrollment is { } setup)
+    {
+        <div class="personal-grid">
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>@Model.T("security.mfa.begin")</h2>
+                    <p class="panel-sub">@Model.T("security.mfa.scan")</p>
+                </div>
+                <div class="panel-body">
+                    <div class="qr-stage"><div class="qr-wrap">@Html.Raw(setup.InlineQrSvg)</div></div>
+                    <div class="setup-key-box">
+                        <span class="setup-key-label">@Model.T("security.mfa.manual_key")</span>
+                        <span class="mono" data-mfa-key="true">@setup.FormattedKey</span>
+                    </div>
+                </div>
+            </section>
+            <section class="panel">
+                <div class="panel-head"><h2>@Model.T("security.mfa.confirm")</h2></div>
+                <form method="post" asp-page-handler="Confirm" class="panel-form">
+                    <input type="hidden" name="correlation" value="@Model.Correlation" />
+                    <div class="panel-body">
+                        <div class="field">
+                            <label for="mfa-first-code">@Model.T("invitation.authenticator")</label>
+                            <input id="mfa-first-code" name="code" class="code-input" autocomplete="one-time-code"
+                                   inputmode="numeric" maxlength="12" required />
+                        </div>
+                    </div>
+                    <div class="panel-footer">
+                        <button type="submit">@Model.T("security.mfa.confirm")</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+    }
+    else if (Model.SignedIn)
+    {
+        @if (Model.NeedsSetup)
+        {
+            <form method="post" class="auth-form" asp-page-handler="Begin">
+                <input type="hidden" name="correlation" value="@Model.Correlation" />
+                <button type="submit">@Model.T("security.mfa.begin")</button>
+            </form>
+        }
+        else if (Model.Reconfirm)
+        {
+            <p class="notice">@Model.T("invitation.recheck")</p>
+        }
+        else if (!Model.Matching)
+        {
+            <p class="notice notice-warn">@Model.T("invitation.switch")</p>
+        }
+        <form method="post" class="auth-form" asp-page-handler="Switch">
+            <input type="hidden" name="correlation" value="@Model.Correlation" />
+            <button type="submit" class="@(Model.Reconfirm ? "" : "btn-secondary")">
+                @Model.T(Model.Reconfirm ? "invitation.confirm" : "invitation.switch_button")
+            </button>
+        </form>
+    }
+    else
+    {
+        <section class="auth-panel">
+            <div class="auth-body">
+                <details open="@(Model.ShowSignIn || offer.RegistrationComplete)">
+                    <summary>@Model.T("invitation.existing")</summary>
+                    @if (Model.ResetSent)
+                    {
+                        <p class="notice" role="status">@Model.T("forgot.sent")</p>
+                    }
+                    <form id="invitation-login" method="post" asp-page-handler="Login" class="auth-form">
+                        <input type="hidden" name="correlation" value="@Model.Correlation" />
+                        <div class="field">
+                            <label for="signin-password">@Model.T("signin.password")</label>
+                            <input id="signin-password" name="password" type="password" autocomplete="current-password" required />
+                        </div>
+                        <button type="submit">@Model.T("invitation.login")</button>
+                    </form>
+                    @if (Model.ShowPasskey)
+                    {
+                        <a class="btn-link btn-secondary" asp-page="/Account/Passkeys" asp-route-login="true"
+                           asp-route-returnUrl="@InvitationModel.PagePath">@Model.T("passkey.login")</a>
+                    }
+                    <form method="post" asp-page-handler="Forgot" class="auth-form">
+                        <input type="hidden" name="correlation" value="@Model.Correlation" />
+                        <button class="btn-secondary" type="submit">@Model.T("signin.forgot")</button>
+                    </form>
+                </details>
+                @if (!offer.RegistrationComplete)
+                {
+                    <div class="panel-divider"></div>
+                    <details open="@(!Model.ShowSignIn)">
+                        <summary>@Model.T("create.title")</summary>
+                        <form id="invitation-register" method="post" asp-page-handler="Register" class="auth-form">
+                            <input type="hidden" name="correlation" value="@Model.Correlation" />
+                            <partial name="_RegistrationProfile" model="Model" />
+                            <partial name="_RegistrationPassword" model="Model" />
+                            <label class="checkbox-label">
+                                <input type="checkbox" name="accepted" value="true" required />
+                                <span>@Model.T("create.policy")</span>
+                            </label>
+                            <div class="field">
+                                <label for="invitation-code">@Model.T("invitation.code")</label>
+                                <input id="invitation-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required />
+                            </div>
+                            <button type="submit">@Model.T("invitation.register")</button>
+                        </form>
+                    </details>
+                    <form method="post" asp-page-handler="Resend" class="auth-form">
+                        <input type="hidden" name="correlation" value="@Model.Correlation" />
+                        <button class="btn-secondary" type="submit">@Model.T("verify.resend")</button>
+                    </form>
+                }
+            </div>
+        </section>
+    }
+    @if (Model.RecoveryCodes != null || Model.Matching && !Model.NeedsSetup)
+    {
+        <form id="invitation-continue" method="post" asp-page-handler="Continue" class="auth-form">
+            <input type="hidden" name="correlation" value="@Model.Correlation" />
+            <button type="submit">@Model.TF("invitation.continue", offer.ProductName)</button>
+        </form>
+    }
+    <form method="post" asp-page-handler="Cancel" class="auth-form">
+        <input type="hidden" name="correlation" value="@Model.Correlation" />
+        <button type="submit" class="btn-secondary">@Model.T("continue.cancel")</button>
+    </form>
+}

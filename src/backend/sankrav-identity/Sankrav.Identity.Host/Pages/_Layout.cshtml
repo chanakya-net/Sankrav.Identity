@@ -33,6 +33,10 @@
     <meta name="theme-color" content="#f7f7f5" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    @if (currentPage == "/Account/Invitation")
+    {
+        <script src="/invitation.js"></script>
+    }
     <script src="/theme/ib-theme-startup.v1.js" data-app="identity-account" blocking="render"></script>
     <link rel="stylesheet" href="/theme/tokens.css" />
     <link rel="stylesheet" href="/theme/fonts.css" />

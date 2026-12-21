@@ -65,6 +65,7 @@ locals {
     [for p in local.event_delivery_products : "identity--status-query--${p}"],
     [for p in local.event_delivery_products : "identity--product-signal--${p}"],
     [for p in local.messaging_products : "identity--code-redemption--${p}-web-${var.environment}"],
+    [for p in local.messaging_products : "identity--product-invitation--${p}-web-${var.environment}"],
     var.host_extra_secret_names,
   ))
 
@@ -588,6 +589,13 @@ resource "azurerm_container_app" "host" {
         content {
           name  = "SessionsEvents__ApplicationReceivers__${env.key}"
           value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = { for i, product in local.messaging_products : tostring(i) => product }
+        content {
+          name  = "Invitations__Clients__${env.key}"
+          value = "${env.value}-web-${var.environment}"
         }
       }
       dynamic "env" {
