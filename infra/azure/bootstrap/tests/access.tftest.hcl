@@ -33,6 +33,7 @@ mock_provider "azurerm" {
 variables {
   subscription_id            = "00000000-0000-0000-0000-000000000000"
   state_storage_account_name = "stidentitytest"
+  owner_object_id            = "55555555-5555-5555-5555-555555555555"
 }
 
 run "github_trust_is_limited_to_main_and_the_approved_environment" {

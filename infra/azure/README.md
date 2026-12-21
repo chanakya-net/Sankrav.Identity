@@ -24,7 +24,8 @@ These steps create billable resources and change access.
 
 1. **Bootstrap.** Copy `terraform.tfvars.example` to `terraform.tfvars` in `bootstrap/` and fill it in. The state storage does
    not exist yet, so temporarily move `backend.tf` aside, run `tofu init` and `tofu apply`, put the file back, then run
-   `tofu init -migrate-state`.
+   `tofu init -migrate-state` with the resource group and storage account as `-backend-config` values. Azure can take a few
+   minutes to activate the owner's access to the state storage.
 2. **Database first.** In `envs/dev/`, apply with `-target=module.database`. This shows early whether Azure has
    capacity for the server size in Hyderabad.
 3. **Everything except the apps.** Apply with `initial_images` left empty.

@@ -82,3 +82,11 @@ resource "azurerm_role_assignment" "state" {
   role_definition_name = each.value.role
   principal_id         = azurerm_user_assigned_identity.github[each.value.identity].principal_id
 }
+
+# The storage account refuses account keys, and the Owner role alone cannot read or write blobs.
+resource "azurerm_role_assignment" "owner_state" {
+  scope                = azurerm_storage_account.state.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = var.owner_object_id
+  principal_type       = "User"
+}

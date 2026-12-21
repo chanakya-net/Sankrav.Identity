@@ -25,6 +25,11 @@ variable "state_storage_account_name" {
   }
 }
 
+variable "owner_object_id" {
+  description = "Microsoft Entra object ID of the person who applies this root and keeps its state. Supplied outside Git."
+  type        = string
+}
+
 variable "github_subject_prefix" {
   description = "Immutable GitHub OIDC subject prefix, so a renamed or recreated repository is not trusted."
   type        = string
