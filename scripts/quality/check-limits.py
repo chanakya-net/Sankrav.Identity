@@ -42,11 +42,11 @@ def build(folder, expected):
 
 
 def check(root):
-    inputs = [".editorconfig", "Directory.Build.props", "Directory.Build.targets", "global.json"]
+    inputs = [".editorconfig", "global.json", "src/backend/Directory.Build.props", "src/backend/Directory.Build.targets"]
     for item in [*inputs, "scripts/quality/SourceSizeAnalyzer.cs"]:
         (root / item).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / item, root / item)
-    folder = root / "tests" / "Example"
+    folder = root / "src" / "backend" / "tests" / "Example"
     folder.mkdir(parents=True)
     (folder / "Example.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>\n'

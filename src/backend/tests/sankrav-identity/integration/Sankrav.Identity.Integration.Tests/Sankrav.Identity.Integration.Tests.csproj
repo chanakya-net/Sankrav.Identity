@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1707;CA1852;xUnit1051</NoWarn>
+    <ThreadPoolMinThreads>32</ThreadPoolMinThreads>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../../shared/Sankrav.Identity.Client/Sankrav.Identity.Client.csproj" />
+    <ProjectReference Include="../../../../sankrav-identity/Sankrav.Identity.Publisher/Sankrav.Identity.Publisher.csproj" />
+    <ProjectReference Include="../../../../sankrav-identity/Sankrav.Identity.Admin/Sankrav.Identity.Admin.csproj" />
+    <ProjectReference Include="../../../../sankrav-identity/Sankrav.Identity.Host/Sankrav.Identity.Host.csproj" />
+    <ProjectReference Include="../../../../sankrav-identity/Sankrav.Identity.Worker/Sankrav.Identity.Worker.csproj" />
+    <ProjectReference Include="../../../../sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

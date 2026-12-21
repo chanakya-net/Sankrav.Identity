@@ -5,19 +5,10 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "package.json"
-      - "bun.lock"
-      - "eslint.config.mjs"
-      - "stylelint.config.mjs"
       - "docker-compose.admin.yml"
-      - "tests/**"
       - "scripts/**"
       - "infra/**"
       - "docker-compose.yml"
-      - "Sankrav.Identity.slnx"
-      - "Directory.Build.props"
-      - "Directory.Build.targets"
-      - "Directory.Packages.props"
       - "global.json"
       - ".config/dotnet-tools.json"
       - ".editorconfig"
@@ -46,10 +37,14 @@ jobs:
         with:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: src/frontend
       - run: python3 scripts/dev/sync-account-assets.py --check
       - run: bun run lint
+        working-directory: src/frontend
       - run: bun run test
+        working-directory: src/frontend
       - run: bun run build
+        working-directory: src/frontend
       - name: Package the private console and verify its CSP entry point
         run: |
           docker build -f src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile -t identity-admin:ci .
@@ -102,8 +97,10 @@ jobs:
         with:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: src/frontend
       - name: Install the WebAuthn test browser
         run: bunx playwright install --with-deps chromium
+        working-directory: src/frontend
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -113,10 +110,10 @@ jobs:
       - name: Restore tools and packages
         run: |
           dotnet tool restore
-          dotnet restore Sankrav.Identity.slnx
+          dotnet restore src/Sankrav.Identity.slnx
 
       - name: Build solution with analyzers (Release, warnings as errors)
-        run: dotnet build Sankrav.Identity.slnx --configuration Release --no-restore
+        run: dotnet build src/Sankrav.Identity.slnx --configuration Release --no-restore
 
       - name: Check remote soak reporting and stack cleanup offline
         run: |
@@ -134,7 +131,7 @@ jobs:
       - name: Run unit and Docker PostgreSQL integration tests with coverage
         run: |
           rm -rf TestResults
-          dotnet test --solution Sankrav.Identity.slnx --configuration Debug \
+          dotnet test --solution src/Sankrav.Identity.slnx --configuration Debug \
             -- --coverage --coverage-output-format cobertura --results-directory "${{ github.workspace }}/TestResults"
 
       - name: Enforce >= 90% code coverage gate
@@ -144,7 +141,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts/perf
-          dotnet run --project tests/backend/sankrav-identity/benchmarks/Sankrav.Identity.Benchmarks/Sankrav.Identity.Benchmarks.csproj \
+          dotnet run --project src/backend/tests/sankrav-identity/benchmarks/Sankrav.Identity.Benchmarks/Sankrav.Identity.Benchmarks.csproj \
             --configuration Release --no-build --no-restore | tee artifacts/perf/allocations.txt
 
       - name: Verify precompiled EF Core model is up to date
@@ -178,7 +175,7 @@ jobs:
           # Packing is the last consumer of the runner's .NET outputs. Docker builds from source.
           df -h .
           git clean -fdX -- ':(glob)src/backend/**/bin' ':(glob)src/backend/**/obj' \
-            ':(glob)tests/backend/**/bin' ':(glob)tests/backend/**/obj'
+            ':(glob)src/backend/tests/**/bin' ':(glob)src/backend/tests/**/obj'
           df -h .
 
       - name: Verify deployment images, migration replay, HTTPS edge and simulated delivery

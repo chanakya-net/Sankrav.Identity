@@ -27,7 +27,7 @@ def collect_report_paths(explicit_report: str | None) -> list[str]:
     if direct:
         return direct
 
-    return sorted(glob.glob("tests/**/TestResults/*.cobertura.xml", recursive=True))
+    return sorted(glob.glob("src/backend/tests/**/TestResults/*.cobertura.xml", recursive=True))
 
 
 def main() -> int:
@@ -35,7 +35,7 @@ def main() -> int:
     report_paths = collect_report_paths(args.report)
     if not report_paths:
         print(
-            "ERROR: No Cobertura XML report found under TestResults/merged/, TestResults/, or tests/**/TestResults/",
+            "ERROR: No Cobertura XML report found under TestResults/merged/, TestResults/, or src/backend/tests/**/TestResults/",
             file=sys.stderr,
         )
         return 2

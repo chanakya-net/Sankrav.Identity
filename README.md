@@ -1,61 +1,72 @@
-# Sankrav.Identity
+# Sankrav Identity
 
-Shared identity and sign-in service for Sankrav Retail and Sankrav Garage.
-Start with the [agent handoff](AGENT_HANDOFF.md) for the local workspace and implementation status.
+Sankrav Identity is the shared identity and sign-in service for Sankrav applications, including Retail and Garage. It gives customers one place to sign in and manage their account, and gives authorized operators a private console for administering the identity platform and connecting applications.
 
-Start new installations with [guided publishing](docs/publishing.md). Registration and activation run through the private console.
+## What it does
 
-See the [platform completion runbook](docs/platform-completion-runbook.md) for the new operator roles,
-managed registrations, recovery approval, case notices, passkeys, checkpoint verification and rollout gates.
+- **Sign-in and account management:** OpenID Connect sign-in, registration and email verification, password recovery, and a customer account portal.
+- **Account security:** Multifactor authentication, passkeys, recovery options, session management and sign-out.
+- **Application integration:** Confidential application registration, invitations, account status and lifecycle events for connected products.
+- **Operator administration:** Role-based access to users, applications, policies, operational settings and audit information.
+- **Guided application publishing:** Draft and review an application integration, check an approved server, stage it for testing and activate it after the required checks.
+- **Operations:** Database migrations, readiness checks, event delivery and tools for local maintenance and recovery.
 
-## Operator console and account portal
+The platform consists of .NET services backed by PostgreSQL, an Angular operator console and a customer portal hosted by Identity. The repository also contains shared .NET client libraries and contracts for integrating products.
 
-Use the [local operator guide](docs/identity-admin.md) for Angular setup, MFA, features and access boundaries.
-The operator console has its own ASP.NET Core host. Customer account management remains in Razor Pages.
-Run web checks from the repository root with Bun. Run the existing backend checks independently.
+## NuGet packages for product integration
 
-## Build rules
+Identity provides three .NET 11 packages for applications integrating with the service:
 
-Create projects under `src/` and `tests/`. Use the SDK in [global.json](global.json).
-[Directory.Build.props](Directory.Build.props) enables code style checks and warnings as errors.
-[Directory.Build.targets](Directory.Build.targets) compiles the [Roslyn analyzer](scripts/quality/SourceSizeAnalyzer.cs)
-with the SDK during a normal C# build. The analyzer stays in intermediate output. No global tool install is needed.
+- **`Sankrav.Identity.Contracts`** — Shared protocol models, versioned JSON schemas and conformance examples for Identity integrations.
+- **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
+- **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
 
-The [root EditorConfig](.editorconfig) makes all six diagnostics errors for handwritten C#, including tests.
+The package projects currently specify version `1.1.0-preview.9`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been published to a feed.
 
-| Diagnostic | Inclusive limit |
-| --- | --- |
-| IB1001 | 140 characters per line, excluding lines containing `://` |
-| IB1002 | 500 physical lines per file, including comments and blank lines |
-| IB1003 | 80 lines per method, constructor, operator, accessor or local function |
-| IB1004 | 6 parameters per checked member |
-| IB1005 | 4 nested control-flow levels per checked member |
-| IB1006 | 500 lines per class or record class, summed across handwritten partial declarations in a compilation |
+## Run locally
 
-The first five checks come from IntelliBill (Sankrav.Retail, revision `dcf1cbec5`).
-Identity adds IB1006. Declaration spans include attributes, braces and internal comments.
-A trailing newline adds no extra file line. Generated code and paired EF scaffolds are excluded.
-Handwritten migrations remain in scope. Preserve the root configuration when adding nested project settings.
-The frontend and Android EditorConfig files provide editor defaults only. C# checks run on build.
-
-## Verify the rules
-
-Run these commands from the repository root with Python 3, Bash and the pinned SDK.
+For a fresh local installation, you need Docker with Compose, Python 3, Bash and OpenSSL. Run the following from the repository root:
 
 ```sh
-bash scripts/agents/check-agent-rules.sh
-python3 scripts/quality/check-limits.py
+bash scripts/dev/start-publishing.sh local
 ```
 
-The second command builds temporary fixtures, verifies exact diagnostics from deliberate violations
-and removes the fixtures. Once service projects exist, also build and test those projects.
+This builds and starts a separate `guided-local` Compose project, initializes the database and creates local certificates and operator credentials. It starts Identity and its console; it does not start or automatically connect Retail, Garage or another product.
 
-## Runtime performance invariants
+1. Open the operator console at [https://localhost:8543](https://localhost:8543/#/applications).
+2. Find the local operator ID and password in `.local-certs/guided-local/admin/login.txt`. A separate reviewer account is in `reviewer-login.txt` in the same directory.
+3. Generate the operator's one-time code with `python3 scripts/dev/operator-code.py --guided`; add `--reviewer` for the reviewer account.
+4. The local issuer is `https://accounts.sankrav.test:8443`. Configure local resolution for `accounts.sankrav.test` and trust the development CA in `.local-certs/guided-local/ca.pem` in your test environment. The local mail viewer is at [http://localhost:8125](http://localhost:8125).
 
-- **Precompiled EF Core model:** Runtime `IdentityDbContext` registrations must use the precompiled model
-  (`Persistence/Generated/CompiledModel/IdentityDbContextModel.Instance`). After any entity, configuration,
-  EF Core or Npgsql change, regenerate it with `bash scripts/db/regenerate-compiled-model.sh`.
-- **Pre-generated Wolverine handlers:** Container builds run `codegen write` and run in `TypeLoadMode.Static`
-  so Roslyn is never loaded at runtime inside the 256 MiB Host / 128 MiB Worker container limits.
-- **Test coverage gate:** Maintain >= 90% line coverage across every production assembly
-  (`python3 scripts/quality/check-coverage.py --min-total 90 --min-assembly 90`).
+Keep the generated credentials private. These certificates and services are for local development. The startup script also supports an isolated `lab` mode for automated testing. To stop the local services while retaining their data, run:
+
+```sh
+bash scripts/dev/start-publishing.sh local stop
+```
+
+## Use the platform
+
+Customers sign in through a connected application and can manage their account at the Identity host's `/Account` page. Operators sign in to the private console to manage accounts and review application integrations.
+
+To connect an application, open **Applications** in the console and create a draft. The product team must prepare its application adapter, domain and certificate evidence, and receiver endpoints. If its server is not listed, propose it under **Servers** for independent approval. A different operator reviews the application; the authorized operator can then run checks, publish it for testing and activate it after the required checks pass. A fresh local installation contains no connected product or preapproved server.
+
+## Develop and test
+
+The .NET SDK version is pinned in [global.json](global.json). From the repository root:
+
+```sh
+dotnet build src/Sankrav.Identity.slnx -c Release
+dotnet test --solution src/Sankrav.Identity.slnx -c Release
+```
+
+The integration tests use isolated PostgreSQL containers and require Docker. To install frontend dependencies and run the Angular checks, use Bun 1.4.5:
+
+```sh
+cd src/frontend
+bun install --frozen-lockfile --ignore-scripts
+bun run lint
+bun run test
+bun run build
+```
+
+Backend services and shared libraries are in `src/backend`, the console is in `src/frontend`, sample integration code is in `src/samples`, and backend tests and contract fixtures are in `src/tests`. Contributor rules are in [AGENTS.md](AGENTS.md). The `docs/` directory is maintained locally and is not included in Git checkouts; a local copy contains the detailed publishing and operations guides.

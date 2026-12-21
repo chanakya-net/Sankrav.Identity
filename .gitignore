@@ -16,12 +16,6 @@ artifacts/
 coverage/
 .terraform/
 
-# Local WhatsApp integration planning documents
-/docs/whatsapp-identity-integration/
-
-# Local Identity UI planning documents
-/docs/UI enhancement/
-
 # Angular and Bun build outputs
 node_modules/
 src/frontend/**/dist/
@@ -31,5 +25,5 @@ src/frontend/**/coverage/
 src/frontend/**/playwright-report/
 src/frontend/**/test-results/
 
-# Local Identity platform completion plan
-/docs/Identity Platform Completion/
+# Local documentation
+/docs/
