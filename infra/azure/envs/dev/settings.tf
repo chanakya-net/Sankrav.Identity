@@ -1,0 +1,79 @@
+locals {
+  app_names = { host = "ca-id-host-dev", worker = "ca-id-worker-dev" }
+  job_names = { migrate = "caj-id-migrate-dev", switches = "caj-id-switches-dev" }
+
+  host_name = "${local.app_names.host}.${azurerm_container_app_environment.identity.default_domain}"
+  issuer    = "https://${local.host_name}"
+
+  # Same secret names as IntelliBill's vault. Each one is also the file name inside the Worker mount.
+  smtp_secrets = {
+    host     = "dotplus-smtp-host"
+    username = "dotplus-smtp-username"
+    password = "dotplus-smtp-password"
+    from     = "dotplus-smtp-from-email"
+  }
+  smtp_secret_names = values(local.smtp_secrets)
+  smtp_mount_path   = "/mnt/smtp"
+
+  # Each PostgreSQL role is linked to the Azure identity that uses it, so none has a password.
+  database_logins = {
+    host     = "identity_host_runtime"
+    worker   = "identity_worker_runtime"
+    migrator = "identity_deployer"
+  }
+  database_connections = {
+    for app, login in local.database_logins : app => join(";", [
+      "Host=${module.database.fqdn}",
+      "Port=5432",
+      "Database=${module.database.database_name}",
+      "Username=${login}",
+      "SSL Mode=VerifyFull",
+    ])
+  }
+
+  common_settings = {
+    for app, identity in azurerm_user_assigned_identity.app : app => {
+      ASPNETCORE_ENVIRONMENT                 = "Production"
+      AZURE_CLIENT_ID                        = identity.client_id
+      IdentityPlatform__UseEntraDatabaseAuth = "true"
+    }
+  }
+
+  host_settings = merge(
+    local.common_settings.host,
+    {
+      AllowedHosts                           = local.host_name
+      Accounts__BreachFile                   = var.blocked_password_file
+      ConnectionStrings__IdentityDb          = local.database_connections.host
+      IdentityPlatform__HostDbPoolMaxSize    = "10"
+      IdentityPlatform__IssuerUri            = local.issuer
+      SecretStore__ActiveDataProtectionKeyId = var.key_ids.data_protection
+      SecretStore__ActiveEncryptionKeyId     = var.key_ids.encryption
+      SecretStore__ActiveSigningKeyId        = var.key_ids.signing
+      SecretStore__KeyVaultUri               = module.key_vault.uri
+    },
+    { for index, cidr in var.trusted_proxy_cidrs : "IdentityPlatform__TrustedProxyCidrs__${index}" => cidr },
+  )
+
+  worker_settings = merge(local.common_settings.worker, {
+    ConnectionStrings__IdentityDb = local.database_connections.worker
+    # The built-in default marks messages as sent without sending them.
+    Delivery__ForwardToExternalSinks = "true"
+    Delivery__SmtpPasswordFile       = "${local.smtp_mount_path}/${local.smtp_secrets.password}"
+    Delivery__SmtpPort               = "587"
+    Delivery__SmtpSecurity           = "StartTls"
+    IdentityPlatform__IssuerUri      = local.issuer
+    SecretStore__KeyVaultUri         = module.key_vault.uri
+  })
+
+  worker_secret_settings = {
+    Delivery__FromAddress  = local.smtp_secrets.from
+    Delivery__SmtpHost     = local.smtp_secrets.host
+    Delivery__SmtpUsername = local.smtp_secrets.username
+  }
+
+  job_settings = merge(local.common_settings.migrator, {
+    IDENTITY_MIGRATIONS_CONNECTION  = local.database_connections.migrator
+    SecretStore__ActiveSigningKeyId = var.key_ids.signing
+  })
+}
