@@ -24,6 +24,8 @@ public sealed class SecurityModel(
     public string? StatusNotice { get; private set; }
     public string? ResumeAuthorization => SafeReturnUrl;
 
+    public bool OfferLocalExport => GuidedMfa && !SharedDeviceMode && ValidatedSession is { SessionMode: not SessionModes.Shared };
+
     public async Task<IActionResult> OnGetAsync(
         DateTimeOffset? beforeTime = null,
         Guid? beforeId = null,
@@ -37,7 +39,14 @@ public sealed class SecurityModel(
         var active = ValidatedSession;
         if (active is null)
         {
-            return RedirectToPage("/Account/SignIn");
+            return GuidedMfa && SafeReturnUrl is { } resume
+                ? LocalRedirect(resume)
+                : RedirectToPage("/Account/SignIn");
+        }
+
+        if (GuidedMfa)
+        {
+            return active.TwoFactorEnabled ? LocalRedirect(SafeReturnUrl!) : BeginSetup(active);
         }
 
         StatusNotice = notice;
@@ -93,9 +102,16 @@ public sealed class SecurityModel(
         var active = ValidatedSession;
         if (active is null)
         {
-            return RedirectToPage("/Account/SignIn");
+            return GuidedMfa && SafeReturnUrl is { } resume
+                ? LocalRedirect(resume)
+                : RedirectToPage("/Account/SignIn");
         }
 
+        return BeginSetup(active);
+    }
+
+    private IActionResult BeginSetup(AuthenticatedCookieState active)
+    {
         if (RequireFreshProofOrRedirect(SensitiveOperation.EnrollAuthenticator, "/Account/Security", "mfa-begin-button") is { } stepUp)
         {
             return stepUp;
@@ -106,8 +122,12 @@ public sealed class SecurityModel(
         PendingEnrollment = mfa.BeginEnrollment(label, PortalSettings.AuthenticatorIssuer);
         ProtectedEnrollmentToken = PortalProtectedTokens.ProtectEnrollmentState(
             HttpContext,
-            new PendingMfaEnroll(active.AccountId, active.SessionId, PendingEnrollment.SharedKeyBase32, clock.GetUtcNow().AddMinutes(15)));
-        ViewData["FocusTarget"] = "mfa-first-code";
+            new PendingMfaEnroll(active.AccountId, active.SessionId, PendingEnrollment.SharedKeyBase32, clock.GetUtcNow().AddMinutes(15)),
+            GuidedMfa ? SafeReturnUrl : null);
+        if (!GuidedMfa)
+        {
+            ViewData["FocusTarget"] = "mfa-first-code";
+        }
         return Page();
     }
 
@@ -123,7 +143,9 @@ public sealed class SecurityModel(
         var active = ValidatedSession;
         if (active is null)
         {
-            return RedirectToPage("/Account/SignIn");
+            return GuidedMfa && SafeReturnUrl is { } resume
+                ? LocalRedirect(resume)
+                : RedirectToPage("/Account/SignIn");
         }
 
         if (RequireFreshProofOrRedirect(SensitiveOperation.EnrollAuthenticator, "/Account/Security", "mfa-begin-button") is { } stepUp)
@@ -131,10 +153,14 @@ public sealed class SecurityModel(
             return stepUp;
         }
 
-        var pending = PortalProtectedTokens.UnprotectEnrollmentState(HttpContext, enrollmentToken, clock.GetUtcNow());
+        var pending = PortalProtectedTokens.UnprotectEnrollmentState(
+            HttpContext, enrollmentToken, clock.GetUtcNow(), GuidedMfa ? SafeReturnUrl : null);
         if (pending is null || pending.AccountId != active.AccountId || pending.SessionId != active.SessionId)
         {
-            await LoadOverviewAsync(active.AccountId);
+            if (!GuidedMfa)
+            {
+                await LoadOverviewAsync(active.AccountId);
+            }
             return Failure(Errors.Account.Restart);
         }
 

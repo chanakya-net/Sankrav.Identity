@@ -259,9 +259,15 @@ public sealed class VerifyAdditionalModel(
         return await CompleteStepUpAsync(active, ["Phone"], verified.Value.At);
     }
 
-    public IActionResult OnPostCancel()
+    public async Task<IActionResult> OnPostCancelAsync()
     {
         PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
+        await ResolveTrustedClientAsync(registry);
+        if (GuidedMfa && CancelRedirectUrl is { } destination)
+        {
+            return Redirect(destination);
+        }
+
         if (IsStepUp && PortalProtectedTokens.UnprotectStepUpTarget(HttpContext, Target, clock.GetUtcNow()) is { } target
             && Url.IsLocalUrl(target.ReturnPath))
         {

@@ -1,7 +1,10 @@
 @page
 @model SecurityModel
 @{
-    ViewData["Title"] = Model.T("security.title");
+    ViewData["EntryLayout"] = Model.GuidedMfa;
+    ViewData["Title"] = Model.T(Model.GuidedMfa
+        ? Model.ShownOnceRecoveryCodes is null ? "security.mfa.begin" : "security.mfa.enrolled"
+        : "security.title");
     ViewData["WideLayout"] = true;
 }
 
@@ -35,9 +38,23 @@ else if (Model.StatusNotice == "method_removed")
                     <li>@c</li>
                 }
             </ul>
+            @if (Model.OfferLocalExport)
+            {
+                <div class="recovery-actions">
+                    <button type="button" id="copy-recovery-codes" class="btn-secondary btn-compact"
+                            data-copied="@Model.T("security.recovery.copied")">@Model.T("security.recovery.copy")</button>
+                    <button type="button" id="download-recovery-codes" class="btn-secondary btn-compact"
+                            data-downloaded="@Model.T("security.recovery.downloaded")">@Model.T("security.recovery.download")</button>
+                </div>
+                <p id="export-status" role="status" class="field-hint" data-fallback="@Model.T("security.mfa.manual_copy")"></p>
+            }
         </div>
         <div class="panel-footer">
-            @if (Model.ResumeAuthorization is { } resume)
+            @if (Model.GuidedMfa && Model.ResumeAuthorization is { } guided)
+            {
+                <a class="btn-link" id="continue-product" href="@guided">@Model.TF("invitation.continue", Model.ProductDisplayName ?? "")</a>
+            }
+            else if (Model.ResumeAuthorization is { } resume)
             {
                 <a class="btn-link" href="@resume">@Model.T("security.title")</a>
             }
@@ -63,6 +80,12 @@ else if (Model.PendingEnrollment is { } pending)
                 <div class="setup-key-box">
                     <span class="setup-key-label">@Model.T("security.mfa.manual_key")</span>
                     <span class="mono" data-mfa-key="true">@pending.FormattedKey</span>
+                    @if (Model.OfferLocalExport)
+                    {
+                        <button id="copy-setup-key" class="btn-secondary btn-compact" type="button"
+                                data-copied="@Model.T("security.mfa.copied")">@Model.T("security.mfa.copy")</button>
+                        <p id="export-status" role="status" class="field-hint" data-fallback="@Model.T("security.mfa.manual_copy")"></p>
+                    }
                 </div>
             </div>
         </section>
@@ -81,11 +104,28 @@ else if (Model.PendingEnrollment is { } pending)
                     </div>
                 </div>
                 <div class="panel-footer panel-footer-between">
-                    <a class="btn-link btn-secondary" asp-page="/Account/Security">@Model.T("mfa.cancel")</a>
+                    @if (Model.GuidedMfa && Model.CancelRedirectUrl is { } cancel)
+                    {
+                        <a class="btn-link btn-secondary" data-cancel-link="true" href="@cancel">@Model.T("mfa.cancel")</a>
+                    }
+                    else
+                    {
+                        <a class="btn-link btn-secondary" asp-page="/Account/Security">@Model.T("mfa.cancel")</a>
+                    }
                     <button type="submit">@Model.T("security.mfa.confirm")</button>
                 </div>
             </form>
         </section>
+    </div>
+}
+else if (Model.GuidedMfa)
+{
+    <div class="panel-footer panel-footer-between">
+        @if (Model.CancelRedirectUrl is { } cancel)
+        {
+            <a class="btn-link btn-secondary" data-cancel-link="true" href="@cancel">@Model.T("mfa.cancel")</a>
+        }
+        <a class="btn-link" id="restart-enrollment" asp-page="/Account/Security" asp-route-returnUrl="@Model.ResumeAuthorization">@Model.T("verify.restart")</a>
     </div>
 }
 else if (Model.Overview is { } ov)

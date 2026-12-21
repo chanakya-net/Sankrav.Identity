@@ -585,6 +585,10 @@ resource "azurerm_container_app" "host" {
         name  = "AllowedHosts"
         value = local.host_allowed_hosts
       }
+      env {
+        name  = "Accounts__BoundEnrollmentClients__0"
+        value = "garage-web-${var.environment}"
+      }
       dynamic "env" {
         for_each = { for i, product in local.invitation_products : tostring(i) => product }
         content {

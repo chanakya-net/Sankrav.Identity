@@ -29,6 +29,8 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
 
     public string? ProductDisplayName { get; protected set; }
     public string? CancelRedirectUrl { get; protected set; }
+    public bool GuidedMfa { get; private set; }
+    public bool BoundEnrollment { get; private set; }
     public bool SharedDeviceMode { get; protected set; }
 
     public AuthenticatedCookieState? ValidatedSession =>
@@ -115,6 +117,8 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             HttpContext.Items[SecurityHeadersMiddleware.OidcFormActionOriginItemKey] =
                 targetUri.GetLeftPart(UriPartial.Authority);
             var state = parsed.TryGetValue("state", out var stateValues) ? stateValues.FirstOrDefault() : null;
+            GuidedMfa = OidcReauthChallenge.Guided(parsed);
+            BoundEnrollment = client.IsConfidential && options.BoundEnrollmentClients.Contains(client.ClientId);
             CancelRedirectUrl = OidcReauthChallenge.BuildSafeCancelRedirectUrl(
                 client, redirectUri, state, OidcReauthChallenge.PinnedIssuer(HttpContext), cancelErrorCode);
         }
@@ -208,8 +212,13 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             return Failure(result.FirstError);
         }
 
+        if (request.BrowserBinding is { } binding && SafeReturnUrl is { } resume)
+        {
+            PortalProtectedTokens.SetRegistration(HttpContext, result.Value, resume, binding, options.CodeSeconds);
+        }
+
         var normalizedMode = SharedDeviceMode ? SessionModes.Shared : SessionModes.Normalize(sessionMode);
-        if (normalizedMode == SessionModes.Shared)
+        if (normalizedMode == SessionModes.Shared || request.BrowserBinding != null)
         {
             PortalProtectedTokens.ClearResendState(HttpContext);
         }

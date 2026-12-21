@@ -85,22 +85,22 @@ public sealed class VerifyModel(
         Id = id;
         Purpose = purpose;
         SessionMode = SessionModes.Normalize(mode);
-        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        var client = await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(client) is { } blocked)
         {
             return blocked;
         }
         PopulateResendContext(purpose);
 
-        var recent = purpose == ProofPurpose.Change && ValidatedSession is { } active
-            ? new Application.Accounts.Authentication(
-                active.AccountId,
-                active.SecurityRevision,
-                active.Amr.Count > 0 ? active.Amr[0] : "password",
-                active.AuthTimeUtc,
-                SessionId: active.SessionId,
-                Language: active.AccountLanguage)
-            : null;
-        var proof = new Proof(id, purpose, value, recent);
+        var proof = new Proof(id, purpose, value, Recent(purpose));
+        if (purpose == ProofPurpose.Enrollment && BoundEnrollment && SafeReturnUrl is { } continuation)
+        {
+            proof = proof with { BrowserBinding = PortalProtectedTokens.RegistrationBinding(HttpContext, id, continuation) };
+            if (proof.BrowserBinding is null)
+            {
+                return Failure(Domain.Common.Errors.Errors.Account.Restart);
+            }
+        }
 
         if (purpose == ProofPurpose.Reset)
         {
@@ -114,6 +114,12 @@ public sealed class VerifyModel(
         }
 
         PortalProtectedTokens.ClearResendState(HttpContext);
+        if (proof.BrowserBinding is not null)
+        {
+            PortalProtectedTokens.ClearRegistration(HttpContext, id);
+            // Only a single-use pending enrollment challenge can produce this result. Never trust the posted remember mode.
+            return await CompleteAsync(result.Value, SessionModes.Browser);
+        }
         if (purpose == ProofPurpose.Phone)
         {
             return await CompleteAsync(result.Value, SessionMode);
@@ -144,6 +150,17 @@ public sealed class VerifyModel(
         return Page();
     }
 
+    private Application.Accounts.Authentication? Recent(ProofPurpose purpose) =>
+        purpose == ProofPurpose.Change && ValidatedSession is { } active
+            ? new Application.Accounts.Authentication(
+                active.AccountId,
+                active.SecurityRevision,
+                active.Amr.Count > 0 ? active.Amr[0] : "password",
+                active.AuthTimeUtc,
+                SessionId: active.SessionId,
+                Language: active.AccountLanguage)
+            : null;
+
     private async Task<IActionResult> ResetPasswordAsync(Proof proof, string? password)
     {
         var reset = await Accounts.ResetAsync(proof, password ?? string.Empty, Origin, HttpContext.RequestAborted);
@@ -165,7 +182,8 @@ public sealed class VerifyModel(
     private PendingResendState? PopulateResendContext(ProofPurpose purpose)
     {
         var resend = PortalProtectedTokens.ReadResendState(HttpContext, clock.GetUtcNow());
-        var matches = resend is not null && string.Equals(resend.Purpose, purpose.ToString(), StringComparison.Ordinal);
+        var matches = !(purpose == ProofPurpose.Enrollment && BoundEnrollment) && resend is not null
+            && string.Equals(resend.Purpose, purpose.ToString(), StringComparison.Ordinal);
         // Never reflect untrusted ?masked= query text; read strictly from signed server state.
         MaskedDestination = matches ? resend!.MaskedDestination : null;
         CanResend = matches && !string.IsNullOrWhiteSpace(resend!.Destination);

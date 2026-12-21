@@ -35,3 +35,22 @@ recent MFA and is bound to the browser session. Ordinary sign-in allows Garage t
 
 Only the authenticated Garage web registration may offer up to seven days. Other products retain their
 24-hour limit. Offer-only cancellations outlive the corresponding maximum even after clock drift.
+
+## Guided verification and registration
+
+The preview.9 ASP.NET Core adapter accepts `requireMfa: true` for a single sign-in. Identity routes the
+request to enrollment, a second-factor challenge, or the existing verified session. Enrollment on a private
+device includes explicit local copy and text-download actions. On a shared device, write down the recovery
+codes privately. Refreshing or leaving that page loses the one-time display.
+
+Direct sign-in after email verification is off by default. The Host reads an exact list of confidential
+client IDs from `Accounts:BoundEnrollmentClients`. Local settings enable `garage-web-local`. The Identity
+OpenTofu deployment supplies `Accounts__BoundEnrollmentClients__0=garage-web-<environment>` for test and
+production. Other deployments must set the equivalent Host variable for their own registered client.
+A missing entry keeps the ordinary verification and sign-in screens. Invitation policy is independent.
+
+Enter the six-digit registration code in the browser that created the request. The code is tied to a
+short-lived secure cookie, its challenge and the original authorization request. It expires after
+`Accounts:CodeSeconds` (300 by default). The server keeps no plaintext password for resend. Choose
+**Start again** to create another code and submit a new password. If the Garage attempt itself has
+expired, return to Garage to start a fresh sign-in. Only a pending new account may use this continuation.

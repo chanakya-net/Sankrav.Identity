@@ -71,7 +71,18 @@
         </div>
         <nav class="auth-footer" aria-label="@Model.T("verify.title")">
             <a asp-page="/Account/SignIn" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("signin.title")</a>
-            <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("verify.edit")</a>
+            @if (Model.BoundEnrollment && Model.Purpose == ProofPurpose.Enrollment)
+            {
+                <a id="restart-registration" asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("verify.restart")</a>
+                @if (Model.CancelRedirectUrl is { } cancel)
+                {
+                    <a data-cancel-link="true" href="@cancel">@Model.TF("signin.cancel", Model.ProductDisplayName ?? "")</a>
+                }
+            }
+            else
+            {
+                <a asp-page="/Account/Create" asp-route-returnUrl="@Model.ReturnUrl">@Model.T("verify.edit")</a>
+            }
         </nav>
     }
 </section>

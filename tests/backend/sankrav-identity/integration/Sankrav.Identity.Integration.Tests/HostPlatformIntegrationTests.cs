@@ -41,6 +41,7 @@ internal sealed class IdentityHostFactory(
         builder.UseSetting("Invitations:Clients:0", "stub-web");
         builder.UseSetting("Invitations:Clients:1", "messages-sim-web-local");
         builder.UseSetting("Invitations:Clients:2", "garage-web-local");
+        builder.UseSetting("Accounts:BoundEnrollmentClients:0", "garage-web-local");
         builder.UseSetting("IdentityPlatform:ComponentName", "host");
         builder.UseSetting("IdentityPlatform:ExpectedMigrationId", expectedMigrationId);
         builder.UseSetting("IdentityPlatform:ReadinessCacheSeconds", "5");
