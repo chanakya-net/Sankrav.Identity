@@ -52,7 +52,7 @@ internal static class PortalProtectedTokens
         var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
             .CreateProtector(RegistrationPurpose, id.ToString("D"), resume);
         // Preserve independent attempts while bounding the size of subsequent request headers.
-        var prior = http.Request.Cookies.Keys.Where(k => k.StartsWith(RegistrationPrefix, StringComparison.Ordinal));
+        var prior = RegistrationCookies(http);
         foreach (var old in prior.SkipLast(3))
         {
             http.Response.Cookies.Delete(old, RegistrationOptions());
@@ -87,6 +87,20 @@ internal static class PortalProtectedTokens
         catch (CryptographicException)
         {
             return null;
+        }
+    }
+
+    private static IEnumerable<string> RegistrationCookies(HttpContext http) =>
+        http.Request.Cookies.Keys.Where(name => name.StartsWith(RegistrationPrefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(name.AsSpan(RegistrationPrefix.Length), "N", out _));
+
+    public static void ClearSignInState(HttpContext http)
+    {
+        ClearResendState(http);
+        ClearPendingMfaSignIn(http);
+        foreach (var name in RegistrationCookies(http))
+        {
+            http.Response.Cookies.Delete(name, RegistrationOptions());
         }
     }
 

@@ -76,8 +76,7 @@ public sealed class ContinueAsModel(
             _ = await sessions.SignOutSessionAsync(active.AccountId, active.SessionId, "switch_account", HttpContext.RequestAborted);
         }
 
-        Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
-        Authentication.PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
+        Authentication.PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         IdentityTelemetry.PortalContinueChoiceCounter.Add(
             1,

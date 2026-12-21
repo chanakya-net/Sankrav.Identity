@@ -242,6 +242,7 @@ public sealed class OidcProtocolController(
             }
         }
 
+        PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         if (request is not null && !string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
         {

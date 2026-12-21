@@ -312,8 +312,7 @@ public sealed class InvitationModel(
         {
             return Failure(ended.FirstError);
         }
-        PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
-        PortalProtectedTokens.ClearResendState(HttpContext);
+        PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         var next = new InvitationInteraction(_interaction!.Ticket, Deadline(_now.AddMinutes(15))) { PreferLogin = Reconfirm };
         next.Save(HttpContext);

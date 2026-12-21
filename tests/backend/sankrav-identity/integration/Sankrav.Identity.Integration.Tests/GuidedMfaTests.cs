@@ -275,6 +275,34 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
         Assert.Equal(resume, result.Headers.Location?.OriginalString);
     }
 
+    [Theory]
+    [InlineData("/Account/SignIn?shared=true")]
+    [InlineData("/Account/SignIn?handler=Switch")]
+    [InlineData("/Account/ContinueAs?handler=Switch")]
+    public async Task SharedEntryAndAccountSwitchClearAllPendingRegistrationCookies(string destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        var secrets = Path.Combine(_temp, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: secrets);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, secrets, db.LatestMigrationId, new QueryCountInterceptor());
+        using var browser = OidcProtocolIntegrationTests.CreateBrowserClient(host);
+        var resume = AuthorizationUrl(StubOidcClient.CreatePkce(), false);
+        var first = await CreateAsync(browser, resume);
+        var second = await CreateAsync(browser, resume, "different@sankrav.test");
+        using var change = destination.Contains("handler=", StringComparison.Ordinal)
+            ? await SubmitAsync(browser, destination, second.Form, new() { ["returnUrl"] = resume })
+            : await browser.GetAsync(destination);
+        var deleted = change.Headers.GetValues("Set-Cookie")
+            .Where(c => c.StartsWith("__Host-sankrav-registration-", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, deleted.Count);
+        var accounts = host.Services.GetRequiredService<AccountSecrets>();
+        var code = await ReadChallengeCodeAsync(db.HostRuntimeConnectionString, accounts, first.Id);
+        using var result = await SubmitAsync(browser, "/Account/Verify", first.Form, VerifyFields(first.Id, code, resume));
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.Contains("restart-registration", await result.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     private sealed class EnrollmentClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
