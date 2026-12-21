@@ -58,6 +58,20 @@ public sealed class RequestedClaimsTests
             sut.Protocol.CreateAuthorizationAsync(new AuthorizationRequest("state", "nonce", SdkFixture.Verifier), default));
     }
 
+    [Fact]
+    public async Task MissingRequiredVerifiedEmailReturnsOnlyTheContactErrorAfterProofValidation()
+    {
+        using var sut = CreateSut();
+        sut.Configuration["RequireVerifiedEmail"] = "true";
+        sut.ReturnToken(sut.Sign(sut.Identity()));
+        var request = new CodeRedemption("code", "nonce", SdkFixture.Verifier);
+        var contact = await Assert.ThrowsAsync<IdentityClientException>(() => sut.Protocol.RedeemAsync(request, default));
+        Assert.Equal("contact_required", contact.Code);
+        var invalid = await Assert.ThrowsAsync<IdentityClientException>(() =>
+            sut.Protocol.RedeemAsync(request with { Nonce = "incorrect" }, default));
+        Assert.Equal("invalid_token", invalid.Code);
+    }
+
     [Theory]
     [InlineData("name", " ")]
     [InlineData("name", "person\r")]

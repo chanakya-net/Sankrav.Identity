@@ -211,7 +211,7 @@ public sealed class AdapterTests
     }
 
 
-    internal async Task<WebApplication> CreateSutAsync(bool profile = false)
+    internal async Task<WebApplication> CreateSutAsync(bool profile = false, IIdentityFailureCompletion? failure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -230,6 +230,11 @@ public sealed class AdapterTests
             section["Scopes:0"] = "openid";
             section["Scopes:1"] = "profile";
             section["Scopes:2"] = "email";
+        }
+        if (failure is not null)
+        {
+            section["RequireVerifiedEmail"] = "true";
+            builder.Services.AddSingleton(failure);
         }
         Register(builder.Services, section);
         SetUpProtocol();

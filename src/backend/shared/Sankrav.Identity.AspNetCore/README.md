@@ -17,3 +17,9 @@ signed-in operators, missing local offers and unresolved handoffs. Never fall ba
 enrollment for an unsuccessful invitation. Keep ordinary /auth/identity/start separate.
 
 The regular start endpoint accepts an optional `sharedDevice` boolean. True implies fresh authentication and requests a shared session. An invitation start resumes the specific session that proved the invitation with MFA at Identity. Starting a new session there would invalidate the one-use handoff. Profile and verified email claims are retained only in protected server-side evidence for explicitly configured scopes.
+
+Register `IIdentityFailureCompletion` to receive a normalized callback failure through the same protected,
+single-use completion as a successful sign-in. Only a correlated, unexpired attempt can reach this hook,
+after proving the tab secret. Valid error codes are `contact_required`, `identity`, `unavailable` and
+`mfa_enrollment`. No identity or invitation proof accompanies a failure. Consumers without this hook
+retain the existing error redirects. Invalid correlation always goes to the configured error page.

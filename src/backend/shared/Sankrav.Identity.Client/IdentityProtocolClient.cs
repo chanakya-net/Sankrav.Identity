@@ -88,6 +88,14 @@ internal sealed class IdentityProtocolClient(
         {
             throw new IdentityClientException("invalid_token");
         }
+        if (cfg.RequireVerifiedEmail && (string.IsNullOrWhiteSpace(facts.Email) || facts.EmailVerified != true))
+        {
+            throw new IdentityClientException("contact_required");
+        }
+        if (!ValidEmail(facts, cfg))
+        {
+            throw new IdentityClientException("invalid_token");
+        }
         return facts;
     }
 
@@ -101,8 +109,7 @@ internal sealed class IdentityProtocolClient(
         && cfg.RequiredMethods.All(method => facts.Amr.Contains(method, StringComparer.Ordinal))
         && facts.PhoneNumber is null && facts.PhoneNumberVerified is null
         && (facts.Name is null || cfg.Scopes.Contains("profile", StringComparer.Ordinal)
-            && TokenValidation.ValidText(facts.Name, 256) && !string.IsNullOrWhiteSpace(facts.Name))
-        && ValidEmail(facts, cfg);
+            && TokenValidation.ValidText(facts.Name, 256) && !string.IsNullOrWhiteSpace(facts.Name));
 
     private static bool ValidEmail(IdentityResult facts, IdentityClientOptions cfg)
     {

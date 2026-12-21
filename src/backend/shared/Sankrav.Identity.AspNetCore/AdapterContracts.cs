@@ -18,6 +18,12 @@ public interface IIdentityCompletion
     Task<IResult> CompleteAsync(HttpContext context, IdentityResult verified, string returnPage, CancellationToken ct);
 }
 
+/// <summary>Optional. Receives only a bounded error after a validated callback and single-use tab proof.</summary>
+public interface IIdentityFailureCompletion
+{
+    Task<IResult> CompleteFailureAsync(HttpContext context, string returnPage, string errorCode, CancellationToken ct);
+}
+
 /// <summary>Return true only after durable application or verified exact replay. False signals an integrity conflict.</summary>
 public interface IIdentityInbox
 {
