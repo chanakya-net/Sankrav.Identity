@@ -78,5 +78,3 @@ def prepare(args, product, dns, alternate):
             file.chmod(0o444)
         dest.chmod(0o555)
         dest.rename(folder)
-
-

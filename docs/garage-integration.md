@@ -32,3 +32,6 @@ for `garage-receiver-test.sankrav.com` or `garage-receiver.sankrav.com`. Confirm
 `/internal/identity/events` and `/internal/identity/backchannel-logout` are inaccessible publicly.
 Confirm the callback, invite and status flow before enabling real users. Invitation proof requires
 recent MFA and is bound to the browser session. Ordinary sign-in allows Garage to enforce MFA per role.
+
+Only the authenticated Garage web registration may offer up to seven days. Other products retain their
+24-hour limit. Offer-only cancellations outlive the corresponding maximum even after clock drift.

@@ -58,6 +58,35 @@ public sealed class InvitationConsumerTests(SharedPostgresFixture fixture) : IDi
     }
 
     [Fact]
+    public async Task OnlyGarageMayRegisterSevenDayOffersAndCancellationOutlivesTheWholeWindow()
+    {
+        var file = Path.Combine(_dir, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: file);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, file, db.LatestMigrationId, new QueryCountInterceptor());
+        using var garage = CreateSut(host, Garage);
+        using var messages = CreateSut(host, Messages);
+        var client = garage.GetRequiredService<IInvitationClient>();
+        var expiry = DateTimeOffset.UtcNow.AddDays(7);
+        var request = new RegisterInvitation(new(Guid.NewGuid(), 1, "workshop"), Email, expiry, "join");
+        await DeniedAsync(() => messages.GetRequiredService<IInvitationClient>().RegisterAsync(request, default));
+        await DeniedAsync(() => client.RegisterAsync(request with { Expires = expiry.AddMinutes(5) }, default));
+        var result = await client.RegisterAsync(request, default);
+        Assert.Equal("Queued", result.Delivery);
+        Assert.Equal(result, await client.RegisterAsync(request, default));
+
+        var late = request with { Offer = request.Offer with { InvitationId = Guid.NewGuid() } };
+        Assert.Equal("Cancelled", (await client.CancelOfferAsync(late.Offer, default)).Delivery);
+        Assert.Equal("Cancelled", (await client.RegisterAsync(late, default)).Delivery);
+        await using var connection = new NpgsqlConnection(db.DeployerConnectionString);
+        await connection.OpenAsync();
+        await using var query = connection.CreateCommand();
+        query.CommandText = "SELECT expires FROM identity_invitation_cancellation WHERE offer=@offer";
+        query.Parameters.AddWithValue("offer", late.Offer.InvitationId);
+        Assert.True(Assert.IsType<DateTime>(await query.ExecuteScalarAsync()) > expiry.UtcDateTime);
+    }
+
+    [Fact]
     public async Task TwoClientsResolveOnlyTheirOwnOfferAndOneUseHandoffForTheSameAccount()
     {
         var file = Path.Combine(_dir, "host.json");

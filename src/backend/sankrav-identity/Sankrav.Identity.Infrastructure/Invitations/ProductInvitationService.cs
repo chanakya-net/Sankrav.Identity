@@ -9,6 +9,12 @@ namespace Sankrav.Identity.Infrastructure.Invitations;
 
 internal sealed class ProductInvitationService(InvitationRepository repository, TimeProvider clock) : IProductInvitationService
 {
+    // Only the authenticated, registered Garage client may issue week-long workshop invitations.
+    private static TimeSpan OfferLifetime(string product, string clientId) =>
+        product == "garage" && clientId is "garage-web-local" or "garage-web-test" or "garage-web-production"
+            ? TimeSpan.FromDays(7)
+            : TimeSpan.FromDays(1);
+
     public async Task<InvitationStatus?> RegisterAsync(string product, string clientId, RegisterInvitation input, CancellationToken ct)
     {
         var target = repository.Email(input.Email);
@@ -24,7 +30,7 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         var now = clock.GetUtcNow();
         var expires = input.Expires.ToUniversalTime();
         // Preserve the product deadline. Only the upper bound for issuing an offer tolerates clock drift.
-        if (expires <= now || expires > now.AddHours(24).AddSeconds(60))
+        if (expires <= now || expires > now.Add(OfferLifetime(client.Product, client.ClientId)).AddSeconds(60))
         {
             return null;
         }
@@ -144,7 +150,7 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
             VALUES (@product,@client,@workspace,@offer,@version,@expires) ON CONFLICT DO NOTHING
             """;
         InvitationRepository.Bind(cmd, product, clientId, offer);
-        cmd.Parameters.AddWithValue("expires", clock.GetUtcNow().AddHours(25));
+        cmd.Parameters.AddWithValue("expires", clock.GetUtcNow().Add(OfferLifetime(product, clientId)).AddHours(1));
         await cmd.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
         return new InvitationStatus(offer, row?.Id ?? offer.InvitationId, "Cancelled");
