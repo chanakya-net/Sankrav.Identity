@@ -29,7 +29,7 @@ internal static class AdminRoutes
 
     private static async Task<IResult> ReadyAsync(NpgsqlDataSource database, OperatorDirectory directory, CancellationToken ct)
     {
-        await using var cmd = database.CreateCommand("SELECT 1 FROM admin.schema_migration WHERE version=3");
+        await using var cmd = database.CreateCommand("SELECT 1 FROM admin.schema_migration WHERE version=4");
         if (await cmd.ExecuteScalarAsync(ct) is null)
         {
             return Results.StatusCode(503);

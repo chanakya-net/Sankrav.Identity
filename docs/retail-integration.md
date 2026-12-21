@@ -4,6 +4,14 @@ The Retail API holds the confidential `retail-web-<environment>` registration fo
 Reseeding disables the old seed-owned public clients. Check any operator-managed records separately.
 Outside local development the web registration remains disabled until activation.
 
+## Upgrade order
+
+Provision the Retail secret names listed in the OpenTofu host and worker roles in Key Vault before
+applying the role assignments. Apply the Identity migration, update the expected migration setting
+to the latest migration ID and reseed. Run `scripts/db/admin-workspaces.sql` after `admin.sql` before
+starting the new operator build. Its readiness check requires the invitation history and grants.
+Keep the Retail registration disabled outside local development until the private receiver is ready.
+
 ## Local setup
 
 Use the existing local Identity CA or generate it with `bash scripts/dev/setup-local-https.sh` on

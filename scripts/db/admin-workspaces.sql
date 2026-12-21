@@ -55,7 +55,7 @@ GRANT SELECT, INSERT ON public.identity_session_lifetime_policy TO identity_admi
 GRANT USAGE, SELECT ON SEQUENCE public.identity_session_lifetime_policy_generation_seq TO identity_admin_runtime;
 GRANT SELECT, INSERT ON public.identity_session_policy_drafts TO identity_admin_runtime;
 GRANT UPDATE (approval_operation,approval_reason,approver_version) ON public.identity_session_policy_drafts TO identity_admin_runtime;
-INSERT INTO admin.schema_migration(version) VALUES (3) ON CONFLICT DO NOTHING;
+INSERT INTO admin.schema_migration(version) VALUES (3),(4) ON CONFLICT DO NOTHING;
 COMMIT;
 
 BEGIN;

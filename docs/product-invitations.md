@@ -15,7 +15,9 @@ The hosted Messaging clients are `messages-web-production`, `messages-sim-web-te
 Each product supplies the expiry of every offer. Identity checks new offers against the registration's
 maximum lifetime and refuses excessive durations. An identical retry uses the original offer even if the
 limit has since fallen. For an offer cancelled before delivery, Identity retains the refusal beyond the
-configured lifetime to cover clock drift. The initial maximum is one day unless the seed supplies
+configured lifetime to cover clock drift. Known offers are also covered through their original expiry.
+An offer cancelled before registration has no recorded expiry. Its denial lasts through the maximum
+configurable window so a later increase cannot revive it. The initial maximum is one day unless the seed supplies
 `invitationDays`. Garage and Retail start at seven days. Reseeding preserves operator changes.
 See [operator instructions](identity-admin.md#invitation-limits) and [Retail setup](retail-integration.md).
 

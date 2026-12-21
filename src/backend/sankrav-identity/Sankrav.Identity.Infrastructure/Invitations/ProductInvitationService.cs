@@ -153,11 +153,19 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
             VALUES (@product,@client,@workspace,@offer,@version,@expires) ON CONFLICT DO NOTHING
             """;
         InvitationRepository.Bind(cmd, product, clientId, offer);
-        cmd.Parameters.AddWithValue("expires", clock.GetUtcNow().AddDays(client.InvitationDays).AddHours(1));
+        // For an unseen offer there is no original expiry to compare. A later cap increase
+        // must not admit a delayed request after the current shorter window has elapsed.
+        var now = clock.GetUtcNow();
+        var until = row == null
+            ? now.AddDays(Sankrav.Identity.Domain.Entities.ClientRegistration.MaxInvitationDays)
+            : MaxExpiry(now.AddDays(client.InvitationDays), row.Expires);
+        cmd.Parameters.AddWithValue("expires", until.AddHours(1));
         await cmd.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
         return new InvitationStatus(offer, row?.Id ?? offer.InvitationId, "Cancelled");
     }
+
+    private static DateTimeOffset MaxExpiry(DateTimeOffset limit, DateTimeOffset expiry) => limit < expiry ? expiry : limit;
 
     private static async Task CancelKnownAsync(NpgsqlConnection connection, InvitationRow row, CancellationToken ct)
     {

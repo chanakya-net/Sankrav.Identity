@@ -87,6 +87,33 @@ public sealed class InvitationConsumerTests(SharedPostgresFixture fixture) : IDi
     }
 
     [Fact]
+    public async Task ARegisteredWeekLongOfferResolvesAfterTheLimitDropsToOneDay()
+    {
+        var file = Path.Combine(_dir, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: file);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, file, db.LatestMigrationId, new QueryCountInterceptor());
+        await OidcProtocolIntegrationTests.EnrollVerifiedEmailUserAsync(host, db.HostRuntimeConnectionString, Email, "SDK Test");
+        using var enrollment = OidcProtocolIntegrationTests.CreateBrowserClient(host);
+        await PortalMfaAndSecurityIntegrationTests.SignInViaPortalAsync(enrollment, Email, "synthetic oidc phrase");
+        var codes = await PackagedClientInteroperabilityTests.EnrollAuthenticatorAsync(enrollment);
+        using var stub = CreateSut(host, Stub);
+        var consumer = stub.GetRequiredService<IInvitationClient>();
+        await using var connection = new NpgsqlConnection(db.DeployerConnectionString);
+        await connection.OpenAsync();
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE identity_client_registrations SET invitation_days=7 WHERE client_id='stub-web'";
+        await cmd.ExecuteNonQueryAsync();
+        var input = new RegisterInvitation(new(Guid.NewGuid(), 1, "shop"), Email, DateTimeOffset.UtcNow.AddDays(7), "join");
+        var first = await consumer.RegisterAsync(input, default);
+        cmd.CommandText = "UPDATE identity_client_registrations SET invitation_days=1 WHERE client_id='stub-web'";
+        await cmd.ExecuteNonQueryAsync();
+        var proof = await FinishAsync(host, db.HostRuntimeConnectionString, stub, first, codes[0]);
+        var result = await consumer.ResolveAsync(proof, default);
+        Assert.Equal(first.Offer, result.Invitation.Offer);
+    }
+
+    [Fact]
     public async Task TwoClientsResolveOnlyTheirOwnOfferAndOneUseHandoffForTheSameAccount()
     {
         var file = Path.Combine(_dir, "host.json");

@@ -46,6 +46,11 @@ public sealed class RegistrationInvitationLimitTests(SharedPostgresFixture fixtu
         var after = await RetailAsync(browser);
         Assert.Equal(14, after.GetProperty("invitationDays").GetInt32());
         Assert.Equal("Enabled", after.GetProperty("status").GetString());
+        var same = change with { OperationId = Guid.NewGuid(), Version = after.GetProperty("version").GetString()! };
+        await OperatorAdminTests.ProveAsync(app, browser, "applications.manage", same.OperationId, same.Intent);
+        var unchanged = await browser.PostAsJsonAsync(Route, same);
+        Assert.Equal(HttpStatusCode.BadRequest, unchanged.StatusCode);
+        Assert.Contains("invitation_limit_unchanged", await unchanged.Content.ReadAsStringAsync());
         var entry = Assert.Single(after.GetProperty("invitationHistory").EnumerateArray());
         Assert.Contains("operator · 7 → 14 · Longer window", entry.GetString());
         await using var connection = new NpgsqlConnection(app.Owner);
@@ -65,19 +70,27 @@ public sealed class RegistrationInvitationLimitTests(SharedPostgresFixture fixtu
     {
         await using var app = await new OperatorAdminTests(fixture).CreateSutAsync();
         await app.SqlAsync($"UPDATE admin.operator_account SET product_scopes=ARRAY['{scope}']");
-        if (!manage)
-        {
-            await app.SqlAsync("UPDATE admin.operator_account SET grants=ARRAY['applications.read']");
-        }
         using var browser = app.Browser();
         await OperatorAdminTests.StartAsync(browser);
         await OperatorAdminTests.LoginAsync(browser, app.Credentials());
         var change = new InvitationLimitChange(Guid.NewGuid(), Retail, "1", 14, "Longer window");
-        if (manage)
+        await OperatorAdminTests.ProveAsync(app, browser, "applications.manage", change.OperationId, change.Intent);
+        if (!manage)
         {
-            await OperatorAdminTests.ProveAsync(app, browser, "applications.manage", change.OperationId, change.Intent);
+            // Revoke after proof so a missing step-up cannot explain the refusal.
+            await app.SqlAsync("UPDATE admin.operator_account SET grants=ARRAY['applications.read']");
         }
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync(Route, change)).StatusCode);
+        await using var connection = new NpgsqlConnection(app.Owner);
+        await connection.OpenAsync();
+        await using var check = connection.CreateCommand();
+        check.CommandText = """
+            SELECT invitation_days = 7
+              AND NOT EXISTS(SELECT FROM admin.audit WHERE action='applications.invitation-limit')
+              AND NOT EXISTS(SELECT FROM admin.invitation_limit_history)
+            FROM identity_client_registrations WHERE client_id='retail-web-local'
+            """;
+        Assert.Equal(true, await check.ExecuteScalarAsync());
     }
 
     private static async Task<JsonElement> RetailAsync(HttpClient browser)
@@ -141,7 +154,7 @@ public sealed class RegistrationInvitationLimitTests(SharedPostgresFixture fixtu
             cancel.EnsureSuccessStatusCode();
             var response = await RegisterAsync(client, delayed);
             Assert.Equal("Cancelled", (await response.Content.ReadFromJsonAsync(ContractJson.Default.InvitationStatus))!.Delivery);
-            cmd.CommandText = "SELECT expires>now()+interval '14 days' FROM identity_invitation_cancellation";
+            cmd.CommandText = "SELECT expires>now()+interval '30 days' FROM identity_invitation_cancellation";
             Assert.Equal(true, await cmd.ExecuteScalarAsync());
         }
         finally

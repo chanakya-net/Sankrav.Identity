@@ -57,11 +57,16 @@ internal static class InvitationLimits
             return Results.StatusCode(403);
         }
 
+        if (previous == change.InvitationDays)
+        {
+            return Results.BadRequest(new { code = "invitation_limit_unchanged" });
+        }
+
         var now = clock.GetUtcNow();
         command.Parameters.Clear();
         command.CommandText = """
             UPDATE public.identity_client_registrations SET invitation_days=$1,updated_by=$2,updated_at_utc=$3
-            WHERE client_id=$4 AND xmin::text=$5 AND invitation_days<>$1
+            WHERE client_id=$4 AND xmin::text=$5
             RETURNING pg_notify('identity_client_registry_changed',client_id)
             """;
         command.Parameters.AddWithValue(change.InvitationDays);
