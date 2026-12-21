@@ -23,6 +23,7 @@ public sealed class IdentityClientOptions
     public string LogoutReturnPath { get; set; } = "/auth/identity/signed-out";
     public string[] Scopes { get; set; } = ["openid"];
     public string[] RequiredMethods { get; set; } = ["mfa"];
+    public bool RequireVerifiedEmail { get; set; }
     public int StatusFreshnessSeconds { get; set; } = 300;
     public IdentityCredentialReferences CredentialReferences { get; set; } = new();
 
@@ -37,7 +38,11 @@ public sealed class IdentityClientOptions
             return "Invalid issuer, origin or callback path.";
         }
         if (!Identifier(Product) || !Identifier(ClientId) || Scopes is null || RequiredMethods is null
-            || Scopes.Length != 1 || Scopes[0] != "openid" || RequiredMethods.Length is < 1 or > 8
+            || Scopes.Length is < 1 or > 3 || !Scopes.Contains("openid", StringComparer.Ordinal)
+            || Scopes.Any(scope => scope is not ("openid" or "profile" or "email"))
+            || Scopes.Distinct(StringComparer.Ordinal).Count() != Scopes.Length
+            || RequireVerifiedEmail && !Scopes.Contains("email", StringComparer.Ordinal)
+            || RequiredMethods.Length > 8
             || !RequiredMethods.All(Identifier) || StatusFreshnessSeconds is < 1 or > 300)
         {
             return "Invalid product, client, scope or authentication requirements.";

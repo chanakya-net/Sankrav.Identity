@@ -51,7 +51,7 @@ public sealed class MessagingRegistrationTests(SharedPostgresFixture fixture) : 
         var hostStore = new LocalFileSecretStore(Options.Create(new SecretStoreOptions { LocalStorePath = hostPath }));
         var workerStore = new LocalFileSecretStore(Options.Create(new SecretStoreOptions { LocalStorePath = workerPath }));
         var values = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var product in new[] { "messages-sim", "messages-metatest" })
+        foreach (var product in new[] { "messages-sim", "messages-metatest", "garage" })
         {
             foreach (var name in new[]
             {

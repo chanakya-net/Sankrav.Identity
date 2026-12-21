@@ -12,7 +12,7 @@ Version 1 provider contracts with negotiated version 2 extensions, packaged for 
 | Retail adapter | 1.0 | Pending phase 2 |
 | Garage adapter | 1.0 | Pending phase 3 |
 | Retail Android and Apple | 1.0 via Retail adapter | Pending phase 2 |
-| Garage Android | 1.0 via Garage adapter | Pending phase 3 |
+| Garage Android | Same confidential Garage server as web | No native registration |
 
 The WhatsApp Messaging integration targets the prerelease 1.1 package line on .NET 11. The .NET 10 target is unsupported. Local actual-Host evidence is in PackagedClientInteroperabilityTests, and Worker acknowledgement compatibility is in EventAcknowledgementContractTests. Hosted activation, actual installed package deployment and production TLS/key rotation rehearsals remain release gates.
 

@@ -314,16 +314,16 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
             db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor());
         using var factory = rootFactory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("OidcServer:ClientCacheMaxEntries", "2");
+            builder.UseSetting("OidcServer:ClientCacheMaxEntries", "3");
             builder.UseSetting("OidcServer:ClientCacheTtlSeconds", "1");
             builder.UseSetting("OidcServer:EnableRegistryNotifications", "false");
         });
         _ = factory.CreateClient();
 
         var cache = factory.Services.GetRequiredService<Infrastructure.Oidc.ClientRegistryCache>();
-        Assert.NotNull(await cache.FindByClientIdAsync("garage-android-local", default));
+        Assert.NotNull(await cache.FindByClientIdAsync("messages-sim-web-local", default));
         Assert.NotNull(await cache.FindByClientIdAsync("garage-web-local", default));
-        Assert.True(cache.CachedCount <= 2, $"Cache exceeded cap: {cache.CachedCount}");
+        Assert.True(cache.CachedCount <= 3, $"Cache exceeded cap: {cache.CachedCount}");
 
         await using (var conn = new NpgsqlConnection(db.DeployerConnectionString))
         {
@@ -338,12 +338,12 @@ public sealed class OidcSecurityAndKeyRotationTests(SharedPostgresFixture fixtur
         {
             await conn.OpenAsync();
             await using var cmd = new NpgsqlCommand(
-                "UPDATE public.identity_client_registrations SET admission_held=true WHERE client_id='garage-android-local'",
+                "UPDATE public.identity_client_registrations SET admission_held=true WHERE client_id='messages-sim-web-local'",
                 conn);
             Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
         }
 
-        var held = await cache.FindForAdmissionAsync("garage-android-local", default);
+        var held = await cache.FindForAdmissionAsync("messages-sim-web-local", default);
         Assert.NotNull(held);
         Assert.True(held.EmergencyStop);
         Assert.False(held.Registration.Disabled);

@@ -26,7 +26,10 @@ public interface IIdentityInbox
 }
 
 public sealed record IdentityWebRoutes(string[] ReturnPages, string CompletionPage, string ErrorPage);
-public sealed record StartIdentity(string TabDigest, string ReturnPage, bool ForceFresh = false);
+public sealed record StartIdentity(string TabDigest, string ReturnPage, bool ForceFresh = false)
+{
+    public bool SharedDevice { get; init; }
+}
 public sealed record CompleteIdentity(string TabSecret)
 {
     public override string ToString() => nameof(CompleteIdentity);

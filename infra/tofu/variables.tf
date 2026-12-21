@@ -106,7 +106,7 @@ variable "approved_egress_cidrs" {
 
 variable "product_egress_cidrs" {
   type        = list(string)
-  description = "Deployment-approved Worker-only receiver HTTPS CIDRs, including Messaging receiver networks (empty until approved)."
+  description = "Deployment-approved Worker-only receiver HTTPS CIDRs, including Garage and Messaging receiver networks (empty until approved)."
   default     = []
 }
 

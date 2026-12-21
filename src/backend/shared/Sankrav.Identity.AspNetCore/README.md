@@ -15,3 +15,5 @@ tab digest to /auth/identity/invitation with the usual antiforgery header. The S
 handoff to its protected attempt and requires the original tab on completion. Reject concurrent
 signed-in operators, missing local offers and unresolved handoffs. Never fall back to ordinary
 enrollment for an unsuccessful invitation. Keep ordinary /auth/identity/start separate.
+
+The regular start endpoint accepts an optional `sharedDevice` boolean. True implies fresh authentication and requests a shared session. An invitation start resumes the specific session that proved the invitation with MFA at Identity. Starting a new session there would invalidate the one-use handoff. Profile and verified email claims are retained only in protected server-side evidence for explicitly configured scopes.

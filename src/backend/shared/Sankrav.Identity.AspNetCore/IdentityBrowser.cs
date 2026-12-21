@@ -101,9 +101,12 @@ internal sealed class IdentityBrowser(
         var now = clock.GetUtcNow();
         var request = new Challenge(
             input.TabDigest, input.ReturnPage, RandomValue(), RandomValue(), Hash("state:" + handle), now.AddMinutes(5),
-            input.ForceFresh, invitation);
-        var uri = await protocol.CreateAuthorizationAsync(
-            new AuthorizationRequest(request.State, request.Nonce, request.Verifier, input.ForceFresh), http.RequestAborted);
+            input.ForceFresh || input.SharedDevice, invitation);
+        var authorization = new AuthorizationRequest(request.State, request.Nonce, request.Verifier, request.Fresh)
+        {
+            SharedDevice = input.SharedDevice
+        };
+        var uri = await protocol.CreateAuthorizationAsync(authorization, http.RequestAborted);
         await store.CreateAsync(Hash(handle), _protector.Protect(JsonSerializer.Serialize(request)), request.Until, http.RequestAborted);
         http.Response.Cookies.Append(Cookie, handle, Correlation());
         return Results.Ok(new { navigationUrl = uri.AbsoluteUri });
@@ -139,6 +142,10 @@ internal sealed class IdentityBrowser(
         {
             return Failed(http, "mfa_enrollment");
         }
+        if (options.Value.RequireVerifiedEmail && query["error"].ToString() == "contact_required" && !query.ContainsKey("code"))
+        {
+            return Failed(http, "contact_required");
+        }
         if (query.ContainsKey("error") || query["code"].ToString() is not { Length: > 0 and <= 4096 } code)
         {
             return Failed(http);
@@ -147,7 +154,7 @@ internal sealed class IdentityBrowser(
         {
             var minimum = request.Fresh ? request.Until.AddMinutes(-5) : (DateTimeOffset?)null;
             var result = await protocol.RedeemAsync(new CodeRedemption(code, request.Nonce, request.Verifier, minimum), ct);
-            var verified = result with { Email = null, EmailVerified = null, PhoneNumber = null, PhoneNumberVerified = null, Name = null };
+            var verified = ProjectClaims(result);
             var staged = clock.GetUtcNow();
             var until = new[] { staged.AddSeconds(120), request.Until, DateTimeOffset.FromUnixTimeSeconds(verified.Exp) }.Min();
             var evidence = new Evidence(request.Digest, request.ReturnPage, verified, until, request.Invitation);
@@ -166,6 +173,20 @@ internal sealed class IdentityBrowser(
             // A claimed code is never retried. All provider diagnostics stay off the browser redirect.
         }
         return Failed(http);
+    }
+
+    private IdentityResult ProjectClaims(IdentityResult result)
+    {
+        var scopes = options.Value.Scopes;
+        var email = scopes.Contains("email", StringComparer.Ordinal) && result.EmailVerified == true;
+        return result with
+        {
+            Email = email ? result.Email : null,
+            EmailVerified = email ? result.EmailVerified : null,
+            Name = scopes.Contains("profile", StringComparer.Ordinal) ? result.Name : null,
+            PhoneNumber = null,
+            PhoneNumberVerified = null
+        };
     }
 
     private IResult Failed(HttpContext http, string reason = "identity")

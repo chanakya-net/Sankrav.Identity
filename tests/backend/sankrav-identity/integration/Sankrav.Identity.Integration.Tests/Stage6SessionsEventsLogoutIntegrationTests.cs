@@ -330,7 +330,7 @@ public sealed class Stage6SessionsEventsLogoutIntegrationTests(SharedPostgresFix
                 map["retail.sankrav.test"] = existingRetail;
             }
 
-            var garage = handler.Register("garage.sankrav.test", "garage", garageCred, Issuer);
+            var garage = handler.Register("garage-receiver.sankrav.test", "garage", garageCred, Issuer);
             workerDs = NpgsqlDataSource.Create(db.WorkerRuntimeConnectionString);
             keyCache = new WorkerEventSigningKeyCache(workerDs, new SecretStoreKeyMaterialProvider(workerStore), effectiveClock);
             epCache = new ProductEndpointCache(workerDs, effectiveClock);

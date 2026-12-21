@@ -9,6 +9,7 @@ public interface IIdentityCredentialSource
 
 public sealed record AuthorizationRequest(string State, string Nonce, string CodeVerifier, bool ForceFresh = false)
 {
+    public bool SharedDevice { get; init; }
     public override string ToString() => nameof(AuthorizationRequest);
 }
 
