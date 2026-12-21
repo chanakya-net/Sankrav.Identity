@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Sankrav.Identity.Host.Authentication;
@@ -45,21 +46,37 @@ internal static class PortalProtectedTokens
     private const string ResendPurpose = "Sankrav.Identity.Portal.Resend.v1";
 
     private const string RegistrationPrefix = "__Host-sankrav-registration-";
-    private const string RegistrationPurpose = "Sankrav.Identity.Portal.Registration.v1";
+    private const string RegistrationPurpose = "Sankrav.Identity.Portal.Registration.v2:";
 
-    public static void SetRegistration(HttpContext http, Guid id, string resume, string binding, int seconds)
+    internal sealed record RegistrationState(long Issued, string Continuation, string Binding, string? Masked)
     {
-        var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
-            .CreateProtector(RegistrationPurpose, id.ToString("D"), resume);
-        // Preserve independent attempts while bounding the size of subsequent request headers.
-        var prior = RegistrationCookies(http);
-        foreach (var old in prior.SkipLast(3))
+        public override string ToString() => nameof(RegistrationState);
+    }
+
+    public static void SetRegistration(HttpContext http, Guid id, string resume, string binding, int seconds, string? masked)
+    {
+        var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        // Browsers need not send cookies oldest first. Only trust the protected issuance time.
+        var prior = RegistrationCookies(http)
+            .OrderByDescending(name => ReadRegistration(http, name, now)?.Issued ?? 0)
+            .ThenBy(name => name, StringComparer.Ordinal);
+        foreach (var old in prior.Skip(3))
         {
             http.Response.Cookies.Delete(old, RegistrationOptions());
         }
+
         var cookie = RegistrationOptions();
         cookie.MaxAge = TimeSpan.FromSeconds(seconds);
-        http.Response.Cookies.Append(RegistrationPrefix + id.ToString("N"), protector.Protect(binding), cookie);
+        var name = RegistrationPrefix + id.ToString("N");
+        var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector(RegistrationPurpose + name);
+        var payload = string.Join('\n',
+            now.UtcTicks.ToString(CultureInfo.InvariantCulture),
+            now.AddSeconds(seconds).UtcTicks.ToString(CultureInfo.InvariantCulture),
+            ResumeHash(resume),
+            binding,
+            masked ?? "");
+        http.Response.Cookies.Append(name, protector.Protect(payload), cookie);
     }
 
     private static CookieOptions RegistrationOptions() =>
@@ -72,22 +89,29 @@ internal static class PortalProtectedTokens
             IsEssential = true,
         };
 
-    public static string? RegistrationBinding(HttpContext http, Guid id, string resume)
+    private static string ResumeHash(string resume) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resume)));
+
+    internal static RegistrationState? Registration(HttpContext http, Guid id, string resume, DateTimeOffset now)
     {
-        if (http.Request.Cookies[RegistrationPrefix + id.ToString("N")] is not { Length: > 0 and <= 512 } raw)
+        var registration = ReadRegistration(http, RegistrationPrefix + id.ToString("N"), now);
+        return registration?.Continuation == ResumeHash(resume) ? registration : null;
+    }
+
+    private static RegistrationState? ReadRegistration(HttpContext http, string name, DateTimeOffset now)
+    {
+        if (http.Request.Cookies[name] is not { Length: > 0 and <= 1536 } raw
+            || !TryUnprotect(http, RegistrationPurpose + name, raw, out var payload))
         {
             return null;
         }
 
-        try
-        {
-            return http.RequestServices.GetRequiredService<IDataProtectionProvider>()
-                .CreateProtector(RegistrationPurpose, id.ToString("D"), resume).Unprotect(raw);
-        }
-        catch (CryptographicException)
+        var fields = payload.Split('\n', 5);
+        if (fields.Length != 5 || !long.TryParse(fields[0], CultureInfo.InvariantCulture, out var issued)
+            || !long.TryParse(fields[1], CultureInfo.InvariantCulture, out var until) || until <= now.UtcTicks)
         {
             return null;
         }
+        return new RegistrationState(issued, fields[2], fields[3], fields[4].Length == 0 ? null : fields[4]);
     }
 
     private static IEnumerable<string> RegistrationCookies(HttpContext http) =>

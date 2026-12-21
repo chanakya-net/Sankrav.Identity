@@ -212,12 +212,13 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
             return Failure(result.FirstError);
         }
 
+        var normalizedMode = SharedDeviceMode ? SessionModes.Shared : SessionModes.Normalize(sessionMode);
         if (request.BrowserBinding is { } binding && SafeReturnUrl is { } resume)
         {
-            PortalProtectedTokens.SetRegistration(HttpContext, result.Value, resume, binding, options.CodeSeconds);
+            var mask = normalizedMode == SessionModes.Shared || maskedDestination == request.Destination.Trim() ? null : maskedDestination;
+            PortalProtectedTokens.SetRegistration(HttpContext, result.Value, resume, binding, options.CodeSeconds, mask);
         }
 
-        var normalizedMode = SharedDeviceMode ? SessionModes.Shared : SessionModes.Normalize(sessionMode);
         if (normalizedMode == SessionModes.Shared || request.BrowserBinding != null)
         {
             PortalProtectedTokens.ClearResendState(HttpContext);

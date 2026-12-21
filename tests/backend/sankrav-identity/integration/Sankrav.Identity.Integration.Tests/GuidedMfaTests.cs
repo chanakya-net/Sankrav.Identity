@@ -35,6 +35,8 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
         var (_, location) = await new StubOidcClient(browser).StartInteractiveAuthorizeAsync(authorize);
         var resume = ReturnUrl(location);
         var registration = await CreateAsync(browser, resume);
+        Assert.Equal(!shared, registration.Form.Contains("data-masked-destination", StringComparison.Ordinal));
+        Assert.DoesNotContain(Email, registration.Form, StringComparison.OrdinalIgnoreCase);
         var accounts = host.Services.GetRequiredService<AccountSecrets>();
         var code = await ReadChallengeCodeAsync(db.HostRuntimeConnectionString, accounts, registration.Id);
         var fields = VerifyFields(registration.Id, code, resume);
@@ -301,6 +303,53 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
         using var result = await SubmitAsync(browser, "/Account/Verify", first.Form, VerifyFields(first.Id, code, resume));
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         Assert.Contains("restart-registration", await result.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/connect/logout?client_id=garage-web-local")]
+    [InlineData("/Account/Devices?handler=SignOutHere")]
+    [InlineData("/Account/Devices?handler=SignOutEverywhere")]
+    public async Task ProviderSignOutRemovesPendingRegistrationCookies(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var secrets = Path.Combine(_temp, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: secrets);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, secrets, db.LatestMigrationId, new QueryCountInterceptor());
+        await OidcProtocolIntegrationTests.EnrollVerifiedEmailUserAsync(host, db.HostRuntimeConnectionString, Email, "Asha");
+        using var browser = OidcProtocolIntegrationTests.CreateBrowserClient(host);
+        await SignInViaPortalAsync(browser, Email, Password);
+        var resume = AuthorizationUrl(StubOidcClient.CreatePkce(), false);
+        var registration = await CreateAsync(browser, resume, "pending@sankrav.test");
+        var fields = new Dictionary<string, string> { ["confirmed"] = "true" };
+        using var result = path.StartsWith("/connect", StringComparison.Ordinal)
+            ? await browser.GetAsync(path)
+            : await SubmitAsync(browser, path, registration.Form, fields);
+        Assert.True((int)result.StatusCode is >= 200 and < 400);
+        var cookie = $"__Host-sankrav-registration-{registration.Id:N}=;";
+        Assert.Contains(result.Headers.GetValues("Set-Cookie"), c => c.StartsWith(cookie, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnlistedConfidentialClientRetainsLinkVerificationAndRequiresSeparateSignIn()
+    {
+        var secrets = Path.Combine(_temp, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: secrets);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, secrets, db.LatestMigrationId, new QueryCountInterceptor());
+        using var browser = OidcProtocolIntegrationTests.CreateBrowserClient(host);
+        var resume = StubOidcClient.BuildAuthorizeUrl(new AuthorizeParams(
+            "stub-web", "https://stub.sankrav.test/signin-callback", "openid", "state", "nonce", StubOidcClient.CreatePkce().Challenge));
+        var registration = await CreateAsync(browser, resume);
+        var data = host.Services.GetRequiredService<AccountSecrets>();
+        var link = await ReadChallengeLinkSecretAsync(db.HostRuntimeConnectionString, data, registration.Id);
+        Assert.NotEmpty(link);
+        using var verified = await SubmitAsync(
+            browser, "/Account/Verify", registration.Form, VerifyFields(registration.Id, link, resume));
+        Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        Assert.Contains("Sign in to continue", await verified.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        using var product = await browser.GetAsync(resume);
+        Assert.StartsWith("/Account/SignIn", product.Headers.Location?.OriginalString, StringComparison.Ordinal);
     }
 
     private sealed class EnrollmentClock : TimeProvider

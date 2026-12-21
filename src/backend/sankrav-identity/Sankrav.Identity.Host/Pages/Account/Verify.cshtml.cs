@@ -20,6 +20,7 @@ public sealed class VerifyModel(
     public string SessionMode { get; private set; } = SessionModes.Browser;
     public bool CanResend { get; private set; }
     public bool Complete { get; private set; }
+    private string? RegistrationBinding { get; set; }
 
     public async Task OnGetAsync(Guid id, ProofPurpose purpose, string? mode = null)
     {
@@ -93,9 +94,9 @@ public sealed class VerifyModel(
         PopulateResendContext(purpose);
 
         var proof = new Proof(id, purpose, value, Recent(purpose));
-        if (purpose == ProofPurpose.Enrollment && BoundEnrollment && SafeReturnUrl is { } continuation)
+        if (purpose == ProofPurpose.Enrollment && BoundEnrollment)
         {
-            proof = proof with { BrowserBinding = PortalProtectedTokens.RegistrationBinding(HttpContext, id, continuation) };
+            proof = proof with { BrowserBinding = RegistrationBinding };
             if (proof.BrowserBinding is null)
             {
                 return Failure(Domain.Common.Errors.Errors.Account.Restart);
@@ -181,9 +182,17 @@ public sealed class VerifyModel(
 
     private PendingResendState? PopulateResendContext(ProofPurpose purpose)
     {
-        var resend = PortalProtectedTokens.ReadResendState(HttpContext, clock.GetUtcNow());
-        var matches = !(purpose == ProofPurpose.Enrollment && BoundEnrollment) && resend is not null
-            && string.Equals(resend.Purpose, purpose.ToString(), StringComparison.Ordinal);
+        var now = clock.GetUtcNow();
+        if (purpose == ProofPurpose.Enrollment && BoundEnrollment && SafeReturnUrl is { } resume)
+        {
+            var state = PortalProtectedTokens.Registration(HttpContext, Id, resume, now);
+            RegistrationBinding = state?.Binding;
+            MaskedDestination = SharedDeviceMode ? null : state?.Masked;
+            return null;
+        }
+
+        var resend = PortalProtectedTokens.ReadResendState(HttpContext, now);
+        var matches = resend is not null && string.Equals(resend.Purpose, purpose.ToString(), StringComparison.Ordinal);
         // Never reflect untrusted ?masked= query text; read strictly from signed server state.
         MaskedDestination = matches ? resend!.MaskedDestination : null;
         CanResend = matches && !string.IsNullOrWhiteSpace(resend!.Destination);
