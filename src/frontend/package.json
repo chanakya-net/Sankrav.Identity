@@ -1,0 +1,28 @@
+{
+  "name": "sankrav.identity.web",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "identity-admin",
+    "shared/ui"
+  ],
+  "scripts": {
+    "build": "cd identity-admin && bun run build",
+    "test": "cd identity-admin && bun run test",
+    "format:check": "prettier --config config/.prettierrc.json --check identity-admin/src",
+    "lint": "cd ../.. && src/frontend/node_modules/.bin/eslint --config src/frontend/config/eslint.config.mjs \"src/frontend/**/*.{ts,mts,cts,html}\" --max-warnings=0 && src/frontend/node_modules/.bin/stylelint --config src/frontend/config/stylelint.config.mjs \"src/frontend/**/*.{scss,css}\" && node scripts/quality/check-web.mjs",
+    "test:admin-browser": "node identity-admin/tests/local-smoke.mjs"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.62.0",
+    "@types/bun": "1.4.5",
+    "angular-eslint": "^22.8.0",
+    "eslint": "^10.17.0",
+    "postcss-scss": "^4.0.9",
+    "stylelint": "^18.2.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

@@ -2,7 +2,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /app
 
-COPY ["global.json", ".editorconfig", "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "./"]
+COPY ["global.json", ".editorconfig", "./"]
+COPY ["src/backend/Directory.Build.props", "src/backend/Directory.Build.targets", "src/backend/Directory.Packages.props", "src/backend/"]
 COPY ["scripts/quality/SourceSizeAnalyzer.cs", "scripts/quality/"]
 COPY ["src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj", "src/backend/shared/Sankrav.Identity.Contracts/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Domain/Sankrav.Identity.Domain.csproj", "src/backend/sankrav-identity/Sankrav.Identity.Domain/"]

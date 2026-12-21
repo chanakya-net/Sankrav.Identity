@@ -1,0 +1,22 @@
+<Solution>
+  <Project Path="backend/shared/Sankrav.Identity.AspNetCore/Sankrav.Identity.AspNetCore.csproj" />
+  <Project Path="backend/shared/Sankrav.Identity.Client/Sankrav.Identity.Client.csproj" />
+  <Project Path="backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Domain/Sankrav.Identity.Domain.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Application/Sankrav.Identity.Application.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Infrastructure/Sankrav.Identity.Infrastructure.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Host/Sankrav.Identity.Host.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Publisher/Sankrav.Identity.Publisher.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Admin/Sankrav.Identity.Admin.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Worker/Sankrav.Identity.Worker.csproj" />
+  <Project Path="backend/sankrav-identity/Sankrav.Identity.Migrations/Sankrav.Identity.Migrations.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.AspNetCore.Unit.Tests/Sankrav.Identity.AspNetCore.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.Client.Unit.Tests/Sankrav.Identity.Client.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.Domain.Unit.Tests/Sankrav.Identity.Domain.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.Application.Unit.Tests/Sankrav.Identity.Application.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.Infrastructure.Unit.Tests/Sankrav.Identity.Infrastructure.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.Host.Unit.Tests/Sankrav.Identity.Host.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/unit/Sankrav.Identity.Worker.Unit.Tests/Sankrav.Identity.Worker.Unit.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/integration/Sankrav.Identity.Integration.Tests/Sankrav.Identity.Integration.Tests.csproj" />
+  <Project Path="backend/tests/sankrav-identity/benchmarks/Sankrav.Identity.Benchmarks/Sankrav.Identity.Benchmarks.csproj" />
+</Solution>

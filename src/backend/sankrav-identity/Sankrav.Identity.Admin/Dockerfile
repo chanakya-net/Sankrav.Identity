@@ -3,17 +3,18 @@ FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f1456
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /web
-COPY ["package.json", "bun.lock", "./"]
-COPY src/frontend/identity-admin/package.json src/frontend/identity-admin/
-COPY src/frontend/shared/ui/package.json src/frontend/shared/ui/
+COPY ["src/frontend/package.json", "src/frontend/bun.lock", "./"]
+COPY src/frontend/identity-admin/package.json identity-admin/
+COPY src/frontend/shared/ui/package.json shared/ui/
 RUN bun install --frozen-lockfile --ignore-scripts
-COPY src/frontend/ src/frontend/
-RUN bun run build && test -z "$(find src/frontend/identity-admin/dist/browser -name '*.map' -print -quit)"
+COPY src/frontend/ ./
+RUN bun run build && test -z "$(find identity-admin/dist/browser -name '*.map' -print -quit)"
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /app
 
-COPY ["global.json", ".editorconfig", "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "./"]
+COPY ["global.json", ".editorconfig", "./"]
+COPY ["src/backend/Directory.Build.props", "src/backend/Directory.Build.targets", "src/backend/Directory.Packages.props", "src/backend/"]
 COPY ["scripts/quality/SourceSizeAnalyzer.cs", "scripts/quality/"]
 COPY ["src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj", "src/backend/shared/Sankrav.Identity.Contracts/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Domain/Sankrav.Identity.Domain.csproj", "src/backend/sankrav-identity/Sankrav.Identity.Domain/"]
@@ -44,7 +45,7 @@ RUN rm -f /usr/bin/pebble \
     && chown $APP_UID:$APP_UID /operator-keys
 
 COPY --from=build /app/publish .
-COPY --from=web /web/src/frontend/identity-admin/dist/browser/ /app/wwwroot/
+COPY --from=web /web/identity-admin/dist/browser/ /app/wwwroot/
 RUN test -s /app/wwwroot/index.html && grep -q __CSP_NONCE__ /app/wwwroot/index.html
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
