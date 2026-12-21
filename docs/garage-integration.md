@@ -33,8 +33,8 @@ for `garage-receiver-test.sankrav.com` or `garage-receiver.sankrav.com`. Confirm
 Confirm the callback, invite and status flow before enabling real users. Invitation proof requires
 recent MFA and is bound to the browser session. Ordinary sign-in allows Garage to enforce MFA per role.
 
-Only the authenticated Garage web registration may offer up to seven days. Other products retain their
-24-hour limit. Offer-only cancellations outlive the corresponding maximum even after clock drift.
+Garage starts with a seven-day maximum for invitations. Operators can change this per registration in
+[Applications](identity-admin.md#invitation-limits). A cancellation outlives the configured maximum to allow for clock drift.
 
 ## Guided verification and registration
 
@@ -44,10 +44,11 @@ device includes explicit local copy and text-download actions. On a shared devic
 codes privately. Refreshing or leaving that page loses the one-time display.
 
 Direct sign-in after email verification is off by default. The Host reads an exact list of confidential
-client IDs from `Accounts:BoundEnrollmentClients`. Local settings enable `garage-web-local`. The Identity
-OpenTofu deployment supplies `Accounts__BoundEnrollmentClients__0=garage-web-<environment>` for test and
+client IDs from `Accounts:BoundEnrollmentClients`. Local settings include `garage-web-local` and
+`retail-web-local`. The Identity OpenTofu deployment supplies the corresponding IDs for test and
 production. Other deployments must set the equivalent Host variable for their own registered client.
-A missing entry keeps the ordinary verification and sign-in screens. Invitation policy is independent.
+A missing entry keeps the ordinary verification and sign-in screens. Only Retail requires a new sign-in
+after guided authenticator setup. Invitation policy is independent.
 
 Enter the six-digit registration code in the browser that created the request. The code is tied to a
 short-lived secure cookie, its challenge and the original authorization request. It expires after

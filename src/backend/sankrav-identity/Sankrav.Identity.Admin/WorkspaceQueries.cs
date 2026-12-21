@@ -12,9 +12,16 @@ internal static class WorkspaceQueries
                 'Authority ' || management_authority, 'Published revision ' || active_revision,
                 'Redirects ' || array_to_string(redirect_uris, ', '), 'Logout ' || array_to_string(logout_uris, ', '),
                 'Back-channel ' || backchannel_logout_uri, 'Events ' || event_endpoint_uri, 'Scopes ' || array_to_string(scopes, ', ')),
-            xmin::text,ARRAY[CASE WHEN disabled AND NOT service_retained_during_publication THEN 'enable' ELSE 'disable' END,
-                CASE WHEN admission_held THEN 'release' ELSE 'hold' END]
-        FROM identity_client_registrations ORDER BY product, client_id
+            xmin::text,CASE WHEN $1 THEN ARRAY[
+                CASE WHEN disabled AND NOT service_retained_during_publication THEN 'enable' ELSE 'disable' END,
+                CASE WHEN admission_held THEN 'release' ELSE 'hold' END,'invitation-limit']
+                ELSE ARRAY['invitation-limit'] END,
+            invitation_days,
+            ARRAY(SELECT concat(to_char(h.recorded AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI UTC'), ' · ', h.operator_name,
+                ' · ', h.previous_days, ' → ', h.new_days, ' · ', h.reason)
+                FROM admin.invitation_limit_history h WHERE h.client_id=r.client_id
+                ORDER BY h.recorded DESC LIMIT 10)
+        FROM identity_client_registrations r WHERE $1 OR product=ANY($2) ORDER BY product, client_id
         """;
 
     private const string Switches = """
@@ -63,7 +70,7 @@ internal static class WorkspaceQueries
         ) o ON true ORDER BY kind,target
         """;
 
-    internal static async Task<IResult> ReadAsync(NpgsqlDataSource db, string area, CancellationToken ct)
+    internal static async Task<IResult> ReadAsync(NpgsqlDataSource db, string area, OperatorContext actor, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand(area switch
         {
@@ -73,6 +80,11 @@ internal static class WorkspaceQueries
             "events" => Delivery,
             _ => throw new ArgumentOutOfRangeException(nameof(area))
         });
+        if (area == "applications")
+        {
+            cmd.Parameters.AddWithValue(actor.Global);
+            cmd.Parameters.AddWithValue(actor.ProductScopes);
+        }
         var items = new List<object>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
@@ -85,7 +97,9 @@ internal static class WorkspaceQueries
                 status = reader.GetString(3),
                 detail = reader.GetString(4),
                 version = reader.GetString(5),
-                actions = reader.GetFieldValue<string[]>(6)
+                actions = reader.GetFieldValue<string[]>(6),
+                invitationDays = area == "applications" ? reader.GetInt32(7) : (int?)null,
+                invitationHistory = area == "applications" ? reader.GetFieldValue<string[]>(8) : null
             });
         }
         return Results.Ok(new { items });

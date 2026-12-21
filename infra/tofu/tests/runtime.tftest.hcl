@@ -108,6 +108,22 @@ run "scale" {
       contains(local.worker_secret_names, "identity--event-delivery--messages") &&
       contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
       contains(local.host_secret_names, "identity--product-invitation--messages-web-production") &&
+      toset([for e in azurerm_container_app.host.template[0].container[0].env :
+        e.value if startswith(e.name, "Accounts__BoundEnrollmentClients__")
+      ]) == toset(["garage-web-production", "retail-web-production"]) &&
+      toset([for e in azurerm_container_app.host.template[0].container[0].env :
+        e.value if startswith(e.name, "Accounts__SignInAfterGuidedSetupClients__")
+      ]) == toset(["retail-web-production"]) &&
+      contains(local.host_secret_names, "identity--product-invitation--retail-web-production") &&
+      contains(local.host_secret_names, "identity--code-redemption--retail-web-production") &&
+      anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
+        startswith(e.name, "Invitations__Clients__") && e.value == "retail-web-production"
+      ]) &&
+      !anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
+        startswith(e.name, "SessionsEvents__ApplicationReceivers__") && e.value == "retail"
+      ]) &&
+      !contains(local.worker_secret_names, "identity--product-invitation--retail-web-production") &&
+      !contains(local.receipt_products, "retail") &&
       contains(local.host_secret_names, "identity--product-invitation--garage-web-production") &&
       contains(local.host_secret_names, "identity--code-redemption--garage-web-production") &&
       !contains(local.worker_secret_names, "identity--product-invitation--garage-web-production") &&
@@ -313,6 +329,22 @@ run "messaging_test_credentials" {
       contains(local.host_secret_names, "identity--code-redemption--messages-metatest-web-test") &&
       contains(local.host_secret_names, "identity--product-invitation--messages-metatest-web-test") &&
       contains(local.host_secret_names, "identity--product-invitation--messages-sim-web-test") &&
+      toset([for e in azurerm_container_app.host.template[0].container[0].env :
+        e.value if startswith(e.name, "Accounts__BoundEnrollmentClients__")
+      ]) == toset(["garage-web-test", "retail-web-test"]) &&
+      toset([for e in azurerm_container_app.host.template[0].container[0].env :
+        e.value if startswith(e.name, "Accounts__SignInAfterGuidedSetupClients__")
+      ]) == toset(["retail-web-test"]) &&
+      contains(local.host_secret_names, "identity--product-invitation--retail-web-test") &&
+      contains(local.host_secret_names, "identity--code-redemption--retail-web-test") &&
+      anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
+        startswith(e.name, "Invitations__Clients__") && e.value == "retail-web-test"
+      ]) &&
+      !anytrue([for e in azurerm_container_app.host.template[0].container[0].env :
+        startswith(e.name, "SessionsEvents__ApplicationReceivers__") && e.value == "retail"
+      ]) &&
+      !contains(local.worker_secret_names, "identity--product-invitation--retail-web-test") &&
+      !contains(local.receipt_products, "retail") &&
       contains(local.host_secret_names, "identity--product-invitation--garage-web-test") &&
       contains(local.host_secret_names, "identity--code-redemption--garage-web-test") &&
       !contains(local.worker_secret_names, "identity--product-invitation--garage-web-test") &&

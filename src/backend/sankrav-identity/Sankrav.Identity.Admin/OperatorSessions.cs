@@ -48,8 +48,10 @@ internal sealed class OperatorSessions(
         {
             return Results.Unauthorized();
         }
-        var grant = ctx.GetEndpoint()?.Metadata.GetMetadata<Grant>()?.Permission;
-        if (!service.Permitted(grant) || (!HttpMethods.IsGet(ctx.Request.Method) && !await service.ValidateAsync(ctx)))
+        var requirement = ctx.GetEndpoint()?.Metadata.GetMetadata<Grant>();
+        var grant = requirement?.Permission;
+        if (!service.Permitted(grant, requirement?.ProductScoped is true)
+            || (!HttpMethods.IsGet(ctx.Request.Method) && !await service.ValidateAsync(ctx)))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -75,9 +77,9 @@ internal sealed class OperatorSessions(
 
     private Task<bool> ValidateAsync(HttpContext ctx) => antiforgery.IsRequestValidAsync(ctx);
 
-    private bool Permitted(string? grant) => grant == SessionGrant
+    private bool Permitted(string? grant, bool productScoped) => grant == SessionGrant
         || (grant is not null && actor.Grants.Contains(grant)
-            && (actor.Global || grant == "users.read" || grant.StartsWith("sessions.", StringComparison.Ordinal)
+            && (actor.Global || productScoped || grant == "users.read" || grant.StartsWith("sessions.", StringComparison.Ordinal)
                 || grant.StartsWith("cases.", StringComparison.Ordinal)));
 
     private IResult Describe(HttpContext ctx) => Results.Ok(new

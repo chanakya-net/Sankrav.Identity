@@ -92,7 +92,9 @@ internal sealed class ClientRegistrationConfiguration : IEntityTypeConfiguration
 {
     public void Configure(EntityTypeBuilder<ClientRegistration> builder)
     {
-        builder.ToTable("identity_client_registrations");
+        builder.ToTable("identity_client_registrations", table => table.HasCheckConstraint(
+            "ck_registration_invitation_days", $"invitation_days BETWEEN 1 AND {ClientRegistration.MaxInvitationDays}"));
+        builder.Property(x => x.InvitationDays).HasColumnName("invitation_days").HasDefaultValue(1).IsRequired();
         builder.HasKey(x => x.ApplicationId);
         builder.Property(x => x.ApplicationId).HasColumnName("application_id").IsRequired();
         builder.Property(x => x.ClientId).HasColumnName("client_id").HasMaxLength(128).IsRequired();

@@ -118,6 +118,7 @@
   "security.mfa.confirm": "নিশ্চিত করে চালু করুন",
   "security.mfa.remove": "প্রমাণীকরণ অ্যাপ সরান",
   "security.mfa.recovery_heading": "রিকভারি কোড (শুধু একবার দেখানো)",
+  "security.mfa.sign_in_again": "রিকভারি কোডগুলি সংরক্ষণ করে এগিয়ে যান এবং আবার সাইন ইন করুন। আপনার প্রমাণীকরণ অ্যাপের নতুন কোড ব্যবহার করুন।",
   "security.mfa.recovery_warning": "এই ১০টি রিকভারি কোড নিরাপদে সংরক্ষণ করুন।",
   "security.mfa.recovery_remaining": "{0}টি অব্যবহৃত রিকভারি কোড বাকি আছে।",
   "security.mfa.recovery_regen": "নতুন রিকভারি কোড তৈরি করুন",

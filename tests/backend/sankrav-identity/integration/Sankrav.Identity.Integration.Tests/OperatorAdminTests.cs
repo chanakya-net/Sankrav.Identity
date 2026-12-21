@@ -251,7 +251,7 @@ public sealed partial class OperatorAdminTests(SharedPostgresFixture fixture)
         return await browser.PostAsJsonAsync(area, change);
     }
 
-    private static async Task ProveAsync(OperatorHost app, HttpClient browser, string grant, Guid operationId, string intent)
+    internal static async Task ProveAsync(OperatorHost app, HttpClient browser, string grant, Guid operationId, string intent)
     {
         // Advance the synthetic factor window without waiting thirty seconds per operation.
         await app.SqlAsync("UPDATE admin.last_factor SET step=step-1 WHERE operator_name='operator'");
@@ -289,9 +289,9 @@ public sealed partial class OperatorAdminTests(SharedPostgresFixture fixture)
         browser.DefaultRequestHeaders.Add("X-CSRF", value);
     }
 
-    internal async Task<OperatorHost> CreateSutAsync(bool readOnly = false)
+    internal async Task<OperatorHost> CreateSutAsync(bool readOnly = false, ProvisionedDatabase? database = null)
     {
-        var db = await fixture.CreateMigratedDatabaseAsync();
+        var db = database ?? await fixture.CreateMigratedDatabaseAsync();
         var source = new NpgsqlConnectionStringBuilder(fixture.AdminConnectionString) { Database = db.DatabaseName };
         await using var admin = new NpgsqlConnection(source.ConnectionString);
         await admin.OpenAsync();

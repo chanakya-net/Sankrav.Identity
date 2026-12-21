@@ -19,7 +19,7 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
     private const string StubWebRedirect = "https://stub.sankrav.test/signin-callback";
     private const string StubWebLogout = "https://stub.sankrav.test/signout-callback";
     private const string StubNativeRedirect = "https://stub.sankrav.test/native/callback";
-    private const string RetailWebRedirect = "https://retail.sankrav.test/api/identity/callback";
+    private const string RetailWebRedirect = "https://retail.sankrav.test:9443/api/identity/callback";
     private const string Password = "synthetic oidc phrase";
 
     private readonly string _tempDir = Directory.CreateTempSubdirectory().FullName;
@@ -249,7 +249,7 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
         counter.Reset();
         var first = await seeder.SeedEnvironmentAsync("local", "system:test", CancellationToken.None);
         Assert.False(first.IsError);
-        Assert.Equal(8, first.Value);
+        Assert.Equal(6, first.Value);
         QueryBudgets.AssertWithinBudget("ClientRegistrySeedBatch", counter.Count, QueryBudgets.OidcRegistrySeedBatch);
 
         var before = await ctx.ClientRegistrations

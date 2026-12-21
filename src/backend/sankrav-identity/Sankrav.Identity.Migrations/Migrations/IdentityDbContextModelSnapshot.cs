@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219192243_Stage6SessionsEventsLogout";
+    public override string LastMigrationId => "20261221111037_RegistrationInvitationLimit";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -430,6 +430,12 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(1024)")
                     .HasColumnName("event_endpoint_uri");
 
+                b.Property<int>("InvitationDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(1)
+                    .HasColumnName("invitation_days");
+
                 b.PrimitiveCollection<string[]>("KeyReferences")
                     .IsRequired()
                     .HasColumnType("text[]")
@@ -500,7 +506,10 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasDatabaseName("ux_identity_client_registrations_product_platform_env");
 
-                b.ToTable("identity_client_registrations");
+                b.ToTable("identity_client_registrations", t =>
+                    {
+                        t.HasCheckConstraint("ck_registration_invitation_days", "invitation_days BETWEEN 1 AND 30");
+                    });
             });
 
         modelBuilder.Entity("Sankrav.Identity.Domain.Entities.DeliveryMessage", b =>

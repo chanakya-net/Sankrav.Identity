@@ -171,6 +171,7 @@ public sealed class Stage6Round3DeliveryTests(SharedPostgresFixture fixture) : I
         var workerSecrets = Path.Combine(_tempDir, $"w-{Guid.NewGuid():N}.json");
         var db = await fixture.CreateMigratedDatabaseAsync(
             seedFixtures: true, hostSecretsPath: hostSecrets, workerSecretsPath: workerSecrets);
+        await SecondaryLogoutRegistration.AddAsync(db);
         var host = new IdentityHostFactory(
             db.HostRuntimeConnectionString, hostSecrets, db.LatestMigrationId, new QueryCountInterceptor());
         return (db, host, workerSecrets);
@@ -263,7 +264,7 @@ public sealed class Stage6Round3DeliveryTests(SharedPostgresFixture fixture) : I
         await conn.OpenAsync();
         const string sql = """
             UPDATE public.identity_client_registrations
-            SET backchannel_logout_uri = 'https://retail.sankrav.test/internal/identity/backchannel-logout'
+            SET backchannel_logout_uri = 'https://retail-receiver.sankrav.test/internal/identity/backchannel-logout'
             WHERE client_id = 'retail-android-local'
             """;
         await using var cmd = new NpgsqlCommand(sql, conn);

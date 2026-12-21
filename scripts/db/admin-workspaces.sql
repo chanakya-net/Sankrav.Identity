@@ -26,7 +26,13 @@ BEGIN;
 GRANT SELECT, INSERT ON public.identity_registration_drafts TO identity_admin_runtime;
 GRANT SELECT ON public.identity_registration_revisions, public.identity_registration_activations TO identity_admin_runtime;
 GRANT SELECT (draft_id,verified_at) ON public.identity_registration_verifications TO identity_admin_runtime;
-GRANT UPDATE (admission_held) ON public.identity_client_registrations TO identity_admin_runtime;
+CREATE TABLE IF NOT EXISTS admin.invitation_limit_history (
+  client_id text NOT NULL, operator_name text NOT NULL, previous_days integer NOT NULL,
+  new_days integer NOT NULL, reason text NOT NULL, recorded timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_invitation_limit_history ON admin.invitation_limit_history(client_id, recorded DESC);
+GRANT SELECT, INSERT ON admin.invitation_limit_history TO identity_admin_runtime;
+GRANT UPDATE (admission_held,invitation_days) ON public.identity_client_registrations TO identity_admin_runtime;
 GRANT UPDATE (approver, approver_version, approval_operation, approval_reason, approved_at)
     ON public.identity_registration_drafts TO identity_admin_runtime;
 COMMIT;
@@ -49,7 +55,7 @@ GRANT SELECT, INSERT ON public.identity_session_lifetime_policy TO identity_admi
 GRANT USAGE, SELECT ON SEQUENCE public.identity_session_lifetime_policy_generation_seq TO identity_admin_runtime;
 GRANT SELECT, INSERT ON public.identity_session_policy_drafts TO identity_admin_runtime;
 GRANT UPDATE (approval_operation,approval_reason,approver_version) ON public.identity_session_policy_drafts TO identity_admin_runtime;
-INSERT INTO admin.schema_migration(version) VALUES (3) ON CONFLICT DO NOTHING;
+INSERT INTO admin.schema_migration(version) VALUES (3),(4) ON CONFLICT DO NOTHING;
 COMMIT;
 
 BEGIN;

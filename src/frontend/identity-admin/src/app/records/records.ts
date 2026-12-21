@@ -34,6 +34,7 @@ export class Records implements OnChanges, OnDestroy {
   private readonly session = inject(Session);
   readonly area = input.required<Area>();
   readonly edit = signal<Change | null>(null);
+  readonly global = computed(() => this.session.current()?.productScopes?.includes('*'));
   readonly allowed = computed(() => this.session.can(this.area().key + '.manage'));
   readonly row = signal<Row | null>(null);
   readonly confirmed = signal(false);
@@ -104,12 +105,18 @@ export class Records implements OnChanges, OnDestroy {
   }
   private validate(cmd: Change | null) {
     if (!cmd || cmd.reason.trim().length < 4 || /@|:\/\//.test(cmd.reason)) return false;
+    if (cmd.action === 'invitation-limit') return this.validLimit(cmd.invitationDays);
     if (cmd.action === 'replay') return this.rangeValid(cmd) && this.replayReview.matches(cmd);
     if (cmd.action === 'register-next') {
       if (!/^(event|oidc):[a-zA-Z0-9_-]{1,64}$/.test(cmd.id)) return false;
       return !cmd.id.startsWith('event:') || publicKeyMatches(cmd.publicJwk, cmd.id.slice(6));
     }
     return cmd.action !== 'deny' || this.row()?.status !== 'Current' || Boolean(cmd.replacement?.trim());
+  }
+  private validLimit(days?: number) {
+    return (
+      days !== undefined && Number.isInteger(days) && days >= 1 && days <= 30 && days !== this.row()?.invitationDays
+    );
   }
   previewReplay() {
     const command = this.edit();

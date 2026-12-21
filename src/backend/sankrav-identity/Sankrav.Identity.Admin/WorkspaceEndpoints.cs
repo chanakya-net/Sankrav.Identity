@@ -18,12 +18,14 @@ internal static class WorkspaceEndpoints
 {
     internal static void Map(RouteGroupBuilder api)
     {
+        api.MapPost("/applications/invitation-limit", InvitationLimits.ChangeAsync)
+            .RequireGrant("applications.manage", productScoped: true);
         RegistrationDrafts.Map(api);
         SessionPolicyEndpoints.Map(api);
         foreach (var area in new[] { "applications", "settings", "keys", "events" })
         {
-            api.MapGet("/" + area, (NpgsqlDataSource db, CancellationToken ct) =>
-                WorkspaceQueries.ReadAsync(db, area, ct)).RequireGrant(area + ".read");
+            api.MapGet("/" + area, (NpgsqlDataSource db, OperatorContext actor, CancellationToken ct) =>
+                WorkspaceQueries.ReadAsync(db, area, actor, ct)).RequireGrant(area + ".read", productScoped: area == "applications");
             api.MapPost("/" + area, (PlatformChange command, OperatorContext actor,
                 NpgsqlDataSource db, TimeProvider clock, CancellationToken ct) =>
                 ApplyAsync(area, command, actor, db, clock, ct)).RequireGrant(area + ".manage");

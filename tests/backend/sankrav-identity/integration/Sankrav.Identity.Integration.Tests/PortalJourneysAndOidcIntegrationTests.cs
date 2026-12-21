@@ -16,7 +16,7 @@ public sealed class PortalJourneysAndOidcIntegrationTests(SharedPostgresFixture 
 {
     private const string Issuer = "https://accounts.sankrav.test";
     private const string StubWebRedirect = "https://stub.sankrav.test/signin-callback";
-    private const string RetailWebRedirect = "https://retail.sankrav.test/api/identity/callback";
+    private const string RetailWebRedirect = "https://retail.sankrav.test:9443/api/identity/callback";
     private const string GarageWebRedirect = "https://garage.sankrav.test/api/identity/callback";
     private const string Password = "synthetic portal mfa phrase";
     private static readonly string[] AllLocales =

@@ -59,3 +59,16 @@ Every change uses a reason, a fresh permission check, version guard and operatio
 - Use `dotnet build Sankrav.Identity.slnx -c Release` and `dotnet test --solution Sankrav.Identity.slnx`. The operator integration suite provisions isolated PostgreSQL databases. Do not exercise destructive actions against a shared account.
 - With a running local deployment, Chromium and the synthetic Alice customer fixture, run `bun run test:admin-browser`. Use `CHROMIUM_PATH` to select a local Chromium executable. This check consumes one code, checks the operator workspaces, exercises review without saving, checks responsive behavior and signs out its own session. Login and search create operator audit records.
 - Run `docker compose -p identity-operator -f docker-compose.admin.yml stop` to stop the console independently. Retain the data, audit, credentials, key rings and provider service. Reopen only with a schema-compatible build.
+
+## Invitation limits
+
+In **Applications**, expand a registration and select **Change invitation limit**. Enter a different
+whole number of days between 1 and 30 and a reason. Confirm the impact and supply a fresh operator
+code and password. This action requires `applications.manage` for that product. Use `applications.read`
+to inspect the current limit and recent changes. One operator can apply the change immediately.
+Sign-in stays enabled, existing offers keep their deadlines and the published addresses stay unchanged.
+
+The change and audit event commit together. To verify the change, expand the application again and
+check the time, operator, old and new values and reason. If another operator changed the record first,
+refresh and review the current value before trying again. The invitation allow-list is still configured
+by the Host deployment.
