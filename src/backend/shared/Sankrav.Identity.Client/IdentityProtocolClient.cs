@@ -35,6 +35,11 @@ internal sealed class IdentityProtocolClient(
         {
             message.AcrValues = string.Join(' ', cfg.RequiredMethods);
         }
+        if (request.RequireMfa)
+        {
+            message.AcrValues = string.Join(' ', cfg.RequiredMethods.Append("mfa").Distinct(StringComparer.Ordinal));
+            message.SetParameter("require_mfa", "true");
+        }
         if (cfg.RequireVerifiedEmail)
         {
             message.SetParameter("required_verified_email", "true");

@@ -23,3 +23,8 @@ single-use completion as a successful sign-in. Only a correlated, unexpired atte
 after proving the tab secret. Valid error codes are `contact_required`, `identity`, `unavailable` and
 `mfa_enrollment`. No identity or invitation proof accompanies a failure. Consumers without this hook
 retain the existing error redirects. Invalid correlation always goes to the configured error page.
+
+Set `requireMfa: true` on a regular browser start to request guided authenticator enrollment or a second
+factor for this attempt. The adapter binds this choice to protected state and independently checks that the
+result contains MFA and either TOTP or recovery evidence. Shared-device and forced-fresh flags are independent.
+The option defaults to false and is unavailable on invitation starts.

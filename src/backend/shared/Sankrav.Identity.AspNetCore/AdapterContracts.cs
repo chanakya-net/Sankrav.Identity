@@ -35,6 +35,7 @@ public sealed record IdentityWebRoutes(string[] ReturnPages, string CompletionPa
 public sealed record StartIdentity(string TabDigest, string ReturnPage, bool ForceFresh = false)
 {
     public bool SharedDevice { get; init; }
+    public bool RequireMfa { get; init; }
 }
 public sealed record CompleteIdentity(string TabSecret)
 {

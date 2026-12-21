@@ -59,6 +59,21 @@ public sealed class RequestedClaimsTests
     }
 
     [Fact]
+    public async Task GuidedMfaIsPerStartAndNeverDuplicatesOrWeakensConfiguredRequirements()
+    {
+        using var sut = CreateSut();
+        sut.Configuration["RequiredMethods:0"] = "password";
+        var basic = new AuthorizationRequest("state", "nonce", SdkFixture.Verifier);
+        var guided = await sut.Protocol.CreateAuthorizationAsync(basic with { RequireMfa = true }, default);
+        Assert.Contains("require_mfa=true", guided.Query);
+        Assert.Contains("acr_values=password%20mfa", guided.Query);
+        Assert.DoesNotContain("prompt=login", guided.Query);
+        var original = await sut.Protocol.CreateAuthorizationAsync(basic, default);
+        Assert.DoesNotContain("require_mfa", original.Query);
+        Assert.Contains("acr_values=password&", original.Query + "&");
+    }
+
+    [Fact]
     public async Task MissingRequiredVerifiedEmailReturnsOnlyTheContactErrorAfterProofValidation()
     {
         using var sut = CreateSut();

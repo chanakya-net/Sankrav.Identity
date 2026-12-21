@@ -22,7 +22,10 @@ internal sealed class IdentityBrowser(
 {
     private sealed record Challenge(
         string Digest, string ReturnPage, string Nonce, string Verifier, string State, DateTimeOffset Until, bool Fresh,
-        InvitationHandoff? Invitation);
+        InvitationHandoff? Invitation)
+    {
+        public bool RequireMfa { get; init; }
+    }
     private sealed record Evidence(
         string Digest, string ReturnPage, IdentityResult? Identity, DateTimeOffset Until, InvitationHandoff? Invitation, string? Error);
     private sealed record CompletionTicket(string Handle, string Digest, DateTimeOffset Until);
@@ -101,9 +104,13 @@ internal sealed class IdentityBrowser(
         var now = clock.GetUtcNow();
         var request = new Challenge(
             input.TabDigest, input.ReturnPage, RandomValue(), RandomValue(), Hash("state:" + handle), now.AddMinutes(5),
-            input.ForceFresh || input.SharedDevice, invitation);
+            input.ForceFresh || input.SharedDevice, invitation)
+        {
+            RequireMfa = input.RequireMfa
+        };
         var authorization = new AuthorizationRequest(request.State, request.Nonce, request.Verifier, request.Fresh)
         {
+            RequireMfa = request.RequireMfa,
             SharedDevice = input.SharedDevice
         };
         var uri = await protocol.CreateAuthorizationAsync(authorization, http.RequestAborted);
@@ -171,6 +178,10 @@ internal sealed class IdentityBrowser(
         if (options.Value.RequireVerifiedEmail && (result.EmailVerified != true || string.IsNullOrWhiteSpace(result.Email)))
         {
             return await FailureAsync(http, id, request, "contact_required", redemption: true);
+        }
+        if (request.RequireMfa && (!result.Amr.Contains("mfa") || !result.Amr.Any(method => method is "totp" or "recovery")))
+        {
+            return await FailureAsync(http, id, request, "mfa_enrollment");
         }
         return await StageAsync(http, id, request, ProjectClaims(result), null);
     }
