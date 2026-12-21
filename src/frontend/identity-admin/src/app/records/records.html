@@ -54,6 +54,23 @@
         <p>{{ target.value }} · {{ target.status }}</p>
         <p>{{ target.detail }}</p>
       }
+      @if (cmd.action === 'invitation-limit') {
+        <p>{{ 'invitationLimit.current' | transloco }} · {{ row()?.invitationDays }}</p>
+        <label>
+          {{ 'invitationLimit.next' | transloco }}
+          <input
+            #days
+            type="number"
+            required
+            min="1"
+            max="30"
+            step="1"
+            aria-describedby="days-help"
+            (input)="set({ invitationDays: days.valueAsNumber })"
+          />
+        </label>
+        <small id="days-help">{{ 'invitationLimit.range' | transloco }}</small>
+      }
       @if (cmd.action === 'register-next') {
         <label
           >Key ID<input
@@ -137,6 +154,17 @@
             ><span>{{ row.status }}</span>
           </summary>
           <p>{{ row.detail }}</p>
+          @if (row.invitationDays) {
+            <p>{{ 'invitationLimit.current' | transloco }} · {{ row.invitationDays }}</p>
+            @if (row.invitationHistory?.length) {
+              <h3>{{ 'invitationLimit.history' | transloco }}</h3>
+              <ul>
+                @for (entry of row.invitationHistory; track $index) {
+                  <li>{{ entry }}</li>
+                }
+              </ul>
+            }
+          }
           @if (area().key === 'settings' && !row.actions?.length) {
             <p>This setting can’t be changed in the console.</p>
           }
@@ -166,7 +194,7 @@
   }
 }
 
-@if (area().key === 'applications') {
+@if (area().key === 'applications' && global()) {
   <identity-registration-drafts />
 }
 

@@ -79,7 +79,9 @@ export class OperatorApi extends AdminApi {
   }
 
   update(area: Workspace, change: Change) {
-    return this.send<{ operationId: string }>(area, change);
+    const route =
+      area === 'applications' && change.action === 'invitation-limit' ? 'applications/invitation-limit' : area;
+    return this.send<{ operationId: string }>(route, change);
   }
   list(area: Workspace, cursor?: string) {
     return this.send<Listing>(area + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));

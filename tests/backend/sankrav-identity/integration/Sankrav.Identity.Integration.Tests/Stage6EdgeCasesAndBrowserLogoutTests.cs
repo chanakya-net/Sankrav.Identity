@@ -18,8 +18,8 @@ namespace Sankrav.Identity.Integration.Tests;
 [Collection(PostgresIntegrationGroup.Name)]
 public sealed class Stage6EdgeCasesAndBrowserLogoutTests(SharedPostgresFixture fixture) : IDisposable
 {
-    private const string RetailWebRedirect = "https://retail.sankrav.test/api/identity/callback";
-    private const string RetailWebLogout = "https://retail.sankrav.test/auth/logout-callback";
+    private const string RetailWebRedirect = "https://retail.sankrav.test:9443/api/identity/callback";
+    private const string RetailWebLogout = "https://retail.sankrav.test:9443/auth/logout-callback";
     private const string GarageWebRedirect = "https://garage.sankrav.test/api/identity/callback";
     private const string Password = "synthetic oidc phrase";
 

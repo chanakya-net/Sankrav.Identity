@@ -33,8 +33,8 @@ for `garage-receiver-test.sankrav.com` or `garage-receiver.sankrav.com`. Confirm
 Confirm the callback, invite and status flow before enabling real users. Invitation proof requires
 recent MFA and is bound to the browser session. Ordinary sign-in allows Garage to enforce MFA per role.
 
-Only the authenticated Garage web registration may offer up to seven days. Other products retain their
-24-hour limit. Offer-only cancellations outlive the corresponding maximum even after clock drift.
+Garage starts with a seven-day maximum for invitations. Operators can change this per registration in
+[Applications](identity-admin.md#invitation-limits). A cancellation outlives the configured maximum to allow for clock drift.
 
 ## Guided verification and registration
 

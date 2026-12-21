@@ -166,6 +166,7 @@ public sealed class Stage6Round7RemediationTests(SharedPostgresFixture fixture) 
         var workerSecrets = Path.Combine(_tempDir, $"w-{Guid.NewGuid():N}.json");
         var db = await fixture.CreateMigratedDatabaseAsync(
             seedFixtures: true, hostSecretsPath: hostSecrets, workerSecretsPath: workerSecrets);
+        await SecondaryLogoutRegistration.AddAsync(db);
         var host = new IdentityHostFactory(
             db.HostRuntimeConnectionString, hostSecrets, db.LatestMigrationId, new QueryCountInterceptor());
         return (db, host, workerSecrets);

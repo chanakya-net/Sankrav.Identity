@@ -25,7 +25,7 @@ public sealed partial class ClientRegistryCache(
     private const string SelectColumns = """
         application_id, client_id, product, platform, environment, client_type, display_name,
         redirect_uris, logout_uris, backchannel_logout_uri, event_endpoint_uri, scopes,
-        key_references, owner, disabled, updated_by, updated_at_utc, shared_device_default
+        key_references, owner, disabled, updated_by, updated_at_utc, shared_device_default, invitation_days
         """;
 
     private sealed record RegistrySnapshot(
@@ -71,7 +71,7 @@ public sealed partial class ClientRegistryCache(
         cmd.Parameters.AddWithValue("client_id", clientId.Trim());
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken)
-            ? new ClientAdmission(ReadRegistration(reader), reader.GetBoolean(18), reader.GetBoolean(19))
+            ? new ClientAdmission(ReadRegistration(reader), reader.GetBoolean(19), reader.GetBoolean(20))
             : null;
     }
 
@@ -264,7 +264,7 @@ public sealed partial class ClientRegistryCache(
                 var item = ReadRegistration(reader);
                 byClientId[item.ClientId] = item;
                 byAppId[item.ApplicationId] = item;
-                if (!item.Disabled || reader.GetBoolean(18))
+                if (!item.Disabled || reader.GetBoolean(19))
                 {
                     serviceClientIds.Add(item.ClientId);
                 }
@@ -334,7 +334,7 @@ public sealed partial class ClientRegistryCache(
             reader.GetBoolean(14),
             reader.GetString(15),
             reader.GetBoolean(17));
-        var created = ClientRegistration.Create(spec, reader.GetFieldValue<DateTimeOffset>(16));
+        var created = ClientRegistration.Create(spec, reader.GetFieldValue<DateTimeOffset>(16), reader.GetInt32(18));
         return created.IsError
             ? throw new InvalidOperationException($"Stored client registration '{spec.ClientId}' is invalid: {created.FirstError.Code}")
             : created.Value;

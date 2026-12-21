@@ -15,6 +15,20 @@ describe('Exact reviewed operator command intent', () => {
     expect(await accountIntent({ ...command, reason: 'Reviewed' })).not.toBe(await accountIntent(command));
   });
 
+  it('binds an invitation limit to the exact client and number of days', async () => {
+    const command: Change = {
+      operationId: 'aaaaaaaa-0000-0000-0000-000000000001',
+      id: 'retail-web-local',
+      action: 'invitation-limit',
+      reason: 'Longer window',
+      version: '15',
+      invitationDays: 14,
+    };
+    const original = await workspaceIntent('applications', command);
+    expect(await workspaceIntent('applications', { ...command, invitationDays: 3 })).not.toBe(original);
+    expect(await workspaceIntent('applications', { ...command, id: 'garage-web-local' })).not.toBe(original);
+  });
+
   it('binds every workspace field and distinguishes absent from empty', async () => {
     const command: Change = {
       operationId: 'aaaaaaaa-0000-0000-0000-000000000001',

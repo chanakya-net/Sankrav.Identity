@@ -20,7 +20,7 @@ public partial class ClientRegistrationEntityType
             "Sankrav.Identity.Domain.Entities.ClientRegistration",
             typeof(ClientRegistration),
             baseEntityType,
-            propertyCount: 19,
+            propertyCount: 20,
             unnamedIndexCount: 2,
             keyCount: 1);
 
@@ -99,6 +99,17 @@ public partial class ClientRegistrationEntityType
             maxLength: 1024);
         eventEndpointUri.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
         eventEndpointUri.AddAnnotation("Relational:ColumnName", "event_endpoint_uri");
+
+        var invitationDays = runtimeEntityType.AddProperty(
+            "InvitationDays",
+            typeof(int),
+            propertyInfo: typeof(ClientRegistration).GetProperty("InvitationDays", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(ClientRegistration).GetField("<InvitationDays>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            valueGenerated: ValueGenerated.OnAdd,
+            sentinel: 0);
+        invitationDays.AddAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+        invitationDays.AddAnnotation("Relational:ColumnName", "invitation_days");
+        invitationDays.AddAnnotation("Relational:DefaultValue", 1);
 
         var keyReferences = runtimeEntityType.AddProperty(
             "KeyReferences",

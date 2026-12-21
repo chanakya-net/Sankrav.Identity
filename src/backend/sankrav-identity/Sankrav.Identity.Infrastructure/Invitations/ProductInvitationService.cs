@@ -9,10 +9,6 @@ namespace Sankrav.Identity.Infrastructure.Invitations;
 
 internal sealed class ProductInvitationService(InvitationRepository repository, TimeProvider clock) : IProductInvitationService
 {
-    // Use the authenticated registration's product. Client identifiers are deployment-owned.
-    private static TimeSpan OfferLifetime(string product) =>
-        product == "garage" ? TimeSpan.FromDays(7) : TimeSpan.FromDays(1);
-
     public async Task<InvitationStatus?> RegisterAsync(string product, string clientId, RegisterInvitation input, CancellationToken ct)
     {
         var target = repository.Email(input.Email);
@@ -27,8 +23,7 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         await LockOfferAsync(connection, clientId, offer, ct);
         var now = clock.GetUtcNow();
         var expires = input.Expires.ToUniversalTime();
-        // Preserve the product deadline. Only the upper bound for issuing an offer tolerates clock drift.
-        if (expires <= now || expires > now.Add(OfferLifetime(client.Product)).AddSeconds(60))
+        if (expires <= now)
         {
             return null;
         }
@@ -38,6 +33,11 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
             return prior.Target.Normalized == target.Normalized
                 && prior.Expires.ToUnixTimeMilliseconds() == expires.ToUnixTimeMilliseconds()
                 ? prior.Status : null;
+        }
+        // An identical retry retains its original terms even after an operator lowers the cap.
+        if (expires > now.AddDays(client.InvitationDays).AddSeconds(60))
+        {
+            return null;
         }
         await using var cancelled = connection.CreateCommand();
         cancelled.CommandText = """
@@ -132,6 +132,11 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         InvitationReference offer,
         CancellationToken ct)
     {
+        var client = await repository.ClientAsync(product, clientId, ct);
+        if (client == null)
+        {
+            return null;
+        }
         await using var connection = await repository.Database.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
         await LockOfferAsync(connection, clientId, offer, ct);
@@ -148,7 +153,7 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
             VALUES (@product,@client,@workspace,@offer,@version,@expires) ON CONFLICT DO NOTHING
             """;
         InvitationRepository.Bind(cmd, product, clientId, offer);
-        cmd.Parameters.AddWithValue("expires", clock.GetUtcNow().Add(OfferLifetime(product)).AddHours(1));
+        cmd.Parameters.AddWithValue("expires", clock.GetUtcNow().AddDays(client.InvitationDays).AddHours(1));
         await cmd.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
         return new InvitationStatus(offer, row?.Id ?? offer.InvitationId, "Cancelled");

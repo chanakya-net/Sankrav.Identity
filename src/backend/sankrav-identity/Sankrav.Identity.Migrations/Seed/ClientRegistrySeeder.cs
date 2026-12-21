@@ -26,7 +26,8 @@ public sealed record ClientDefinitionRow(
     string[] KeyReferences,
     string Owner,
     bool Disabled,
-    bool SharedDeviceDefault = false);
+    bool SharedDeviceDefault = false,
+    int InvitationDays = 1);
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(ClientDefinitionRow[]))]
@@ -61,11 +62,12 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             @key_ref_arrays::jsonb[],
             @owners::text[],
             @disabled_flags::boolean[],
-            @shared_device_flags::boolean[]
+            @shared_device_flags::boolean[],
+            @invitation_days::integer[]
           ) AS p(
             app_id, app_type, client_id, client_type, display_name, permissions, post_logout_json,
             redirect_json, requirements, product, platform, environment, redirect_arrays, logout_arrays,
-            backchannel_uri, event_uri, scope_arrays, key_ref_arrays, owner, disabled, shared_device_default
+            backchannel_uri, event_uri, scope_arrays, key_ref_arrays, owner, disabled, shared_device_default, invitation_days
           )
         ), seed_payload AS (
           SELECT p.* FROM payload p
@@ -94,7 +96,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
           INSERT INTO public.identity_client_registrations
             (application_id, client_id, product, platform, environment, client_type, display_name,
              redirect_uris, logout_uris, backchannel_logout_uri, event_endpoint_uri, scopes,
-             key_references, owner, disabled, shared_device_default, updated_by, updated_at_utc)
+             key_references, owner, disabled, shared_device_default, invitation_days, updated_by, updated_at_utc)
           SELECT
             ua."Id", p.client_id, p.product, p.platform, p.environment, p.client_type, p.display_name,
             ARRAY(SELECT jsonb_array_elements_text(p.redirect_arrays)),
@@ -102,7 +104,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             p.backchannel_uri, p.event_uri,
             ARRAY(SELECT jsonb_array_elements_text(p.scope_arrays)),
             ARRAY(SELECT jsonb_array_elements_text(p.key_ref_arrays)),
-            p.owner, p.disabled, p.shared_device_default, @actor, @now
+            p.owner, p.disabled, p.shared_device_default, p.invitation_days, @actor, @now
           FROM seed_payload p
           JOIN upsert_apps ua ON ua."ClientId" = p.client_id
           ON CONFLICT (client_id) DO UPDATE
@@ -204,7 +206,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
                 row.Disabled,
                 actor,
                 row.SharedDeviceDefault);
-            var created = ClientRegistration.Create(spec, nowUtc);
+            var created = ClientRegistration.Create(spec, nowUtc, row.InvitationDays);
             if (created.IsError)
             {
                 return created.Errors;
@@ -335,6 +337,7 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
             Arr("key_ref_arrays", NpgsqlDbType.Jsonb, clients.Select(c => SerializeStringArray(c.KeyReferences)).ToArray()),
             Arr("owners", NpgsqlDbType.Text, clients.Select(c => c.Owner).ToArray()),
             Arr("disabled_flags", NpgsqlDbType.Boolean, clients.Select(c => c.Disabled).ToArray()),
+            Arr("invitation_days", NpgsqlDbType.Integer, clients.Select(c => c.InvitationDays).ToArray()),
             Arr("shared_device_flags", NpgsqlDbType.Boolean, clients.Select(c => c.SharedDeviceDefault).ToArray()),
             new NpgsqlParameter("actor", actor),
             new NpgsqlParameter("now", nowUtc),

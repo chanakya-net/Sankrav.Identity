@@ -8,6 +8,7 @@ const activities = new Map<string, string>([
   ['enable', 'Re-enabled account'],
   ['close', 'Permanently closed account'],
   ['withdraw-contact-verification', 'Withdrew contact verification'],
+  ['applications.invitation-limit', 'Changed invitation limit'],
   ['applications.enable', 'Enabled application sign-in'],
   ['applications.disable', 'Disabled application sign-in'],
   ['settings.enable', 'Turned on a feature'],

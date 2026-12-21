@@ -16,6 +16,9 @@ export function accountIntent(command: Transition) {
 }
 
 export function workspaceIntent(area: Workspace, command: Change) {
+  if (area === 'applications' && command.action === 'invitation-limit') {
+    return digest([area, command.id, command.action, command.reason, command.version, command.invitationDays]);
+  }
   return digest([
     area,
     command.id,

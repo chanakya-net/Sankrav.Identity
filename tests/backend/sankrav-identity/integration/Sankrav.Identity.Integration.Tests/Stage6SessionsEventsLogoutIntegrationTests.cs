@@ -322,12 +322,12 @@ public sealed class Stage6SessionsEventsLogoutIntegrationTests(SharedPostgresFix
             handler = new StubProductReceiverHandler(
                 ct => hostClient.GetStringAsync("/.well-known/event-jwks", ct),
                 effectiveClock);
-            var retail = existingRetail ?? handler.Register("retail.sankrav.test", "retail", retailCred, Issuer);
+            var retail = existingRetail ?? handler.Register("retail-receiver.sankrav.test", "retail", retailCred, Issuer);
             if (existingRetail is not null)
             {
                 var field = typeof(StubProductReceiverHandler).GetField("_endpoints", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 var map = (ConcurrentDictionary<string, StubProductEndpointState>)field.GetValue(handler)!;
-                map["retail.sankrav.test"] = existingRetail;
+                map["retail-receiver.sankrav.test"] = existingRetail;
             }
 
             var garage = handler.Register("garage-receiver.sankrav.test", "garage", garageCred, Issuer);

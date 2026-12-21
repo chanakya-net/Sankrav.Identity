@@ -209,9 +209,16 @@ export const english = {
     deny: 'Deny',
     resume: 'Resume',
     pause: 'Pause',
+    'invitation-limit': 'Change invitation limit',
     hold: 'Hold admission',
     release: 'Release admission hold',
     replay: 'Replay',
+  },
+  invitationLimit: {
+    current: 'Maximum invitation lifetime in days',
+    next: 'New maximum in days',
+    range: 'Enter a whole number from 1 to 30. Existing invitations keep their expiry dates.',
+    history: 'Recent invitation limit changes in days',
   },
   impact: {
     disable: 'End all current sessions and block new sign-ins across connected products.',

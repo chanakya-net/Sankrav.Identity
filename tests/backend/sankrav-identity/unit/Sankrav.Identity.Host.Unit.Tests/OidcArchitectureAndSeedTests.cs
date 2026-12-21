@@ -67,13 +67,14 @@ public sealed class OidcArchitectureAndSeedTests
                 item.GetProperty("owner").GetString()!,
                 item.GetProperty("disabled").GetBoolean(),
                 "system:seed");
-            var created = ClientRegistration.Create(spec, DateTimeOffset.UtcNow);
+            var days = item.TryGetProperty("invitationDays", out var limit) ? limit.GetInt32() : 1;
+            var created = ClientRegistration.Create(spec, DateTimeOffset.UtcNow, days);
             Assert.False(created.IsError, created.IsError ? created.FirstError.Description : string.Empty);
             Assert.Equal(env, created.Value.Environment);
             clients.Add(created.Value);
         }
 
-        Assert.Equal(env == "production" ? 7 : 8, clients.Count);
+        Assert.Equal(env == "production" ? 5 : 6, clients.Count);
         Assert.DoesNotContain(clients, c => c.Product.Contains("admin", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(clients, c => c.Product == "garage" && c.Platform == "apple");
         Assert.All(clients, c => Assert.False(string.IsNullOrWhiteSpace(c.Owner)));
@@ -81,7 +82,7 @@ public sealed class OidcArchitectureAndSeedTests
 
         Assert.Equal(stubDisabled, clients.Single(c => c.ClientId == "stub-web").Disabled);
         Assert.Equal(stubDisabled, clients.Single(c => c.ClientId == "stub-native").Disabled);
-        Assert.Equal(productsDisabled, clients.Single(c => c.Product == "retail" && c.Platform == "web").Disabled);
+        AssertRetailRegistration(clients, env, productsDisabled);
         AssertGarageRegistration(clients, env, productsDisabled);
 
         // Validate every client record against the Stage 1 client.schema.json contract.
@@ -176,9 +177,23 @@ public sealed class OidcArchitectureAndSeedTests
 
     private static string[] ReadArray(JsonElement element) =>
         [.. element.EnumerateArray().Select(e => e.GetString()!)];
+    private static void AssertRetailRegistration(IEnumerable<ClientRegistration> clients, string env, bool productsDisabled)
+    {
+        var retail = Assert.Single(clients, c => c.Product == "retail");
+        Assert.Equal(productsDisabled, retail.Disabled);
+        Assert.Equal($"retail-web-{env}", retail.ClientId);
+        Assert.True(retail.IsConfidential);
+        Assert.Equal(["openid", "profile", "email"], retail.Scopes);
+        Assert.Equal(7, retail.InvitationDays);
+        var receiver = new Uri(retail.EventEndpointUri!);
+        Assert.StartsWith("retail-receiver", receiver.Host, StringComparison.Ordinal);
+        Assert.Equal(new Uri(receiver, "/internal/identity/backchannel-logout").AbsoluteUri, retail.BackchannelLogoutUri);
+    }
+
     private static void AssertGarageRegistration(IEnumerable<ClientRegistration> clients, string env, bool productsDisabled)
     {
         var garage = Assert.Single(clients, c => c.Product == "garage");
+        Assert.Equal(7, garage.InvitationDays);
         Assert.Equal(productsDisabled, garage.Disabled);
         Assert.Equal($"garage-web-{env}", garage.ClientId);
         Assert.True(garage.IsConfidential);

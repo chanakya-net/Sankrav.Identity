@@ -59,6 +59,8 @@ export interface Row {
   detail: string;
   version?: string;
   actions?: string[];
+  invitationDays?: number;
+  invitationHistory?: string[];
 }
 export interface Change {
   id: string;
@@ -68,6 +70,7 @@ export interface Change {
   reason: string;
   from?: number;
   to?: number;
+  invitationDays?: number;
   replacement?: string;
   publicJwk?: string;
 }

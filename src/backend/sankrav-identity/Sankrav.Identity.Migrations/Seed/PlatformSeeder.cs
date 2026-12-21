@@ -240,6 +240,7 @@ public sealed class PlatformSeeder(IdentityDbContext dbContext, TimeProvider clo
             (ServiceCredentialPurpose.CodeRedemption, "messages-sim-web-local"),
             (ServiceCredentialPurpose.CodeRedemption, "messages-metatest-web-local"),
             (ServiceCredentialPurpose.ProductInvitation, "stub-web"),
+            (ServiceCredentialPurpose.ProductInvitation, "retail-web-local"),
             (ServiceCredentialPurpose.ProductInvitation, "garage-web-local"),
             (ServiceCredentialPurpose.ProductInvitation, "messages-sim-web-local"),
             (ServiceCredentialPurpose.ProductInvitation, "messages-metatest-web-local"),

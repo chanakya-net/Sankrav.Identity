@@ -50,7 +50,8 @@ locals {
   host_allowed_hosts = join(";", distinct(compact([local.issuer_host, local.default_host, var.allowed_hosts])))
 
   messaging_products      = var.environment == "production" ? ["messages"] : var.environment == "test" ? ["messages-sim", "messages-metatest"] : []
-  invitation_products     = concat(local.messaging_products, ["garage"])
+  receipt_products        = concat(local.messaging_products, ["garage"])
+  invitation_products     = concat(local.receipt_products, ["retail"])
   event_delivery_products = distinct(concat(var.event_delivery_products, local.invitation_products))
 
   host_secret_names = toset(concat(
@@ -590,7 +591,7 @@ resource "azurerm_container_app" "host" {
         value = "garage-web-${var.environment}"
       }
       dynamic "env" {
-        for_each = { for i, product in local.invitation_products : tostring(i) => product }
+        for_each = { for i, product in local.receipt_products : tostring(i) => product }
         content {
           name  = "SessionsEvents__ApplicationReceivers__${env.key}"
           value = env.value

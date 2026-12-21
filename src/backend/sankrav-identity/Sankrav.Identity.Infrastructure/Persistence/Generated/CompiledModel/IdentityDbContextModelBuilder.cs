@@ -12,7 +12,7 @@ namespace Sankrav.Identity.Infrastructure.Persistence.Generated.CompiledModel;
 public partial class IdentityDbContextModel
 {
     private IdentityDbContextModel()
-        : base(skipDetectChanges: false, modelId: new Guid("81e57c4f-8a85-410c-8a4f-327698378279"), entityTypeCount: 18)
+        : base(skipDetectChanges: false, modelId: new Guid("1a20f781-5104-4cec-bf9a-c2b9a368955d"), entityTypeCount: 18)
     {
     }
 

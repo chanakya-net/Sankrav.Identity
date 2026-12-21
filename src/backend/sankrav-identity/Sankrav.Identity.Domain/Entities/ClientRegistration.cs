@@ -24,6 +24,7 @@ public sealed record ClientRegistrationSpec(
 
 public sealed class ClientRegistration
 {
+    public const int MaxInvitationDays = 30;
     public const string ConfidentialType = "confidential";
     public const string PublicType = "public";
 
@@ -58,6 +59,7 @@ public sealed class ClientRegistration
     public string[] KeyReferences { get; private set; } = [];
     public string Owner { get; private set; } = string.Empty;
     public bool Disabled { get; private set; }
+    public int InvitationDays { get; private set; }
     public bool SharedDeviceDefault { get; private set; }
     public string UpdatedBy { get; private set; } = string.Empty;
     public DateTimeOffset UpdatedAtUtc { get; private set; }
@@ -78,9 +80,13 @@ public sealed class ClientRegistration
     public bool AllowsScope(string scope) =>
         !string.IsNullOrEmpty(scope) && Array.IndexOf(Scopes, scope) >= 0;
 
-    public static ErrorOr<ClientRegistration> Create(ClientRegistrationSpec spec, DateTimeOffset nowUtc)
+    public static ErrorOr<ClientRegistration> Create(ClientRegistrationSpec spec, DateTimeOffset nowUtc, int invitationDays = 1)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        if (invitationDays is < 1 or > MaxInvitationDays)
+        {
+            return Errors.Oidc.ClientMetadataInvalid;
+        }
         var metadataError = ValidateMetadata(spec);
         if (metadataError.HasValue)
         {
@@ -130,6 +136,7 @@ public sealed class ClientRegistration
             KeyReferences = normalizedKeys,
             Owner = spec.Owner.Trim(),
             Disabled = spec.Disabled,
+            InvitationDays = invitationDays,
             SharedDeviceDefault = spec.SharedDeviceDefault,
             UpdatedBy = spec.UpdatedBy.Trim(),
             UpdatedAtUtc = nowUtc,

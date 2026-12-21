@@ -87,12 +87,12 @@ internal sealed class OperatorContext
         && !reason.Any(char.IsControl) && !reason.Contains('@') && !reason.Contains("://", StringComparison.Ordinal);
 }
 
-internal sealed record Grant(string Permission);
+internal sealed record Grant(string Permission, bool ProductScoped);
 
 internal static class GrantExtensions
 {
-    internal static RouteHandlerBuilder RequireGrant(this RouteHandlerBuilder builder, string permission) =>
-        builder.WithMetadata(new Grant(permission));
+    internal static RouteHandlerBuilder RequireGrant(this RouteHandlerBuilder builder, string permission, bool productScoped = false) =>
+        builder.WithMetadata(new Grant(permission, productScoped));
 }
 
 internal sealed record Login(string Name, string Password, string Code)
