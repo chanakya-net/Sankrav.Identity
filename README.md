@@ -13,6 +13,16 @@ Sankrav Identity is the shared identity and sign-in service for Sankrav applicat
 
 The platform consists of .NET services backed by PostgreSQL, an Angular operator console and a customer portal hosted by Identity. The repository also contains shared .NET client libraries and contracts for integrating products.
 
+## NuGet packages for product integration
+
+Identity provides three .NET 11 packages for applications integrating with the service:
+
+- **`Sankrav.Identity.Contracts`** — Shared protocol models, versioned JSON schemas and conformance examples for Identity integrations.
+- **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
+- **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
+
+The package projects currently specify version `1.1.0-preview.9`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been published to a feed.
+
 ## Run locally
 
 For a fresh local installation, you need Docker with Compose, Python 3, Bash and OpenSSL. Run the following from the repository root:

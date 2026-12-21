@@ -6,16 +6,15 @@ Shared sign-in and account platform for Sankrav products. See [README.md](README
 
 The .NET backend follows Domain → Application ← Infrastructure boundaries: business rules live in Domain and Application, with database and external integrations in Infrastructure. Identity Host provides OpenID Connect sign-in and the Razor customer portal. Worker handles background delivery and lifecycle processing. Admin serves the private operator API and Angular console. Publisher supports reviewed application publishing; Migrations owns database deployment. Shared Contracts, Client and ASP.NET Core libraries support product integrations. PostgreSQL stores platform state.
 
-## Backend NuGet packages
+## NuGet packages produced by Identity
 
-`src/backend/Directory.Packages.props` is the source of truth for centrally managed versions; individual projects choose their references. Preserve these choices unless the task calls for a change:
+- **`Sankrav.Identity.Contracts`:** shared protocol types, versioned JSON schemas and conformance examples.
+- **`Sankrav.Identity.Client`:** relying-party and product-service client for sign-in, validation, status, invitations and lifecycle messages; depends on Contracts.
+- **`Sankrav.Identity.AspNetCore`:** browser and receiver endpoints and adapters for ASP.NET Core products; depends on Client and transitively on Contracts.
 
-- **Application:** `ErrorOr` 2.1.1 for typed results; `FluentValidation` and its DependencyInjectionExtensions 12.2.0 for validation; `WolverineFx`, `WolverineFx.FluentValidation` and `WolverineFx.RuntimeCompilation` 6.66.1 for handlers, validation integration and code generation.
-- **Identity:** `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` 11.0.1 for accounts and persisted protection keys; OpenIddict Abstractions, Core, EntityFrameworkCore and Server.AspNetCore 7.10.1 for OpenID Connect; `Microsoft.IdentityModel.JsonWebTokens`, `Protocols.OpenIdConnect` and `Tokens` 8.23.0 for protocol and token support; `Microsoft.Bcl.Cryptography` 11.0.1 for platform cryptography APIs.
-- **Persistence:** `Microsoft.EntityFrameworkCore`, `.Design` and `.Relational` 11.0.1 plus `Npgsql` and `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 for PostgreSQL data access and migrations.
-- **Runtime services:** Microsoft.Extensions DependencyInjection.Abstractions, Logging.Abstractions, Options, Options.DataAnnotations, Hosting and Http 11.0.1 for dependency injection, logging abstractions, configuration and hosted/HTTP services; `System.Threading.RateLimiting` 11.0.1 for rate limits; `MailKit` 5.0.0 for email and `libphonenumber-csharp` 9.0.45 for phone numbers; `Azure.Identity` 1.21.0 and `Azure.Security.KeyVault.Secrets` 4.7.0 for cloud authentication and secrets.
-- **Observability and tooling:** OpenTelemetry Api, Exporter.OpenTelemetryProtocol, Extensions.Hosting, Instrumentation.AspNetCore and Instrumentation.Http 1.21.0 for telemetry; Serilog 4.4.1, AspNetCore 11.0.0, Enrichers.Environment 3.0.1, Sinks.Async 2.1.0 and Sinks.OpenTelemetry 4.3.0 for structured logs; Microsoft.CodeAnalysis, Scripting and Workspaces.MSBuild 5.12.0 for build-time code generation.
-- **Tests:** `xunit.v3` 4.0.3, `NSubstitute` 6.2.0 and `Microsoft.AspNetCore.Mvc.Testing` 11.0.1 for tests; `Testcontainers.PostgreSql` 4.17.0 for isolated databases; `JsonSchema.Net` 9.7.1 for contracts; `BenchmarkDotNet` 0.15.8 for benchmarks; Microsoft.Testing.Extensions.CodeCoverage 18.12.0 and TrxReport 2.5.3 for reports.
+All three target .NET 11 and currently specify `1.1.0-preview.9` in their project files. Their package READMEs and `src/samples/IdentityConsumer` describe consumption; a project version alone does not establish feed availability. Preserve compatibility and verify the package chain when changing public APIs.
+
+The backend uses OpenIddict and ASP.NET Core Identity for authentication, EF Core/Npgsql for persistence, WolverineFx for handlers, FluentValidation and ErrorOr for validation and results, and Serilog/OpenTelemetry for observability. Azure libraries access cloud credentials and secrets. Central third-party package versions are in `src/backend/Directory.Packages.props`.
 
 ## Frontend libraries
 
