@@ -23,10 +23,14 @@ public sealed class RetailGuidedMfaTests(SharedPostgresFixture fixture) : IDispo
     private readonly EnrollmentClock _clock = new();
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task VerifiedRegistrationStartsSetupThenRequiresNewPrimaryAndTotpForOriginalRequest(bool shared)
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(true, 9)]
+    public async Task VerifiedRegistrationStartsSetupThenRequiresNewPrimaryAndTotpForOriginalRequest(
+        bool shared,
+        int subMicrosecondTicks)
     {
+        _clock.Now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddTicks(subMicrosecondTicks);
         var (db, host) = await CreateSutAsync();
         await using var root = host;
         using var app = host.WithWebHostBuilder(builder =>
@@ -36,6 +40,8 @@ public sealed class RetailGuidedMfaTests(SharedPostgresFixture fixture) : IDispo
         var authorize = AuthorizationUrl(pkce, shared);
         var (_, location) = await new StubOidcClient(browser).StartInteractiveAuthorizeAsync(authorize);
         var resume = ReturnUrl(location);
+        // The challenge retains .NET ticks, but PostgreSQL truncates session times to microseconds.
+        _clock.Now = _clock.Now.AddMicroseconds(1);
         var registration = await CreateAsync(browser, resume, Email);
         var data = app.Services.GetRequiredService<AccountSecrets>();
         var code = await ReadChallengeCodeAsync(db.HostRuntimeConnectionString, data, registration.Id);
@@ -134,13 +140,14 @@ public sealed class RetailGuidedMfaTests(SharedPostgresFixture fixture) : IDispo
         return (next, key);
     }
 
-    private static async Task<string> SubmitPrimaryAsync(HttpClient browser, string next)
+    private async Task<string> SubmitPrimaryAsync(HttpClient browser, string next)
     {
         using var resume = await browser.GetAsync(next);
         var signIn = resume.Headers.Location!.OriginalString;
         Assert.StartsWith("/Account/SignIn?", signIn, StringComparison.Ordinal);
         Assert.Equal(next, ReturnUrl(signIn));
         var html = await browser.GetStringAsync(signIn);
+        _clock.Now = _clock.Now.AddMicroseconds(1);
         using var first = await SubmitAsync(browser, "/Account/SignIn", html, new()
         {
             ["identifier"] = Email,
