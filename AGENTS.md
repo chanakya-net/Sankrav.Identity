@@ -21,6 +21,8 @@ Package versions are managed centrally in `src/backend/Directory.Packages.props`
 
 The operator console uses **Angular** and TypeScript, with **Angular CDK** and **Spartan Brain** for UI primitives, the local `@identity/ui` workspace for shared controls, and **Lucide** for icons. **NgRx Signal Store**, Angular signals and **RxJS** manage state and asynchronous work; **Transloco** provides translations. **Bun** manages the workspace. **ESLint**, **Stylelint** and **Prettier** enforce quality; **Vitest**, **jsdom** and **Playwright** support unit and browser tests. See the frontend manifests and lockfile for exact dependencies and versions.
 
+The common Identity theme is owned by `src/frontend/shared/ui`: reuse its tokens, controls, fonts and theme service for consistent light, dark, system and palette support. The Razor account portal uses synchronized copies of shared theme and brand assets and keeps its own browser preferences. After changing those assets, run `python3 scripts/dev/sync-account-assets.py`; use `--check` to verify synchronization.
+
 ## Working rules
 
 If `.codegraph/` exists, use CodeGraph for symbol lookup and impact analysis. Follow:
