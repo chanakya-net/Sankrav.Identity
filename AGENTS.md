@@ -1,44 +1,19 @@
-# Sankrav Identity contributor guide
+# Sankrav Identity
 
-Sankrav Identity is the shared sign-in and account platform for Sankrav products, including Retail and Garage.
-The [README](README.md) covers local startup and use.
+Shared sign-in and account platform for Sankrav products. See [README.md](README.md) for local setup and use.
 
-## Structure and architecture
+- `src/backend/sankrav-identity/`: .NET Domain, Application and Infrastructure layers; Host, Worker, Admin, Publisher and Migrations services.
+- `src/backend/shared/`: integration libraries and contracts. `src/backend/tests/`: tests, benchmarks and contract fixtures.
+- `src/frontend/`: Angular operator console, shared UI and Bun workspace. `src/samples/`: integration sample.
+- `scripts/` and `infra/`: development, operations and infrastructure. `docs/` is local-only.
 
-- `src/Sankrav.Identity.slnx` contains the .NET services, shared libraries, backend tests and benchmarks.
-- `src/backend/sankrav-identity/` contains the Domain, Application and Infrastructure layers, plus Host,
-  Worker, Admin, Publisher and Migrations projects. Domain and Application contain business rules;
-  Infrastructure implements persistence and external integrations. Host serves sign-in and the customer
-  portal; Worker handles background work; Admin serves operator APIs; Publisher supports guided publishing.
-- `src/backend/shared/` contains the public contracts, client and ASP.NET Core integration libraries.
-  `src/backend/tests/` contains backend unit and integration tests, benchmarks and contract fixtures.
-- `src/frontend/identity-admin/` contains the Angular operator console; `src/frontend/shared/ui/` contains
-  its shared UI components. Frontend workspace configuration and dependencies are under `src/frontend/`.
-- `src/samples/` contains a client integration sample; `scripts/` contains development, database, quality,
-  operations and performance tools; `infra/` contains infrastructure and local proxy configuration.
-- The root Compose files and `scripts/dev/start-publishing.sh` start the local platform. `docs/` is local-only
-  and may not exist in a fresh checkout.
+The stack uses .NET, ASP.NET Core Identity, OpenIddict, PostgreSQL, EF Core/Npgsql, Wolverine and Angular. The solution is `src/Sankrav.Identity.slnx`.
 
-The backend uses .NET 11, ASP.NET Core Identity, OpenIddict, PostgreSQL, EF Core/Npgsql and Wolverine.
-The operator console uses Angular, TypeScript, NgRx Signal Store and Bun. Versions are pinned in
-`global.json`, `src/backend/Directory.Packages.props` and `src/frontend/bun.lock`.
-
-## Working in the repository
-
-If `.codegraph/` exists, use CodeGraph for symbol lookup and impact analysis before editing code.
-Read the [build rules](README.md) and follow both files below for every change, including new projects and tests.
+If `.codegraph/` exists, use CodeGraph for symbol lookup and impact analysis. Follow these project rules:
 
 @.agents/rules/maintainability.md
 @.agents/rules/review.md
 
-Create .NET projects under `src/`, with backend tests under `src/backend/tests/`. Inherit the root EditorConfig and the MSBuild files under `src/backend/`.
-Keep the quality analyzer in the build, including for test projects. Never split a class into partial files
-to evade the class limit.
-Always keep the precompiled EF Core model (`Persistence/Generated/CompiledModel/IdentityDbContextModel.Instance`)
-enabled on runtime `IdentityDbContext` registrations — never remove `.UseModel(...)` or revert to runtime model
-building. Regenerate it via `bash scripts/db/regenerate-compiled-model.sh` after any entity, mapping, EF Core or
-Npgsql change. Keep Wolverine handlers pre-generated at image build time (`codegen write` + `TypeLoadMode.Static`)
-so Roslyn never loads inside the 256 MiB / 128 MiB runtime containers.
-Run the affected builds and tests before finishing.
-Run `python3 scripts/quality/check-limits.py` after changing analyzers, the SDK or build settings.
-Run `bash scripts/agents/check-agent-rules.sh` after editing this guide or its rules.
+Keep the quality analyzer enabled, including for tests. Keep the precompiled EF Core model enabled and regenerate it with `bash scripts/db/regenerate-compiled-model.sh` after entity, mapping, EF Core or Npgsql changes. Container builds must pre-generate Wolverine handlers and retain static loading.
+
+Run affected builds and tests. Run `python3 scripts/quality/check-limits.py` after changing analyzer, SDK or build settings, and `bash scripts/agents/check-agent-rules.sh` after changing this file or its rules.
