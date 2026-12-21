@@ -15,7 +15,7 @@ internal static class Stage6CliOperations
         string[] args)
     {
         var actor = await DatabaseOperations.ResolveAuthenticatedCliActorAsync(dbContext);
-        await using var ds = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        await using var ds = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
         var manager = EventsInfrastructureExtensions.CreateCliEventSigningKeyManager(ds, TimeProvider.System);
 
         if (command == "list-event-keys")
@@ -52,7 +52,7 @@ internal static class Stage6CliOperations
 
     public static async Task<int> ListDeliveryControlsAsync(IdentityDbContext dbContext)
     {
-        await using var ds = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        await using var ds = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
         var store = new EventOutboxAdminStore(ds, TimeProvider.System);
         var result = await store.ListDeliveryControlsAsync(CancellationToken.None);
         if (result.IsError)
@@ -81,7 +81,7 @@ internal static class Stage6CliOperations
         }
 
         var actor = await DatabaseOperations.ResolveAuthenticatedCliActorAsync(dbContext);
-        await using var ds = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        await using var ds = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
         var svc = EventsInfrastructureExtensions.CreateCliLifecycleService(ds, TimeProvider.System);
 
         if (command == "withdraw-contact-verification")

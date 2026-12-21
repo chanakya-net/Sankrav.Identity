@@ -103,35 +103,7 @@ public static class DependencyInjection
         IdentityPlatformOptions platformOptions,
         DatabaseRoleKind roleKind)
     {
-        services.AddSingleton(sp =>
-        {
-            var liveConfig = sp.GetRequiredService<IConfiguration>();
-            var liveOptions = sp.GetRequiredService<IOptions<IdentityPlatformOptions>>().Value;
-            var rawConnection = liveConfig.GetConnectionString("IdentityDb");
-            if (string.IsNullOrWhiteSpace(rawConnection)
-                && !string.IsNullOrWhiteSpace(liveOptions.DatabaseConnectionSecretName))
-            {
-                var secretStore = sp.GetRequiredService<ISecretStore>();
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                var secretResult = secretStore.GetSecretAsync(
-                    liveOptions.DatabaseConnectionSecretName,
-                    timeout.Token).GetAwaiter().GetResult();
-                rawConnection = secretResult.IsError ? null : secretResult.Value;
-            }
-
-            if (string.IsNullOrWhiteSpace(rawConnection))
-            {
-                throw new InvalidOperationException(
-                    "ConnectionStrings:IdentityDb or IdentityPlatform:DatabaseConnectionSecretName is required.");
-            }
-
-            var boundedConnection = ConnectionStringPolicy.ApplyRuntimeBounds(
-                rawConnection,
-                roleKind,
-                liveOptions);
-            var builder = new NpgsqlDataSourceBuilder(boundedConnection);
-            return builder.Build();
-        });
+        services.AddSingleton(sp => RuntimeDataSourceFactory.Create(sp, roleKind));
 
         services.AddDbContextPool<IdentityDbContext>(
             (sp, dbOptions) =>
@@ -195,7 +167,14 @@ public static class DependencyInjection
                 $"Unsupported SecretStore:Provider '{provider}'. Allowed values: AzureKeyVault, LocalFile.");
         });
 
-        services.AddSingleton<SecretStoreKeyMaterialProvider>();
+        services.AddSingleton(sp =>
+        {
+            var secretOptions = sp.GetRequiredService<IOptions<SecretStoreOptions>>().Value;
+            var vaultKeys = string.Equals(secretOptions.Provider, "AzureKeyVault", StringComparison.OrdinalIgnoreCase)
+                ? KeyVaultSigningKeys.Create(secretOptions.KeyVaultUri!)
+                : null;
+            return new SecretStoreKeyMaterialProvider(sp.GetRequiredService<ISecretStore>(), vaultKeys);
+        });
         services.AddSingleton<IServiceCredentialProvider, ServiceCredentialProvider>();
         services.AddSingleton<SecretHealthMonitor>();
         services.AddSingleton<Application.Features.Health.ISecretStoreHealth>(sp => sp.GetRequiredService<SecretHealthMonitor>());

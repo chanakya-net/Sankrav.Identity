@@ -22,8 +22,8 @@ public static class DatabaseOperations
         ArgumentNullException.ThrowIfNull(dbContext);
         var resolvedPath = ResolveGrantsScriptPath(scriptPath);
         var sql = await File.ReadAllTextAsync(resolvedPath);
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         // The same script owns the transaction for psql and the deployment command.
         if (!sql.Contains("BEGIN;", StringComparison.Ordinal) || !sql.TrimEnd().EndsWith("COMMIT;", StringComparison.Ordinal))
         {
@@ -121,7 +121,8 @@ public static class DatabaseOperations
         var workerPw = await ResolveRequiredSecretAsync("identity--db-password--worker", "IDENTITY_WORKER_PASSWORD");
         var opsPw = await ResolveRequiredSecretAsync("identity--db-password--ops", "IDENTITY_OPS_PASSWORD");
 
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = dataSource.CreateConnection();
         var warnings = new List<string>();
         conn.Notice += (_, e) =>
         {
@@ -243,8 +244,8 @@ public static class DatabaseOperations
         var actor = await ResolveAuthenticatedCliActorAsync(dbContext);
         var now = DateTimeOffset.UtcNow;
         var normalizedId = clientId.Trim();
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(
             """
             WITH changed AS (
@@ -281,8 +282,8 @@ public static class DatabaseOperations
 
     internal static async Task<string> ResolveAuthenticatedCliActorAsync(IdentityDbContext dbContext)
     {
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand("SELECT current_user", conn);
         var dbRole = Convert.ToString(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture)
             ?? "unknown";
@@ -400,7 +401,7 @@ public static class DatabaseOperations
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         var actor = await ResolveAuthenticatedCliActorAsync(dbContext);
-        await using var dataSource = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
         var store = new EventOutboxAdminStore(dataSource, TimeProvider.System);
         var result = await store.ReplayAsync(product, fromPosition, toPosition, actor, CancellationToken.None);
         if (result.IsError)
@@ -429,7 +430,7 @@ public static class DatabaseOperations
         }
 
         var actor = await ResolveAuthenticatedCliActorAsync(dbContext);
-        await using var dataSource = NpgsqlDataSource.Create(dbContext.Database.GetConnectionString()!);
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
         var store = new EventOutboxAdminStore(dataSource, TimeProvider.System);
         var result = await store.SetDeliveryControlAsync(
             scopeKind,
