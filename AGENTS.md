@@ -1,8 +1,7 @@
 # Sankrav Identity contributor guide
 
 Sankrav Identity is the shared sign-in and account platform for Sankrav products, including Retail and Garage.
-The [README](README.md) covers local startup and use. [AGENT_HANDOFF.md](AGENT_HANDOFF.md) records earlier
-decisions and handoffs; verify its status and paths against the current code.
+The [README](README.md) covers local startup and use.
 
 ## Structure and architecture
 
