@@ -150,7 +150,9 @@ internal sealed class ProductInvitationService(InvitationRepository repository, 
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO identity_invitation_cancellation(product,client,workspace,offer,version,expires)
-            VALUES (@product,@client,@workspace,@offer,@version,@expires) ON CONFLICT DO NOTHING
+            VALUES (@product,@client,@workspace,@offer,@version,@expires)
+            ON CONFLICT (product,client,workspace,offer,version) DO UPDATE
+              SET expires=greatest(identity_invitation_cancellation.expires,excluded.expires)
             """;
         InvitationRepository.Bind(cmd, product, clientId, offer);
         // For an unseen offer there is no original expiry to compare. A later cap increase

@@ -18,6 +18,9 @@ public partial class _20261221111037_RegistrationInvitationLimit : Migration
             defaultValue: 1);
 
         migrationBuilder.Sql("""
+            -- Cancellations created before this migration must also survive a later increase.
+            UPDATE public.identity_invitation_cancellation
+            SET expires=greatest(expires, now()+interval '30 days 1 hour');
             UPDATE public.identity_client_registrations SET invitation_days=7
             WHERE product='garage' OR (product='retail' AND client_id='retail-web-' || environment);
             """);

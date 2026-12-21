@@ -131,6 +131,11 @@ public sealed class RegistrationInvitationLimitTests(SharedPostgresFixture fixtu
             var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: path);
             await using var host = new IdentityHostFactory(db.HostRuntimeConnectionString, path, db.LatestMigrationId,
                 new QueryCountInterceptor());
+            await using var app = await new OperatorAdminTests(fixture).CreateSutAsync(database: db);
+            await app.SqlAsync("UPDATE admin.operator_account SET product_scopes=ARRAY['retail']");
+            using var browser = app.Browser();
+            await OperatorAdminTests.StartAsync(browser);
+            await OperatorAdminTests.LoginAsync(browser, app.Credentials());
             await using var connection = new NpgsqlConnection(db.DeployerConnectionString);
             await connection.OpenAsync();
             await using var cmd = connection.CreateCommand();
@@ -141,12 +146,10 @@ public sealed class RegistrationInvitationLimitTests(SharedPostgresFixture fixtu
             Assert.Equal(HttpStatusCode.Conflict, (await RegisterAsync(client, Offer(8))).StatusCode);
             var first = Offer(7);
             (await RegisterAsync(client, first)).EnsureSuccessStatusCode();
-            cmd.CommandText = "UPDATE identity_client_registrations SET invitation_days=3 WHERE client_id='retail-web-local'";
-            await cmd.ExecuteNonQueryAsync();
+            await SetDaysAsync(app, browser, 3);
             (await RegisterAsync(client, first)).EnsureSuccessStatusCode();
             Assert.Equal(HttpStatusCode.Conflict, (await RegisterAsync(client, Offer(5))).StatusCode);
-            cmd.CommandText = "UPDATE identity_client_registrations SET invitation_days=14 WHERE client_id='retail-web-local'";
-            await cmd.ExecuteNonQueryAsync();
+            await SetDaysAsync(app, browser, 14);
             (await RegisterAsync(client, Offer(10))).EnsureSuccessStatusCode();
             var delayed = Offer(13);
             var cancel = await client.PostAsJsonAsync("/api/v1/invitations/cancel-offer", delayed.Offer,
@@ -161,6 +164,14 @@ public sealed class RegistrationInvitationLimitTests(SharedPostgresFixture fixtu
         {
             directory.Delete(true);
         }
+    }
+
+    private static async Task SetDaysAsync(OperatorAdminTests.OperatorHost app, HttpClient browser, int days)
+    {
+        var row = await RetailAsync(browser);
+        var change = new InvitationLimitChange(Guid.NewGuid(), Retail, row.GetProperty("version").GetString()!, days, "Window change");
+        await OperatorAdminTests.ProveAsync(app, browser, "applications.manage", change.OperationId, change.Intent);
+        (await browser.PostAsJsonAsync(Route, change)).EnsureSuccessStatusCode();
     }
 
     private static RegisterInvitation Offer(int days) => new(

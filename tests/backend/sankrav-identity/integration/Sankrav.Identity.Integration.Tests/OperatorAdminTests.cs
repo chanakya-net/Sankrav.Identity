@@ -289,9 +289,9 @@ public sealed partial class OperatorAdminTests(SharedPostgresFixture fixture)
         browser.DefaultRequestHeaders.Add("X-CSRF", value);
     }
 
-    internal async Task<OperatorHost> CreateSutAsync(bool readOnly = false)
+    internal async Task<OperatorHost> CreateSutAsync(bool readOnly = false, ProvisionedDatabase? database = null)
     {
-        var db = await fixture.CreateMigratedDatabaseAsync();
+        var db = database ?? await fixture.CreateMigratedDatabaseAsync();
         var source = new NpgsqlConnectionStringBuilder(fixture.AdminConnectionString) { Database = db.DatabaseName };
         await using var admin = new NpgsqlConnection(source.ConnectionString);
         await admin.OpenAsync();
