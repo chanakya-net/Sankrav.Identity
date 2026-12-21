@@ -138,13 +138,17 @@ public sealed class PortalArchitectureAndBudgetTests
                 "system:seed"),
             now).Value;
 
-        Assert.Null(OidcReauthChallenge.BuildSafeCancelRedirectUrl(client, "https://evil.example/cb", "st-1"));
+        const string issuer = "https://accounts.sankrav.test";
+        Assert.Null(OidcReauthChallenge.BuildSafeCancelRedirectUrl(client, "https://evil.example/cb", "st-1", issuer));
         var cancelUrl = OidcReauthChallenge.BuildSafeCancelRedirectUrl(
             client,
             "https://stub.sankrav.test/signin-callback",
             "st-1",
+            issuer,
             "contact_required");
-        Assert.Equal("https://stub.sankrav.test/signin-callback?error=contact_required&state=st-1", cancelUrl);
+        Assert.Equal(
+            "https://stub.sankrav.test/signin-callback?error=contact_required&state=st-1&iss=" + Uri.EscapeDataString(issuer),
+            cancelUrl);
     }
 
     [Theory]

@@ -20,6 +20,7 @@ public sealed class VerifyModel(
     public string SessionMode { get; private set; } = SessionModes.Browser;
     public bool CanResend { get; private set; }
     public bool Complete { get; private set; }
+    private string? RegistrationBinding { get; set; }
 
     public async Task OnGetAsync(Guid id, ProofPurpose purpose, string? mode = null)
     {
@@ -85,22 +86,22 @@ public sealed class VerifyModel(
         Id = id;
         Purpose = purpose;
         SessionMode = SessionModes.Normalize(mode);
-        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        var client = await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(client) is { } blocked)
         {
             return blocked;
         }
         PopulateResendContext(purpose);
 
-        var recent = purpose == ProofPurpose.Change && ValidatedSession is { } active
-            ? new Application.Accounts.Authentication(
-                active.AccountId,
-                active.SecurityRevision,
-                active.Amr.Count > 0 ? active.Amr[0] : "password",
-                active.AuthTimeUtc,
-                SessionId: active.SessionId,
-                Language: active.AccountLanguage)
-            : null;
-        var proof = new Proof(id, purpose, value, recent);
+        var proof = new Proof(id, purpose, value, Recent(purpose));
+        if (purpose == ProofPurpose.Enrollment && BoundEnrollment)
+        {
+            proof = proof with { BrowserBinding = RegistrationBinding };
+            if (proof.BrowserBinding is null)
+            {
+                return Failure(Domain.Common.Errors.Errors.Account.Restart);
+            }
+        }
 
         if (purpose == ProofPurpose.Reset)
         {
@@ -114,6 +115,12 @@ public sealed class VerifyModel(
         }
 
         PortalProtectedTokens.ClearResendState(HttpContext);
+        if (proof.BrowserBinding is not null)
+        {
+            PortalProtectedTokens.ClearRegistration(HttpContext, id);
+            // Only a single-use pending enrollment challenge can produce this result. Never trust the posted remember mode.
+            return await CompleteAsync(result.Value, SessionModes.Browser);
+        }
         if (purpose == ProofPurpose.Phone)
         {
             return await CompleteAsync(result.Value, SessionMode);
@@ -144,6 +151,17 @@ public sealed class VerifyModel(
         return Page();
     }
 
+    private Application.Accounts.Authentication? Recent(ProofPurpose purpose) =>
+        purpose == ProofPurpose.Change && ValidatedSession is { } active
+            ? new Application.Accounts.Authentication(
+                active.AccountId,
+                active.SecurityRevision,
+                active.Amr.Count > 0 ? active.Amr[0] : "password",
+                active.AuthTimeUtc,
+                SessionId: active.SessionId,
+                Language: active.AccountLanguage)
+            : null;
+
     private async Task<IActionResult> ResetPasswordAsync(Proof proof, string? password)
     {
         var reset = await Accounts.ResetAsync(proof, password ?? string.Empty, Origin, HttpContext.RequestAborted);
@@ -164,7 +182,16 @@ public sealed class VerifyModel(
 
     private PendingResendState? PopulateResendContext(ProofPurpose purpose)
     {
-        var resend = PortalProtectedTokens.ReadResendState(HttpContext, clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        if (purpose == ProofPurpose.Enrollment && BoundEnrollment && SafeReturnUrl is { } resume)
+        {
+            var state = PortalProtectedTokens.Registration(HttpContext, Id, resume, now);
+            RegistrationBinding = state?.Binding;
+            MaskedDestination = SharedDeviceMode ? null : state?.Masked;
+            return null;
+        }
+
+        var resend = PortalProtectedTokens.ReadResendState(HttpContext, now);
         var matches = resend is not null && string.Equals(resend.Purpose, purpose.ToString(), StringComparison.Ordinal);
         // Never reflect untrusted ?masked= query text; read strictly from signed server state.
         MaskedDestination = matches ? resend!.MaskedDestination : null;

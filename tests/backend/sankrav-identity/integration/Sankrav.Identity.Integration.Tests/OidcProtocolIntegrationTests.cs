@@ -249,7 +249,7 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
         counter.Reset();
         var first = await seeder.SeedEnvironmentAsync("local", "system:test", CancellationToken.None);
         Assert.False(first.IsError);
-        Assert.Equal(9, first.Value);
+        Assert.Equal(8, first.Value);
         QueryBudgets.AssertWithinBudget("ClientRegistrySeedBatch", counter.Count, QueryBudgets.OidcRegistrySeedBatch);
 
         var before = await ctx.ClientRegistrations

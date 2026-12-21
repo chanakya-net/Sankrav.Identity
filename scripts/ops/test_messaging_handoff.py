@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 
-upgrade = runpy.run_path(str(Path(__file__).parents[1] / 'dev/prepare-messaging.py'))['upgrade']
+upgrade = runpy.run_path(str(Path(__file__).parents[1] / 'dev/prepare_handoff.py'))['upgrade']
 
 
 class MessagingHandoffTests(unittest.TestCase):

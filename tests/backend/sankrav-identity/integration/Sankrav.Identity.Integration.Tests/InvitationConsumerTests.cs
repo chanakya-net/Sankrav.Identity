@@ -20,8 +20,71 @@ public sealed class InvitationConsumerTests(SharedPostgresFixture fixture) : IDi
     private const string Email = "sdk-test@sankrav.test";
     private const string Issuer = "https://accounts.sankrav.test";
     private const string Stub = "stub-web";
+    private const string Garage = "garage-web-local";
     private const string Messages = "messages-sim-web-local";
     private readonly string _dir = Directory.CreateTempSubdirectory().FullName;
+
+    [Fact]
+    public async Task GarageRequestsVerifiedProfileAndRegistersInvitationsWithoutRequiringMfaForOrdinarySignIn()
+    {
+        var file = Path.Combine(_dir, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: file);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, file, db.LatestMigrationId, new QueryCountInterceptor());
+        var sub = await OidcProtocolIntegrationTests.EnrollVerifiedEmailUserAsync(host, db.HostRuntimeConnectionString, Email, "SDK Test");
+        using var garage = CreateSut(host, Garage);
+        var protocol = garage.GetRequiredService<IIdentityProtocolClient>();
+        var request = new AuthorizationRequest("state", "nonce", StubOidcClient.CreatePkce().Verifier) { SharedDevice = true };
+        var url = await protocol.CreateAuthorizationAsync(request, default);
+        Assert.Contains("required_verified_email=true", url.Query);
+        Assert.Contains("shared_device=true", url.Query);
+        Assert.DoesNotContain("acr_values", url.Query);
+        using var browser = OidcProtocolIntegrationTests.CreateBrowserClient(host);
+        var stub = new StubOidcClient(browser);
+        var (page, location) = await stub.StartInteractiveAuthorizeAsync(url.AbsoluteUri);
+        var (code, state) = await stub.SignInAndAuthorizeAsync(
+            location, await page.Content.ReadAsStringAsync(), Email, "synthetic oidc phrase", "https://garage.sankrav.test/api/identity/callback");
+        Assert.Equal(request.State, state);
+        var identity = await protocol.RedeemAsync(new CodeRedemption(code, request.Nonce, request.CodeVerifier), default);
+        Assert.Equal(sub.ToString("D"), identity.Sub);
+        Assert.Equal("SDK Test", identity.Name);
+        Assert.Equal(Email, identity.Email);
+        Assert.True(identity.EmailVerified);
+        Assert.DoesNotContain("mfa", identity.Amr);
+        var invitations = garage.GetRequiredService<IInvitationClient>();
+        var offer = new RegisterInvitation(new(Guid.NewGuid(), 1, "workshop"), Email, DateTimeOffset.UtcNow.AddHours(1), "join");
+        var result = await invitations.RegisterAsync(offer, default);
+        Assert.Equal("Queued", result.Delivery);
+    }
+
+    [Fact]
+    public async Task OnlyGarageMayRegisterSevenDayOffersAndCancellationOutlivesTheWholeWindow()
+    {
+        var file = Path.Combine(_dir, "host.json");
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: file);
+        await using var host = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, file, db.LatestMigrationId, new QueryCountInterceptor());
+        using var garage = CreateSut(host, Garage);
+        using var messages = CreateSut(host, Messages);
+        var client = garage.GetRequiredService<IInvitationClient>();
+        var expiry = DateTimeOffset.UtcNow.AddDays(7);
+        var request = new RegisterInvitation(new(Guid.NewGuid(), 1, "workshop"), Email, expiry, "join");
+        await DeniedAsync(() => messages.GetRequiredService<IInvitationClient>().RegisterAsync(request, default));
+        await DeniedAsync(() => client.RegisterAsync(request with { Expires = expiry.AddMinutes(5) }, default));
+        var result = await client.RegisterAsync(request, default);
+        Assert.Equal("Queued", result.Delivery);
+        Assert.Equal(result, await client.RegisterAsync(request, default));
+
+        var late = request with { Offer = request.Offer with { InvitationId = Guid.NewGuid() } };
+        Assert.Equal("Cancelled", (await client.CancelOfferAsync(late.Offer, default)).Delivery);
+        Assert.Equal("Cancelled", (await client.RegisterAsync(late, default)).Delivery);
+        await using var connection = new NpgsqlConnection(db.DeployerConnectionString);
+        await connection.OpenAsync();
+        await using var query = connection.CreateCommand();
+        query.CommandText = "SELECT expires FROM identity_invitation_cancellation WHERE offer=@offer";
+        query.Parameters.AddWithValue("offer", late.Offer.InvitationId);
+        Assert.True(Assert.IsType<DateTime>(await query.ExecuteScalarAsync()) > expiry.UtcDateTime);
+    }
 
     [Fact]
     public async Task TwoClientsResolveOnlyTheirOwnOfferAndOneUseHandoffForTheSameAccount()
@@ -164,7 +227,7 @@ public sealed class InvitationConsumerTests(SharedPostgresFixture fixture) : IDi
 
     private static ServiceProvider CreateSut(IdentityHostFactory host, string clientId)
     {
-        var product = clientId == Stub ? "stub" : "messages-sim";
+        var product = clientId switch { Stub => "stub", Garage => "garage", _ => "messages-sim" };
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Issuer"] = Issuer,
@@ -180,6 +243,17 @@ public sealed class InvitationConsumerTests(SharedPostgresFixture fixture) : IDi
         }).Build();
         var services = new ServiceCollection();
         services.AddSankravIdentityClient(settings);
+        if (clientId == Garage)
+        {
+            services.Configure<IdentityClientOptions>(options =>
+            {
+                options.PublicOrigin = "https://garage.sankrav.test";
+                options.CallbackPath = "/api/identity/callback";
+                options.RequireVerifiedEmail = true;
+                options.Scopes = ["openid", "profile", "email"];
+                options.RequiredMethods = [];
+            });
+        }
         services.AddHttpClient("SankravIdentity").ConfigurePrimaryHttpMessageHandler(host.Server.CreateHandler);
         services.AddSingleton<IIdentityCredentialSource>(
             new Credentials(host.Services.GetRequiredService<IServiceCredentialProvider>(), clientId));

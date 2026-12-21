@@ -30,11 +30,27 @@ internal sealed class IdentityProtocolClient(
             ResponseType = OpenIdConnectResponseType.Code,
             State = request.State,
             Nonce = request.Nonce,
-            AcrValues = string.Join(' ', cfg.RequiredMethods),
         };
+        if (cfg.RequiredMethods.Length > 0)
+        {
+            message.AcrValues = string.Join(' ', cfg.RequiredMethods);
+        }
+        if (request.RequireMfa)
+        {
+            message.AcrValues = string.Join(' ', cfg.RequiredMethods.Append("mfa").Distinct(StringComparer.Ordinal));
+            message.SetParameter("require_mfa", "true");
+        }
+        if (cfg.RequireVerifiedEmail)
+        {
+            message.SetParameter("required_verified_email", "true");
+        }
+        if (request.SharedDevice)
+        {
+            message.SetParameter("shared_device", "true");
+        }
         message.SetParameter("code_challenge", Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(request.CodeVerifier))));
         message.SetParameter("code_challenge_method", "S256");
-        if (request.ForceFresh)
+        if (request.ForceFresh || request.SharedDevice)
         {
             message.Prompt = "login";
             message.MaxAge = "0";
@@ -77,6 +93,14 @@ internal sealed class IdentityProtocolClient(
         {
             throw new IdentityClientException("invalid_token");
         }
+        if (cfg.RequireVerifiedEmail && (string.IsNullOrWhiteSpace(facts.Email) || facts.EmailVerified != true))
+        {
+            throw new IdentityClientException("contact_required");
+        }
+        if (!ValidEmail(facts, cfg))
+        {
+            throw new IdentityClientException("invalid_token");
+        }
         return facts;
     }
 
@@ -88,8 +112,21 @@ internal sealed class IdentityProtocolClient(
         && (request.MinimumAuthTimeUtc is null || facts.AuthTime >= request.MinimumAuthTimeUtc.Value.ToUnixTimeSeconds() - 60)
         && facts.Amr is { Length: > 0 and <= 8 } && facts.Amr.All(x => TokenValidation.ValidText(x))
         && cfg.RequiredMethods.All(method => facts.Amr.Contains(method, StringComparer.Ordinal))
-        && facts.Email is null && facts.Name is null && facts.PhoneNumber is null
-        && facts.EmailVerified is null && facts.PhoneNumberVerified is null;
+        && facts.PhoneNumber is null && facts.PhoneNumberVerified is null
+        && (facts.Name is null || cfg.Scopes.Contains("profile", StringComparer.Ordinal)
+            && TokenValidation.ValidText(facts.Name, 256) && !string.IsNullOrWhiteSpace(facts.Name));
+
+    private static bool ValidEmail(IdentityResult facts, IdentityClientOptions cfg)
+    {
+        if (facts.Email is null && facts.EmailVerified is null)
+        {
+            return !cfg.RequireVerifiedEmail;
+        }
+        return cfg.Scopes.Contains("email", StringComparer.Ordinal) && facts.EmailVerified == true
+            && TokenValidation.ValidText(facts.Email, 320) && !facts.Email!.Any(char.IsWhiteSpace)
+            && System.Net.Mail.MailAddress.TryCreate(facts.Email, out var address)
+            && string.Equals(address.Address, facts.Email, StringComparison.Ordinal);
+    }
 
     private static string ReadIdToken(byte[] bytes)
     {

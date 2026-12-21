@@ -1,0 +1,11 @@
+# The Garage private HTTPS receiver joins the isolated clients network under garage-receiver.sankrav.test.
+services:
+  identity-worker:
+    networks: [default, clients]
+    environment:
+      SSL_CERT_FILE: /run/identity/ca.pem
+    volumes:
+      - ./.local-certs/sankrav-local-ca.pem:/run/identity/ca.pem:ro
+  identity-host:
+    environment:
+      SessionsEvents__ApplicationReceivers__2: garage

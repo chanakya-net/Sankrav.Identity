@@ -31,11 +31,16 @@ public sealed record ProofRequest(
     string? Password = null,
     Authentication? Recent = null)
 {
+    public string? BrowserBinding { get; init; }
     public override string ToString() => Purpose.ToString();
 }
 
 public sealed record Proof(Guid Id, ProofPurpose Purpose, string Value, Authentication? Recent = null)
 {
+    public static string Scope(ProofPurpose purpose, Guid id, string? binding) =>
+        purpose == ProofPurpose.Enrollment && binding is not null ? $"Enrollment:{id:N}:{binding}" : $"{purpose}:{id:N}";
+
+    public string? BrowserBinding { get; init; }
     public override string ToString() => Purpose.ToString();
 }
 

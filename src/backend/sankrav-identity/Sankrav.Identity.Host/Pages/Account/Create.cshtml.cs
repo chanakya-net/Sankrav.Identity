@@ -54,8 +54,12 @@ public sealed class CreateModel(
             : CurrentLocale;
         var masked = ContactMasker.Mask(phone ? "phone" : "email", destination);
         RecordScreen("create", "submit");
-        return await StartAsync(
-            new ProofRequest(purpose, destination, Origin, new Registration(name, resolvedLanguage, accepted), password),
-            masked);
+        var request = new ProofRequest(purpose, destination, Origin, new Registration(name, resolvedLanguage, accepted), password);
+        if (!phone && BoundEnrollment)
+        {
+            var binding = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            request = request with { BrowserBinding = binding };
+        }
+        return await StartAsync(request, masked);
     }
 }

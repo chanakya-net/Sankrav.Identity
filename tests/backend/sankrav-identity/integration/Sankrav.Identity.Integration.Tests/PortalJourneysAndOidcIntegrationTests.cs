@@ -121,7 +121,10 @@ public sealed class PortalJourneysAndOidcIntegrationTests(SharedPostgresFixture 
 
         var addHtml = await (await browser.GetAsync(addLoc)).Content.ReadAsStringAsync();
         Assert.Contains(invitedEmail, addHtml, StringComparison.Ordinal);
-        Assert.Contains($"{GarageWebRedirect}?error=contact_required&amp;state=st-inv", addHtml, StringComparison.Ordinal);
+        Assert.Contains(
+            $"{GarageWebRedirect}?error=contact_required&amp;state=st-inv&amp;iss={Uri.EscapeDataString(Issuer)}",
+            addHtml,
+            StringComparison.Ordinal);
 
         var returnUrl = PortalMfaAndSecurityIntegrationTests.ExtractInputValue(addHtml, "returnUrl");
         await VerifyAddEmailCollisionAndCompleteAsync(browser, app, db.HostRuntimeConnectionString, addHtml, returnUrl, existingEmail);

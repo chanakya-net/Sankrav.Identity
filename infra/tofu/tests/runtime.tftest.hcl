@@ -108,6 +108,12 @@ run "scale" {
       contains(local.worker_secret_names, "identity--event-delivery--messages") &&
       contains(local.host_secret_names, "identity--code-redemption--messages-web-production") &&
       contains(local.host_secret_names, "identity--product-invitation--messages-web-production") &&
+      contains(local.host_secret_names, "identity--product-invitation--garage-web-production") &&
+      contains(local.host_secret_names, "identity--code-redemption--garage-web-production") &&
+      !contains(local.worker_secret_names, "identity--product-invitation--garage-web-production") &&
+      !contains(local.worker_secret_names, "identity--code-redemption--garage-web-production") &&
+      contains(local.worker_secret_names, "identity--event-delivery--garage") &&
+      !contains(local.host_secret_names, "identity--event-delivery--garage") &&
       anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "Invitations__Clients__0" && e.value == "messages-web-production"]) &&
       !contains(local.worker_secret_names, "identity--product-invitation--messages-web-production") &&
       contains(local.host_secret_names, "identity--status-query--messages") &&
@@ -307,6 +313,12 @@ run "messaging_test_credentials" {
       contains(local.host_secret_names, "identity--code-redemption--messages-metatest-web-test") &&
       contains(local.host_secret_names, "identity--product-invitation--messages-metatest-web-test") &&
       contains(local.host_secret_names, "identity--product-invitation--messages-sim-web-test") &&
+      contains(local.host_secret_names, "identity--product-invitation--garage-web-test") &&
+      contains(local.host_secret_names, "identity--code-redemption--garage-web-test") &&
+      !contains(local.worker_secret_names, "identity--product-invitation--garage-web-test") &&
+      !contains(local.worker_secret_names, "identity--code-redemption--garage-web-test") &&
+      contains(local.worker_secret_names, "identity--event-delivery--garage") &&
+      !contains(local.host_secret_names, "identity--event-delivery--garage") &&
       anytrue([for e in azurerm_container_app.host.template[0].container[0].env : e.name == "Invitations__Clients__1" && e.value == "messages-metatest-web-test"]) &&
       !contains(local.worker_secret_names, "identity--product-invitation--messages-sim-web-test") &&
       contains(local.host_secret_names, "identity--status-query--messages-sim") &&

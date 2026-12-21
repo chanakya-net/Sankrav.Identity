@@ -37,8 +37,7 @@ public sealed class SignInModel(
         }
         if (SharedDeviceMode)
         {
-            Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
-            Authentication.PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
+            Authentication.PortalProtectedTokens.ClearSignInState(HttpContext);
         }
 
         var settings = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
@@ -117,8 +116,7 @@ public sealed class SignInModel(
             _ = await sessions.SignOutSessionAsync(active.AccountId, active.SessionId, "switch_account", HttpContext.RequestAborted);
         }
 
-        Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
-        Authentication.PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
+        Authentication.PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         return RedirectToPage("/Account/SignIn", new { returnUrl = SafeReturnUrl, shared = SharedDeviceMode ? "true" : null });
     }

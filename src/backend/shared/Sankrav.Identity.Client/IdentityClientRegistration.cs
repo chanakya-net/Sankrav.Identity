@@ -11,7 +11,12 @@ public static class IdentityClientRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(section);
-        services.AddOptions<IdentityClientOptions>().Bind(section)
+        // Configuration binding normally appends to array defaults. Explicit lists must replace those defaults.
+        services.AddOptions<IdentityClientOptions>().Bind(section).Configure(options =>
+        {
+            options.Scopes = section.GetSection(nameof(options.Scopes)).Get<string[]>() ?? options.Scopes;
+            options.RequiredMethods = section.GetSection(nameof(options.RequiredMethods)).Get<string[]>() ?? options.RequiredMethods;
+        })
             .Validate(x => x.Validate() is null, "Invalid Sankrav Identity client deployment configuration.").ValidateOnStart();
         services.AddHttpClient(IdentityHttp.Name).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
         {

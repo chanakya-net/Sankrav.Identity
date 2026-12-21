@@ -78,8 +78,7 @@ public sealed class DevicesModel(
             return Failure(result.FirstError);
         }
 
-        Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
-        Authentication.PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
+        Authentication.PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         return RedirectToPage("/Account/SignIn");
     }
@@ -141,8 +140,7 @@ public sealed class DevicesModel(
             return Failure(result.FirstError);
         }
 
-        Authentication.PortalProtectedTokens.ClearResendState(HttpContext);
-        Authentication.PortalProtectedTokens.ClearPendingMfaSignIn(HttpContext);
+        Authentication.PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         var pendingIds = result.Value.PendingClientIds is { Count: > 0 } cids
             ? string.Join(",", cids)

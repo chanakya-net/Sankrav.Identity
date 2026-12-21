@@ -227,7 +227,7 @@ public sealed class DatabaseRolesAndGrantsTests(SharedPostgresFixture fixture)
         {
             Assert.True(await reader.ReadAsync());
             Assert.Equal(3L, reader.GetInt64(0));
-            Assert.Equal(9L, reader.GetInt64(1));
+            Assert.Equal(8L, reader.GetInt64(1));
         }
 
         var usersDenied = await Assert.ThrowsAsync<PostgresException>(async () =>

@@ -131,7 +131,7 @@ internal sealed class ProofIssuer(
         p.AddWithValue("purpose", request.Purpose.ToString());
         p.AddWithValue("sms", sms);
         p.AddWithValue("hash", NpgsqlDbType.Text, (object?)plan.Hash ?? DBNull.Value);
-        var body = await PrepareMessageAsync(request.Purpose, plan, address, locale, p);
+        var body = await PrepareMessageAsync(request, plan, address, locale, p);
         var guidanceText = localizer?.RenderNotification(locale, NotificationTemplateKind.ExistingAccountGuidance)
             ?? "Your Sankrav account already exists. Sign in or reset.";
         p.AddWithValue("payload", secrets.Seal(address, guidance ? guidanceText : body));
@@ -164,21 +164,23 @@ internal sealed class ProofIssuer(
     }
 
     private async Task<string> PrepareMessageAsync(
-        ProofPurpose purpose,
+        ProofRequest request,
         IssuePlan plan,
         string address,
         string locale,
         NpgsqlParameterCollection p)
     {
+        var purpose = request.Purpose;
+        var bound = purpose == ProofPurpose.Enrollment && request.BrowserBinding != null;
         var config = options.Value;
         var codeUntil = plan.Now.AddSeconds(config.CodeSeconds);
         var expires = purpose switch
         {
-            ProofPurpose.Enrollment => plan.Now.AddHours(config.LinkHours),
+            ProofPurpose.Enrollment when !bound => plan.Now.AddHours(config.LinkHours),
             ProofPurpose.Reset => plan.Now.AddMinutes(config.ResetMinutes),
             _ => codeUntil,
         };
-        var scope = $"{purpose}:{plan.Id:N}";
+        var scope = Proof.Scope(purpose, plan.Id, request.BrowserBinding);
         var code = plan.Address.Kind == "phone"
             ? await manager.GenerateUserTokenAsync(
                 new IdentityApplicationUser
@@ -193,8 +195,14 @@ internal sealed class ProofIssuer(
         p.AddWithValue("codeUntil", codeUntil);
         p.AddWithValue("expires", expires);
         p.AddWithValue("digest", secrets.Digest(scope, code));
-        p.AddWithValue("link", NpgsqlDbType.Bytea, purpose is ProofPurpose.Enrollment or ProofPurpose.Reset
+        p.AddWithValue("link", NpgsqlDbType.Bytea, !bound && purpose is ProofPurpose.Enrollment or ProofPurpose.Reset
             ? secrets.Digest(scope, link) : DBNull.Value);
+        if (bound)
+        {
+            // A cross-browser link cannot prove who supplied the password in the registration form.
+            return localizer?.Format(locale, "mail.enrollment.code", code) ?? $"Sankrav verification code: {code}";
+        }
+
         var origin = platform.Value.IssuerUri.TrimEnd('/');
         if (config.LinkPort is { } port)
         {

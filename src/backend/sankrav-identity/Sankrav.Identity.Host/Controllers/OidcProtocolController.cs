@@ -57,7 +57,7 @@ public sealed class OidcProtocolController(
         var sharedDevice = client.SharedDeviceDefault
             || string.Equals(request.GetParameter("shared_device")?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
         var interaction = BuildInteractionRequest(request, reauthenticatedAfter, sharedDevice, continueConfirmed);
-        interaction = interaction with { MandatoryMfa = mandatoryMfa };
+        interaction = interaction with { MandatoryMfa = mandatoryMfa || GuidedMfa(request) };
         var decision = AuthorizationInteractionPolicy.Evaluate(interaction, cookieState, now);
 
         if (HandleInteractionDecision(decision, request, client, cookieState, interaction, now) is { } earlyResult)
@@ -242,6 +242,7 @@ public sealed class OidcProtocolController(
             }
         }
 
+        PortalProtectedTokens.ClearSignInState(HttpContext);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         if (request is not null && !string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
         {
@@ -372,6 +373,10 @@ public sealed class OidcProtocolController(
             continueConfirmed);
     }
 
+    private static bool GuidedMfa(OpenIddictRequest request) =>
+        request.GetParameter("require_mfa")?.ToString() == "true"
+        && request.AcrValues?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("mfa", StringComparer.Ordinal) == true;
+
     private static string BuildInteractionRedirectUrl(
         OpenIddictRequest request,
         InteractionRequest interaction,
@@ -404,6 +409,11 @@ public sealed class OidcProtocolController(
             allowed["ui_locales"] = request.UiLocales;
         }
 
+        if (GuidedMfa(request))
+        {
+            allowed["require_mfa"] = "true";
+        }
+
         if (interaction.RequireVerifiedEmail)
         {
             allowed["required_verified_email"] = "true";
@@ -434,21 +444,22 @@ public sealed class OidcProtocolController(
             query["shared"] = "true";
         }
 
-        var targetPath = decision switch
-        {
-            InteractionOutcome.RequireContinueAs => "/Account/ContinueAs",
-            InteractionOutcome.RequireVerifiedEmail => "/Account/AddEmail",
-            InteractionOutcome.RequireStepUp => "/Account/VerifyAdditional",
-            InteractionOutcome.RequireMfaEnrollment => "/Account/Security",
-            _ => "/Account/SignIn",
-        };
         if (decision == InteractionOutcome.RequireStepUp)
         {
             query["mode"] = "stepup";
         }
 
-        return QueryHelpers.AddQueryString(targetPath, query);
+        return QueryHelpers.AddQueryString(InteractionPage(decision), query);
     }
+
+    private static string InteractionPage(InteractionOutcome decision) => decision switch
+    {
+        InteractionOutcome.RequireContinueAs => "/Account/ContinueAs",
+        InteractionOutcome.RequireVerifiedEmail => "/Account/AddEmail",
+        InteractionOutcome.RequireStepUp => "/Account/VerifyAdditional",
+        InteractionOutcome.RequireMfaEnrollment => "/Account/Security",
+        _ => "/Account/SignIn",
+    };
 
     private ForbidResult ForbidOidc(string oauthError, string problemCode)
     {

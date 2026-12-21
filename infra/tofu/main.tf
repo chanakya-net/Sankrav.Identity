@@ -50,7 +50,8 @@ locals {
   host_allowed_hosts = join(";", distinct(compact([local.issuer_host, local.default_host, var.allowed_hosts])))
 
   messaging_products      = var.environment == "production" ? ["messages"] : var.environment == "test" ? ["messages-sim", "messages-metatest"] : []
-  event_delivery_products = distinct(concat(var.event_delivery_products, local.messaging_products))
+  invitation_products     = concat(local.messaging_products, ["garage"])
+  event_delivery_products = distinct(concat(var.event_delivery_products, local.invitation_products))
 
   host_secret_names = toset(concat(
     [
@@ -64,8 +65,8 @@ locals {
     ],
     [for p in local.event_delivery_products : "identity--status-query--${p}"],
     [for p in local.event_delivery_products : "identity--product-signal--${p}"],
-    [for p in local.messaging_products : "identity--code-redemption--${p}-web-${var.environment}"],
-    [for p in local.messaging_products : "identity--product-invitation--${p}-web-${var.environment}"],
+    [for p in local.invitation_products : "identity--code-redemption--${p}-web-${var.environment}"],
+    [for p in local.invitation_products : "identity--product-invitation--${p}-web-${var.environment}"],
     var.host_extra_secret_names,
   ))
 
@@ -584,15 +585,19 @@ resource "azurerm_container_app" "host" {
         name  = "AllowedHosts"
         value = local.host_allowed_hosts
       }
+      env {
+        name  = "Accounts__BoundEnrollmentClients__0"
+        value = "garage-web-${var.environment}"
+      }
       dynamic "env" {
-        for_each = { for i, product in local.messaging_products : tostring(i) => product }
+        for_each = { for i, product in local.invitation_products : tostring(i) => product }
         content {
           name  = "SessionsEvents__ApplicationReceivers__${env.key}"
           value = env.value
         }
       }
       dynamic "env" {
-        for_each = { for i, product in local.messaging_products : tostring(i) => product }
+        for_each = { for i, product in local.invitation_products : tostring(i) => product }
         content {
           name  = "Invitations__Clients__${env.key}"
           value = "${env.value}-web-${var.environment}"

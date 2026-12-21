@@ -73,7 +73,7 @@ public sealed class OidcArchitectureAndSeedTests
             clients.Add(created.Value);
         }
 
-        Assert.Equal(env == "production" ? 8 : 9, clients.Count);
+        Assert.Equal(env == "production" ? 7 : 8, clients.Count);
         Assert.DoesNotContain(clients, c => c.Product.Contains("admin", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(clients, c => c.Product == "garage" && c.Platform == "apple");
         Assert.All(clients, c => Assert.False(string.IsNullOrWhiteSpace(c.Owner)));
@@ -82,7 +82,7 @@ public sealed class OidcArchitectureAndSeedTests
         Assert.Equal(stubDisabled, clients.Single(c => c.ClientId == "stub-web").Disabled);
         Assert.Equal(stubDisabled, clients.Single(c => c.ClientId == "stub-native").Disabled);
         Assert.Equal(productsDisabled, clients.Single(c => c.Product == "retail" && c.Platform == "web").Disabled);
-        Assert.Equal(productsDisabled, clients.Single(c => c.Product == "garage" && c.Platform == "web").Disabled);
+        AssertGarageRegistration(clients, env, productsDisabled);
 
         // Validate every client record against the Stage 1 client.schema.json contract.
         var schemaText = File.ReadAllText(Path.Combine(root, "tests/contracts/v1/client.schema.json"));
@@ -176,6 +176,21 @@ public sealed class OidcArchitectureAndSeedTests
 
     private static string[] ReadArray(JsonElement element) =>
         [.. element.EnumerateArray().Select(e => e.GetString()!)];
+    private static void AssertGarageRegistration(IEnumerable<ClientRegistration> clients, string env, bool productsDisabled)
+    {
+        var garage = Assert.Single(clients, c => c.Product == "garage");
+        Assert.Equal(productsDisabled, garage.Disabled);
+        Assert.Equal($"garage-web-{env}", garage.ClientId);
+        Assert.True(garage.IsConfidential);
+        Assert.Equal(["openid", "profile", "email"], garage.Scopes);
+        Assert.EndsWith("/api/identity/callback", Assert.Single(garage.RedirectUris), StringComparison.Ordinal);
+        Assert.EndsWith("/auth/logout-callback", Assert.Single(garage.LogoutUris), StringComparison.Ordinal);
+        var receiver = new Uri(garage.EventEndpointUri!);
+        Assert.NotEqual(new Uri(garage.RedirectUris[0]).Host, receiver.Host);
+        Assert.Equal("/internal/identity/events", receiver.AbsolutePath);
+        Assert.Equal(new Uri(receiver, "/internal/identity/backchannel-logout").AbsoluteUri, garage.BackchannelLogoutUri);
+    }
+
     private static void AssertMessagingRegistrations(IEnumerable<ClientRegistration> clients, string env)
     {
         var messaging = clients.Where(c => c.Product.StartsWith("messages", StringComparison.Ordinal)).ToArray();

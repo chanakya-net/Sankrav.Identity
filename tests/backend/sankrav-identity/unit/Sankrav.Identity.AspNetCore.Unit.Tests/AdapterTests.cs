@@ -58,6 +58,23 @@ public sealed class AdapterTests
     }
 
     [Fact]
+    public async Task RequestedProfileAndVerifiedEmailReachCompletionOnlyThroughProtectedEvidence()
+    {
+        await using var app = await CreateSutAsync(profile: true);
+        using var browser = app.GetTestClient();
+        var state = await BeginAsync(browser);
+        var path = Root + "callback?state=" + state + "&code=example&iss=" + Uri.EscapeDataString(Issuer);
+        var result = await browser.GetAsync(path);
+        Assert.Equal("/sign-in?complete=1", result.Headers.Location!.OriginalString);
+        Assert.DoesNotContain("person@example.test", Sealed);
+        Track(browser, result);
+        Assert.Equal(HttpStatusCode.OK, (await FinishAsync(browser, Tab)).StatusCode);
+        await Completion.Received(1).CompleteAsync(Arg.Any<HttpContext>(), Arg.Is<IdentityResult>(x =>
+            x.Email == "person@example.test" && x.EmailVerified == true && x.Name == "Test Person" && x.PhoneNumber == null),
+            "/home", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task RejectsWrongTabOriginUnsolicitedCallbacksAndUnapprovedReturns()
     {
         await using var app = await CreateSutAsync();
@@ -194,7 +211,7 @@ public sealed class AdapterTests
     }
 
 
-    internal async Task<WebApplication> CreateSutAsync()
+    internal async Task<WebApplication> CreateSutAsync(bool profile = false, IIdentityFailureCompletion? failure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -208,6 +225,17 @@ public sealed class AdapterTests
         section["CredentialReferences:Signals"] = "identity--product-signal--sim";
         section["CredentialReferences:Invitations"] = "identity--product-invitation--sim-web";
         section["CredentialReferences:Delivery"] = "identity--event-delivery--sim";
+        if (profile)
+        {
+            section["Scopes:0"] = "openid";
+            section["Scopes:1"] = "profile";
+            section["Scopes:2"] = "email";
+        }
+        if (failure is not null)
+        {
+            section["RequireVerifiedEmail"] = "true";
+            builder.Services.AddSingleton(failure);
+        }
         Register(builder.Services, section);
         SetUpProtocol();
         var app = builder.Build();
@@ -259,7 +287,8 @@ public sealed class AdapterTests
             .Returns(call => new Uri(Issuer + "/connect/authorize?state=" + call.Arg<AuthorizationRequest>().State));
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         Protocol.RedeemAsync(Arg.Any<CodeRedemption>(), Arg.Any<CancellationToken>())
-            .Returns(new IdentityResult(Issuer, "sim-web", "subject", "session", now, now + 300, "nonce", now, ["mfa"], 1, "masked"));
+            .Returns(new IdentityResult(Issuer, "sim-web", "subject", "session", now, now + 300, "nonce", now, ["mfa"], 1,
+                "person@example.test", true, "masked", true, "Test Person"));
         Completion.CompleteAsync(Arg.Any<HttpContext>(), Arg.Any<IdentityResult>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Results.Ok());
     }

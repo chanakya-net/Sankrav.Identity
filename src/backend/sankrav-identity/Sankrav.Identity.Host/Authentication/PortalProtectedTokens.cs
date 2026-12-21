@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Sankrav.Identity.Host.Authentication;
@@ -43,6 +44,92 @@ internal static class PortalProtectedTokens
     private const string MfaEnrollPurpose = "Sankrav.Identity.Portal.MfaEnroll.v1";
     private const string StepUpPurpose = "Sankrav.Identity.Portal.StepUp.v1";
     private const string ResendPurpose = "Sankrav.Identity.Portal.Resend.v1";
+
+    private const string RegistrationPrefix = "__Host-sankrav-registration-";
+    private const string RegistrationPurpose = "Sankrav.Identity.Portal.Registration.v2:";
+
+    internal sealed record RegistrationState(long Issued, string Continuation, string Binding, string? Masked)
+    {
+        public override string ToString() => nameof(RegistrationState);
+    }
+
+    public static void SetRegistration(HttpContext http, Guid id, string resume, string binding, int seconds, string? masked)
+    {
+        var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        // Browsers need not send cookies oldest first. Only trust the protected issuance time.
+        var prior = RegistrationCookies(http)
+            .OrderByDescending(name => ReadRegistration(http, name, now)?.Issued ?? 0)
+            .ThenBy(name => name, StringComparer.Ordinal);
+        foreach (var old in prior.Skip(3))
+        {
+            http.Response.Cookies.Delete(old, RegistrationOptions());
+        }
+
+        var cookie = RegistrationOptions();
+        cookie.MaxAge = TimeSpan.FromSeconds(seconds);
+        var name = RegistrationPrefix + id.ToString("N");
+        var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector(RegistrationPurpose + name);
+        var payload = string.Join('\n',
+            now.UtcTicks.ToString(CultureInfo.InvariantCulture),
+            now.AddSeconds(seconds).UtcTicks.ToString(CultureInfo.InvariantCulture),
+            ResumeHash(resume),
+            binding,
+            masked ?? "");
+        http.Response.Cookies.Append(name, protector.Protect(payload), cookie);
+    }
+
+    private static CookieOptions RegistrationOptions() =>
+        new()
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            IsEssential = true,
+        };
+
+    private static string ResumeHash(string resume) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resume)));
+
+    internal static RegistrationState? Registration(HttpContext http, Guid id, string resume, DateTimeOffset now)
+    {
+        var registration = ReadRegistration(http, RegistrationPrefix + id.ToString("N"), now);
+        return registration?.Continuation == ResumeHash(resume) ? registration : null;
+    }
+
+    private static RegistrationState? ReadRegistration(HttpContext http, string name, DateTimeOffset now)
+    {
+        if (http.Request.Cookies[name] is not { Length: > 0 and <= 1536 } raw
+            || !TryUnprotect(http, RegistrationPurpose + name, raw, out var payload))
+        {
+            return null;
+        }
+
+        var fields = payload.Split('\n', 5);
+        if (fields.Length != 5 || !long.TryParse(fields[0], CultureInfo.InvariantCulture, out var issued)
+            || !long.TryParse(fields[1], CultureInfo.InvariantCulture, out var until) || until <= now.UtcTicks)
+        {
+            return null;
+        }
+        return new RegistrationState(issued, fields[2], fields[3], fields[4].Length == 0 ? null : fields[4]);
+    }
+
+    private static IEnumerable<string> RegistrationCookies(HttpContext http) =>
+        http.Request.Cookies.Keys.Where(name => name.StartsWith(RegistrationPrefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(name.AsSpan(RegistrationPrefix.Length), "N", out _));
+
+    public static void ClearSignInState(HttpContext http)
+    {
+        ClearResendState(http);
+        ClearPendingMfaSignIn(http);
+        foreach (var name in RegistrationCookies(http))
+        {
+            http.Response.Cookies.Delete(name, RegistrationOptions());
+        }
+    }
+
+    public static void ClearRegistration(HttpContext http, Guid id) =>
+        http.Response.Cookies.Delete(RegistrationPrefix + id.ToString("N"), RegistrationOptions());
 
     public static void SetPendingMfaSignIn(HttpContext http, PendingMfaSignIn pending)
     {
@@ -111,9 +198,10 @@ internal static class PortalProtectedTokens
                 Path = "/",
             });
 
-    public static string ProtectEnrollmentState(HttpContext http, PendingMfaEnroll enroll)
+    public static string ProtectEnrollmentState(HttpContext http, PendingMfaEnroll enroll, string? resume = null)
     {
-        var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector(MfaEnrollPurpose);
+        var protector = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector(EnrollmentPurpose(resume));
         var payload = string.Join(
             '|',
             enroll.AccountId.ToString("D"),
@@ -123,14 +211,18 @@ internal static class PortalProtectedTokens
         return protector.Protect(payload);
     }
 
-    public static PendingMfaEnroll? UnprotectEnrollmentState(HttpContext http, string? raw, DateTimeOffset nowUtc)
+    private static string EnrollmentPurpose(string? resume) =>
+        resume == null ? MfaEnrollPurpose : MfaEnrollPurpose + ":" + resume;
+
+    public static PendingMfaEnroll? UnprotectEnrollmentState(
+        HttpContext http, string? raw, DateTimeOffset nowUtc, string? resume = null)
     {
         if (string.IsNullOrWhiteSpace(raw) || raw.Length > MaxReturnTokenLength)
         {
             return null;
         }
 
-        if (!TryUnprotect(http, MfaEnrollPurpose, raw, out var payload))
+        if (!TryUnprotect(http, EnrollmentPurpose(resume), raw, out var payload))
         {
             return null;
         }

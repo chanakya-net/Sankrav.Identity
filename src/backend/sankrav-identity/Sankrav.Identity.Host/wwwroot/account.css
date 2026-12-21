@@ -547,6 +547,9 @@ nav.actions { margin-top: 1.25rem; justify-content: space-between }
   gap: .25rem;
 }
 .setup-key-label { font-size: .825rem; font-weight: 600; color: var(--ib-muted) }
+.recovery-actions { display: flex; gap: .75rem; flex-wrap: wrap }
+.recovery-actions button { flex: 1 1 14rem }
+#export-status:empty { margin: 0 }
 .code-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .65rem }
 .code-grid li {
   font-family: var(--ib-font-mono);

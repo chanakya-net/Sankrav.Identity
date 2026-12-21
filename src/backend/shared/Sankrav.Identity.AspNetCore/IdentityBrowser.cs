@@ -22,9 +22,12 @@ internal sealed class IdentityBrowser(
 {
     private sealed record Challenge(
         string Digest, string ReturnPage, string Nonce, string Verifier, string State, DateTimeOffset Until, bool Fresh,
-        InvitationHandoff? Invitation);
+        InvitationHandoff? Invitation)
+    {
+        public bool RequireMfa { get; init; }
+    }
     private sealed record Evidence(
-        string Digest, string ReturnPage, IdentityResult Identity, DateTimeOffset Until, InvitationHandoff? Invitation);
+        string Digest, string ReturnPage, IdentityResult? Identity, DateTimeOffset Until, InvitationHandoff? Invitation, string? Error);
     private sealed record CompletionTicket(string Handle, string Digest, DateTimeOffset Until);
     private const string Cookie = "__Host-sankrav-attempt";
     private const int Maximum = 2048;
@@ -101,9 +104,16 @@ internal sealed class IdentityBrowser(
         var now = clock.GetUtcNow();
         var request = new Challenge(
             input.TabDigest, input.ReturnPage, RandomValue(), RandomValue(), Hash("state:" + handle), now.AddMinutes(5),
-            input.ForceFresh, invitation);
-        var uri = await protocol.CreateAuthorizationAsync(
-            new AuthorizationRequest(request.State, request.Nonce, request.Verifier, input.ForceFresh), http.RequestAborted);
+            input.ForceFresh || input.SharedDevice, invitation)
+        {
+            RequireMfa = input.RequireMfa
+        };
+        var authorization = new AuthorizationRequest(request.State, request.Nonce, request.Verifier, request.Fresh)
+        {
+            RequireMfa = request.RequireMfa,
+            SharedDevice = input.SharedDevice
+        };
+        var uri = await protocol.CreateAuthorizationAsync(authorization, http.RequestAborted);
         await store.CreateAsync(Hash(handle), _protector.Protect(JsonSerializer.Serialize(request)), request.Until, http.RequestAborted);
         http.Response.Cookies.Append(Cookie, handle, Correlation());
         return Results.Ok(new { navigationUrl = uri.AbsoluteUri });
@@ -135,37 +145,88 @@ internal sealed class IdentityBrowser(
         {
             return Failed(http);
         }
-        if (query["error"].ToString() == "unmet_authentication_requirements" && !query.ContainsKey("code"))
-        {
-            return Failed(http, "mfa_enrollment");
-        }
         if (query.ContainsKey("error") || query["code"].ToString() is not { Length: > 0 and <= 4096 } code)
         {
-            return Failed(http);
+            var reason = query.ContainsKey("code") ? "identity" : query["error"].ToString() switch
+            {
+                "unmet_authentication_requirements" => "mfa_enrollment",
+                "contact_required" when options.Value.RequireVerifiedEmail => "contact_required",
+                "server_error" or "temporarily_unavailable" => "unavailable",
+                _ => "identity",
+            };
+            return await FailureAsync(http, id, request, reason);
         }
+
+        IdentityResult result;
         try
         {
             var minimum = request.Fresh ? request.Until.AddMinutes(-5) : (DateTimeOffset?)null;
-            var result = await protocol.RedeemAsync(new CodeRedemption(code, request.Nonce, request.Verifier, minimum), ct);
-            var verified = result with { Email = null, EmailVerified = null, PhoneNumber = null, PhoneNumberVerified = null, Name = null };
-            var staged = clock.GetUtcNow();
-            var until = new[] { staged.AddSeconds(120), request.Until, DateTimeOffset.FromUnixTimeSeconds(verified.Exp) }.Min();
-            var evidence = new Evidence(request.Digest, request.ReturnPage, verified, until, request.Invitation);
-            if (until > staged && await store.StageAsync(id, _protector.Protect(JsonSerializer.Serialize(evidence)), until, ct))
-            {
-                var cookie = Correlation();
-                cookie.SameSite = SameSiteMode.Strict;
-                cookie.MaxAge = until - staged;
-                var ticket = new CompletionTicket(id, request.Digest, until);
-                http.Response.Cookies.Append(Cookie, _protector.Protect(JsonSerializer.Serialize(ticket)), cookie);
-                return Redirect(http, routes.CompletionPage + "?complete=1");
-            }
+            result = await protocol.RedeemAsync(new CodeRedemption(code, request.Nonce, request.Verifier, minimum), ct);
         }
         catch (Exception ex) when (ex is IdentityClientException or HttpRequestException or TimeoutException or OperationCanceledException)
         {
-            // A claimed code is never retried. All provider diagnostics stay off the browser redirect.
+            // Never retry a claimed code or expose provider diagnostics.
+            var reason = ex switch
+            {
+                IdentityClientException { Code: "contact_required" } when options.Value.RequireVerifiedEmail => "contact_required",
+                IdentityClientException { Code: "unavailable" } or IdentityClientException { StatusCode: >= 500 } => "unavailable",
+                IdentityClientException => "identity",
+                _ => "unavailable"
+            };
+            return await FailureAsync(http, id, request, reason, redemption: true);
         }
-        return Failed(http);
+        if (options.Value.RequireVerifiedEmail && (result.EmailVerified != true || string.IsNullOrWhiteSpace(result.Email)))
+        {
+            return await FailureAsync(http, id, request, "contact_required", redemption: true);
+        }
+        if (request.RequireMfa && (!result.Amr.Contains("mfa") || !result.Amr.Any(method => method is "totp" or "recovery")))
+        {
+            return await FailureAsync(http, id, request, "mfa_enrollment");
+        }
+        return await StageAsync(http, id, request, ProjectClaims(result), null);
+    }
+
+    private Task<IResult> FailureAsync(HttpContext http, string id, Challenge request, string reason, bool redemption = false)
+    {
+        if (http.RequestServices.GetService<IIdentityFailureCompletion>() is null)
+        {
+            var redirect = redemption || reason == "unavailable" ? "identity" : reason;
+            return Task.FromResult(Failed(http, redirect));
+        }
+        return StageAsync(http, id, request, null, reason);
+    }
+
+    private async Task<IResult> StageAsync(HttpContext http, string id, Challenge request, IdentityResult? verified, string? error)
+    {
+        var staged = clock.GetUtcNow();
+        var limit = verified is null ? request.Until : DateTimeOffset.FromUnixTimeSeconds(verified.Exp);
+        var until = new[] { staged.AddSeconds(120), request.Until, limit }.Min();
+        var evidence = new Evidence(request.Digest, request.ReturnPage, verified, until, error is null ? request.Invitation : null, error);
+        var payload = _protector.Protect(JsonSerializer.Serialize(evidence));
+        if (until <= staged || !await store.StageAsync(id, payload, until, http.RequestAborted))
+        {
+            return Failed(http);
+        }
+        var cookie = Correlation();
+        cookie.SameSite = SameSiteMode.Strict;
+        cookie.MaxAge = until - staged;
+        var ticket = new CompletionTicket(id, request.Digest, until);
+        http.Response.Cookies.Append(Cookie, _protector.Protect(JsonSerializer.Serialize(ticket)), cookie);
+        return Redirect(http, routes.CompletionPage + "?complete=1");
+    }
+
+    private IdentityResult ProjectClaims(IdentityResult result)
+    {
+        var scopes = options.Value.Scopes;
+        var email = scopes.Contains("email", StringComparer.Ordinal) && result.EmailVerified == true;
+        return result with
+        {
+            Email = email ? result.Email : null,
+            EmailVerified = email ? result.EmailVerified : null,
+            Name = scopes.Contains("profile", StringComparer.Ordinal) ? result.Name : null,
+            PhoneNumber = null,
+            PhoneNumberVerified = null
+        };
     }
 
     private IResult Failed(HttpContext http, string reason = "identity")
@@ -194,6 +255,16 @@ internal sealed class IdentityBrowser(
             Encoding.UTF8.GetBytes(evidence.Digest), Encoding.UTF8.GetBytes(Hash(input.TabSecret))))
         {
             return Results.Json(new { error = "InvalidAttempt" }, statusCode: 401);
+        }
+        if (evidence.Error is not null || evidence.Identity is null)
+        {
+            var failure = http.RequestServices.GetService<IIdentityFailureCompletion>();
+            if (failure is null || evidence.Identity is not null || evidence.Invitation is not null
+                || evidence.Error is not ("identity" or "mfa_enrollment" or "contact_required" or "unavailable"))
+            {
+                return Results.Json(new { error = "InvalidAttempt" }, statusCode: 401);
+            }
+            return await failure.CompleteFailureAsync(http, evidence.ReturnPage, evidence.Error, http.RequestAborted);
         }
         if (evidence.ReturnPage == "/join" || evidence.Invitation != null)
         {

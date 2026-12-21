@@ -292,7 +292,7 @@ internal sealed class CredentialWriter(
         var purpose = proof.Purpose;
         var rotate = purpose is ProofPurpose.Change or ProofPurpose.Enrollment;
         p.AddWithValue("purpose", purpose.ToString());
-        p.AddWithValue("digest", secrets.Digest($"{purpose}:{proof.Id:N}", proof.Value));
+        p.AddWithValue("digest", secrets.Digest(Proof.Scope(purpose, proof.Id, proof.BrowserBinding), proof.Value));
         p.AddWithValue("max", options.Value.Attempts);
         p.AddWithValue("smsOn", options.Value.SmsEnabled);
         p.AddWithValue("owner", proof.Recent?.Actor ?? Guid.Empty);
@@ -306,7 +306,7 @@ internal sealed class CredentialWriter(
         BindChanges(p, new(proof.Id, now, rotate, events, proof.Recent?.SessionId));
         await using var reader = await cmd.ExecuteReaderAsync(token);
         await reader.ReadAsync(token);
-        var needsMfa = purpose == ProofPurpose.Phone && reader.GetBoolean(4);
+        var needsMfa = (purpose == ProofPurpose.Phone || proof.BrowserBinding != null) && reader.GetBoolean(4);
         var result = reader.IsDBNull(0)
             ? null
             : new Authentication(reader.GetGuid(0), reader.GetInt64(1), purpose.ToString(), now, needsMfa);
