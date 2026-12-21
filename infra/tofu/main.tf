@@ -590,6 +590,14 @@ resource "azurerm_container_app" "host" {
         name  = "Accounts__BoundEnrollmentClients__0"
         value = "garage-web-${var.environment}"
       }
+      env {
+        name  = "Accounts__BoundEnrollmentClients__1"
+        value = "retail-web-${var.environment}"
+      }
+      env {
+        name  = "Accounts__SignInAfterGuidedSetupClients__0"
+        value = "retail-web-${var.environment}"
+      }
       dynamic "env" {
         for_each = { for i, product in local.receipt_products : tostring(i) => product }
         content {

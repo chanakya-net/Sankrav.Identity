@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Sankrav.Identity.Application.Accounts;
@@ -21,6 +23,7 @@ public sealed class SecurityModel(
     public MfaEnrollmentChallenge? PendingEnrollment { get; private set; }
     public string? ProtectedEnrollmentToken { get; private set; }
     public IReadOnlyList<string>? ShownOnceRecoveryCodes { get; private set; }
+    public bool SignInAfterSetup { get; private set; }
     public string? StatusNotice { get; private set; }
     public string? ResumeAuthorization => SafeReturnUrl;
 
@@ -136,7 +139,8 @@ public sealed class SecurityModel(
         [FromForm] string code,
         [FromForm] string? label)
     {
-        if (AdmissionRedirect(await ResolveTrustedClientAsync(registry)) is { } blocked)
+        var client = await ResolveTrustedClientAsync(registry);
+        if (AdmissionRedirect(client) is { } blocked)
         {
             return blocked;
         }
@@ -164,6 +168,9 @@ public sealed class SecurityModel(
             return Failure(Errors.Account.Restart);
         }
 
+        // Preserving no session revokes the setup session in the same write that enrolls the factor.
+        SignInAfterSetup = GuidedMfa && client is { IsConfidential: true }
+            && Options.SignInAfterGuidedSetupClients.Contains(client.ClientId, StringComparer.Ordinal);
         var confirmed = await mfa.ConfirmEnrollmentAsync(
             new ConfirmMfaEnrollmentRequest(
                 active.AccountId,
@@ -171,7 +178,7 @@ public sealed class SecurityModel(
                 pending.SharedKeyBase32,
                 code,
                 label ?? "Authenticator app",
-                active.SessionId,
+                SignInAfterSetup ? null : active.SessionId,
                 BuildNoticeContext(active)),
             HttpContext.RequestAborted);
         if (confirmed.IsError)
@@ -187,8 +194,16 @@ public sealed class SecurityModel(
             return Failure(confirmed.FirstError);
         }
 
-        var updatedAmr = active.Amr.Concat(["totp", "mfa"]).Distinct(StringComparer.Ordinal).ToArray();
-        await RefreshCookieOnlyAsync(active, confirmed.Value.NewSecurityRevision, updatedAmr);
+        if (SignInAfterSetup)
+        {
+            PortalProtectedTokens.ClearSignInState(HttpContext);
+            await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+        }
+        else
+        {
+            var updatedAmr = active.Amr.Concat(["totp", "mfa"]).Distinct(StringComparer.Ordinal).ToArray();
+            await RefreshCookieOnlyAsync(active, confirmed.Value.NewSecurityRevision, updatedAmr);
+        }
         ShownOnceRecoveryCodes = confirmed.Value.RecoveryCodes;
         StatusNotice = "mfa_enrolled";
         return Page();

@@ -118,6 +118,7 @@
   "security.mfa.confirm": "నిర్ధారించి ప్రారంభించు",
   "security.mfa.remove": "ప్రామాణీకరణ యాప్ తొలగించు",
   "security.mfa.recovery_heading": "రికవరీ కోడ్‌లు (ఒక్కసారి మాత్రమే)",
+  "security.mfa.sign_in_again": "రికవరీ కోడ్‌లను సేవ్ చేసిన తర్వాత కొనసాగించి, మళ్లీ సైన్ ఇన్ చేయండి. మీ ప్రామాణీకరణ యాప్‌లోని కొత్త కోడ్‌ను ఉపయోగించండి.",
   "security.mfa.recovery_warning": "ఈ 10 రికవరీ కోడ్‌లను సురక్షితంగా దాచండి.",
   "security.mfa.recovery_remaining": "{0} రికవరీ కోడ్‌లు మిగిలి ఉన్నాయి.",
   "security.mfa.recovery_regen": "కొత్త రికవరీ కోడ్‌లు రూపొందించు",

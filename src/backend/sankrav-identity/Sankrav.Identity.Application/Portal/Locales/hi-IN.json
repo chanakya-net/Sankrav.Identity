@@ -118,6 +118,7 @@
   "security.mfa.confirm": "पुष्टि करें और सक्षम करें",
   "security.mfa.remove": "प्रमाणक ऐप हटाएँ",
   "security.mfa.recovery_heading": "रिकवरी कोड (केवल एक बार दिखाए गए)",
+  "security.mfa.sign_in_again": "रिकवरी कोड सहेजने के बाद आगे बढ़ें और फिर से साइन इन करें। अपने प्रमाणक ऐप का नया कोड इस्तेमाल करें।",
   "security.mfa.recovery_warning": "इन 10 एकल-उपयोग रिकवरी कोड को सुरक्षित रखें। इन्हें दोबारा नहीं दिखाया जाएगा।",
   "security.mfa.recovery_remaining": "{0} अप्रयुक्त रिकवरी कोड शेष हैं।",
   "security.mfa.recovery_regen": "नए रिकवरी कोड बनाएँ",

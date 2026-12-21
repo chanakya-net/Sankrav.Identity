@@ -32,6 +32,10 @@ else if (Model.StatusNotice == "method_removed")
                 <partial name="_AccountIcon" model="@("alert")" />
                 <span>@Model.T("security.mfa.recovery_warning")</span>
             </div>
+            @if (Model.SignInAfterSetup)
+            {
+                <p class="field-hint" id="sign-in-after-setup">@Model.T("security.mfa.sign_in_again")</p>
+            }
             <ul class="code-grid">
                 @foreach (var c in codes)
                 {

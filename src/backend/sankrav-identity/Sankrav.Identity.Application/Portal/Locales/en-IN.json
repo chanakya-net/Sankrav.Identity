@@ -118,6 +118,7 @@
   "security.mfa.confirm": "Confirm and enable authenticator",
   "security.mfa.remove": "Remove authenticator app",
   "security.mfa.recovery_heading": "Recovery codes (shown once)",
+  "security.mfa.sign_in_again": "After saving your recovery codes, continue and sign in again. Use a new code from your authenticator app.",
   "security.mfa.recovery_warning": "Save these 10 single-use recovery codes in a safe place. You will not be able to view them again.",
   "security.mfa.recovery_remaining": "{0} unused recovery codes remaining.",
   "security.mfa.recovery_regen": "Regenerate recovery codes",

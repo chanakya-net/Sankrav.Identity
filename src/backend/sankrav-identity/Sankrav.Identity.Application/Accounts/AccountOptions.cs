@@ -3,6 +3,7 @@ namespace Sankrav.Identity.Application.Accounts;
 public sealed class AccountOptions
 {
     public string[] BoundEnrollmentClients { get; set; } = [];
+    public string[] SignInAfterGuidedSetupClients { get; set; } = [];
     public int MinimumLength { get; set; } = 8;
     public int LockoutAttempts { get; set; } = 5;
     public int LockoutMinutes { get; set; } = 5;

@@ -118,6 +118,7 @@
   "security.mfa.confirm": "സ്ഥിരീകരിച്ച് പ്രവർത്തനക്ഷമമാക്കുക",
   "security.mfa.remove": "ഓതന്റിക്കേറ്റർ നീക്കം ചെയ്യുക",
   "security.mfa.recovery_heading": "റിക്കവറി കോഡുകൾ (ഒരിക്കൽ മാത്രം)",
+  "security.mfa.sign_in_again": "റിക്കവറി കോഡുകൾ സൂക്ഷിച്ച ശേഷം തുടരുക, വീണ്ടും സൈൻ ഇൻ ചെയ്യുക. ഓതന്റിക്കേറ്റർ ആപ്പിലെ പുതിയ കോഡ് ഉപയോഗിക്കുക.",
   "security.mfa.recovery_warning": "ഈ 10 റിക്കവറി കോഡുകൾ സുരക്ഷിതമായി സൂക്ഷിക്കുക.",
   "security.mfa.recovery_remaining": "{0} റിക്കവറി കോഡുകൾ ബാക്കിയുണ്ട്.",
   "security.mfa.recovery_regen": "പുതിയ റിക്കവറി കോഡുകൾ നിർമ്മിക്കുക",

@@ -43,6 +43,8 @@ internal sealed class IdentityHostFactory(
         builder.UseSetting("Invitations:Clients:2", "garage-web-local");
         builder.UseSetting("Invitations:Clients:3", "retail-web-local");
         builder.UseSetting("Accounts:BoundEnrollmentClients:0", "garage-web-local");
+        builder.UseSetting("Accounts:BoundEnrollmentClients:1", "retail-web-local");
+        builder.UseSetting("Accounts:SignInAfterGuidedSetupClients:0", "retail-web-local");
         builder.UseSetting("IdentityPlatform:ComponentName", "host");
         builder.UseSetting("IdentityPlatform:ExpectedMigrationId", expectedMigrationId);
         builder.UseSetting("IdentityPlatform:ReadinessCacheSeconds", "5");

@@ -364,10 +364,10 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
             ExtraQuery: "required_verified_email=true&acr_values=mfa&require_mfa=true"
                 + (shared ? "&shared_device=true&max_age=0&prompt=login" : "")));
 
-    private static string ReturnUrl(string location) =>
+    internal static string ReturnUrl(string location) =>
         QueryHelpers.ParseQuery(new Uri(new Uri(Issuer), location).Query)["returnUrl"].ToString();
 
-    private static async Task<(Guid Id, string Form)> CreateAsync(HttpClient browser, string resume, string email = Email)
+    internal static async Task<(Guid Id, string Form)> CreateAsync(HttpClient browser, string resume, string email = Email)
     {
         var html = await browser.GetStringAsync("/Account/Create?returnUrl=" + Uri.EscapeDataString(resume));
         using var create = await SubmitAsync(browser, "/Account/Create", html, new()
@@ -385,7 +385,7 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
         return (Guid.Parse(ExtractInputValue(form, "id")), form);
     }
 
-    private static Dictionary<string, string> VerifyFields(Guid id, string code, string resume) => new()
+    internal static Dictionary<string, string> VerifyFields(Guid id, string code, string resume) => new()
     {
         ["id"] = id.ToString(),
         ["value"] = code,
@@ -402,7 +402,7 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
             ["returnUrl"] = resume,
         });
 
-    private static async Task<HttpResponseMessage> SubmitAsync(
+    internal static async Task<HttpResponseMessage> SubmitAsync(
         HttpClient browser, string target, string html, Dictionary<string, string> fields)
     {
         fields["__RequestVerificationToken"] = StubOidcClient.ExtractAntiforgeryToken(html);

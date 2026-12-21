@@ -118,6 +118,7 @@
   "security.mfa.confirm": "પુષ્ટિ કરો અને ચાલુ કરો",
   "security.mfa.remove": "ઓથેન્ટિકેટર ઍપ દૂર કરો",
   "security.mfa.recovery_heading": "રિકવરી કોડ (ફક્ત એકવાર)",
+  "security.mfa.sign_in_again": "રિકવરી કોડ સાચવ્યા પછી આગળ વધો અને ફરી સાઇન ઇન કરો. તમારી ઑથેન્ટિકેટર ઍપનો નવો કોડ વાપરો.",
   "security.mfa.recovery_warning": "આ 10 રિકવરી કોડ સુરક્ષિત રાખો.",
   "security.mfa.recovery_remaining": "{0} રિકવરી કોડ બાકી છે.",
   "security.mfa.recovery_regen": "નવા રિકવરી કોડ બનાવો",

@@ -118,6 +118,7 @@
   "security.mfa.confirm": "पुष्टी करा आणि सुरू करा",
   "security.mfa.remove": "ऑथेंटिकेटर अ‍ॅप काढा",
   "security.mfa.recovery_heading": "रिकव्हरी कोड (फक्त एकदा दाखवले)",
+  "security.mfa.sign_in_again": "रिकव्हरी कोड जतन केल्यानंतर पुढे जा आणि पुन्हा साइन इन करा. तुमच्या ऑथेंटिकेटर अ‍ॅपमधील नवीन कोड वापरा.",
   "security.mfa.recovery_warning": "हे 10 रिकव्हरी कोड सुरक्षित ठिकाणी जतन करा.",
   "security.mfa.recovery_remaining": "{0} रिकव्हरी कोड शिल्लक आहेत.",
   "security.mfa.recovery_regen": "नवीन रिकव्हरी कोड तयार करा",

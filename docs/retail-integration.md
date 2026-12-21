@@ -4,6 +4,22 @@ The Retail API holds the confidential `retail-web-<environment>` registration fo
 Reseeding disables the old seed-owned public clients. Check any operator-managed records separately.
 Outside local development the web registration remains disabled until activation.
 
+## Guided registration and authenticator setup
+
+When Retail asks for two-step verification, a new customer confirms their email in the same
+browser and goes straight to authenticator setup. A customer with a recent primary sign-in
+also goes straight to setup. Older proof must be renewed before changing the account.
+
+After setup, save the recovery codes before selecting **Continue to Sankrav Retail**.
+The enrollment transaction ends the setup session. Sign in again and enter a fresh
+authenticator code to finish the same Retail request. The setup code has already been
+used and cannot be replayed. Wait for the app to display its next code. On a shared
+device the page omits the copy and download controls. The invitation journey is unchanged.
+
+The Host settings `Accounts:BoundEnrollmentClients` and `Accounts:SignInAfterGuidedSetupClients`
+use exact confidential client IDs. Local settings and OpenTofu opt Retail into both, and Garage
+into the first only. Keep both entries for Retail when overriding these lists.
+
 ## Upgrade order
 
 Provision the Retail secret names listed in the OpenTofu host and worker roles in Key Vault before
