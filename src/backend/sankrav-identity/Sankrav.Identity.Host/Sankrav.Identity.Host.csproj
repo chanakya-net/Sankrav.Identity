@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="blocked-passwords.*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Sankrav.Identity.Host.Unit.Tests" />
     <InternalsVisibleTo Include="Sankrav.Identity.Integration.Tests" />
   </ItemGroup>
