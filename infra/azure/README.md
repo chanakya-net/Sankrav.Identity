@@ -73,6 +73,18 @@ Do this before anyone sets up a passkey or connects a product: both depend on th
 4. Set `custom_host_name_active = true` and apply. Host then refuses its old Azure address.
 5. Update the `AZURE_DEV_TFVARS` secret.
 
+### Add Admin
+
+Admin is the operators' console. It sleeps when nobody uses it, so the first page after a break takes longer.
+
+1. Release or apply once, so that Admin's two Azure identities exist.
+2. Run `vault_setup.py generate` again with the temporary vault roles. It adds only the missing key.
+3. Run `link-azure-identities.sql` again, with `admin_oid` and `operator_auth_oid` from the `database_logins` output.
+4. Set `admin_database_ready = true`, apply, and start the migration job. It creates Admin's tables.
+5. Create the first two operators. Admin stays unready until both exist.
+6. Set `initial_images.admin` from the latest `image-digests` artifact and apply. Later releases update it with the other apps.
+7. Update the `AZURE_DEV_TFVARS` secret.
+
 ### Products receive events on public addresses
 
 Identity sends account changes and sign-out notices to each product. By default it accepts only private network addresses. Dev has no

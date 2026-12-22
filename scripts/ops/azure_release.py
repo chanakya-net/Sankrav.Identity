@@ -19,6 +19,7 @@ import urllib.request
 GROUP = 'Sankrav-dev-Identity'
 SERVER = 'psql-sankrav-identity-dev'
 APPS = {'host': 'ca-id-host-dev', 'worker': 'ca-id-worker-dev'}
+ADMIN = 'ca-id-admin-dev'
 MIGRATE_JOB = 'caj-id-migrate-dev'
 SWITCHES_JOB = 'caj-id-switches-dev'
 IMAGE = r'ghcr\.io/chanakya-net/sankrav-identity-{}@sha256:[0-9a-f]{{64}}'
@@ -44,20 +45,24 @@ def az(*arguments):
 
 def read_images(path):
     images = json.loads(path.read_text())['initial_images']
-    if set(images) != {'host', 'worker', 'migrations'}:
-        raise ReleaseError('Expected exactly the host, worker and migrations images.')
+    # Builds from before Admin was published have no image for it.
+    if set(images) - {'admin'} != {'host', 'worker', 'migrations'}:
+        raise ReleaseError('Expected the host, worker and migrations images, and optionally admin.')
     for name, image in images.items():
         if not re.fullmatch(IMAGE.format(name), image):
             raise ReleaseError(f'The {name} image is not one of ours pinned by digest.')
     return images
 
 
+def app_names():
+    return az('resource', 'list', '-g', GROUP, '--query', "[?starts_with(type, 'Microsoft.App/')].name")
+
+
 def check(_):
     state = az('postgres', 'flexible-server', 'show', '-g', GROUP, '-n', SERVER, '--query', 'state')
     if state != 'Ready':
         raise ReleaseError(f'PostgreSQL is "{state}". Start it, then run this again.')
-    existing = az('resource', 'list', '-g', GROUP, '--query', "[?starts_with(type, 'Microsoft.App/')].name")
-    missing = {*APPS.values(), MIGRATE_JOB, SWITCHES_JOB} - set(existing)
+    missing = {*APPS.values(), MIGRATE_JOB, SWITCHES_JOB} - set(app_names())
     if missing:
         raise ReleaseError(f'Not in Azure yet: {", ".join(sorted(missing))}. Finish the first deployment in infra/azure/README.md.')
     print('Images are pinned, PostgreSQL is running, and the apps and jobs exist.')
@@ -90,13 +95,19 @@ def apps(images):
     for job in (MIGRATE_JOB, SWITCHES_JOB):
         set_job_image(job, images)
     for name, app in APPS.items():
-        before = revision(app)
-        az('containerapp', 'update', '-g', GROUP, '-n', app, '--image', images[name], '--query', 'name')
-        wait_for(
-            lambda app=app, image=images[name], before=before: runs(app, image, before), APP_MINUTES,
-            f'The new {name} did not become healthy. Azure keeps the previous version running if it still works.')
-        print(f'{name} is healthy on the new image.', flush=True)
+        switch(name, app, images[name])
     check_pages()
+    if 'admin' in images and ADMIN in app_names():
+        switch('admin', ADMIN, images['admin'])
+
+
+def switch(name, app, image):
+    before = revision(app)
+    az('containerapp', 'update', '-g', GROUP, '-n', app, '--image', image, '--query', 'name')
+    wait_for(
+        lambda: runs(app, image, before), APP_MINUTES,
+        f'The new {name} did not become healthy. Azure keeps the previous version running if it still works.')
+    print(f'{name} is healthy on the new image.', flush=True)
 
 
 def revision(app):

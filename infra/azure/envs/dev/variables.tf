@@ -53,6 +53,7 @@ variable "allow_all_azure_to_database" {
 variable "initial_images" {
   description = "Images used only when an app or job does not exist yet. Leave an image null to skip creating it."
   type = object({
+    admin      = optional(string)
     host       = optional(string)
     worker     = optional(string)
     migrations = optional(string)
@@ -90,8 +91,20 @@ variable "event_key_ids" {
   default     = ["ekid-dev-2026-12"]
 }
 
+variable "admin_login_key_id" {
+  description = "Key that encrypts the keys behind Admin's sign-in."
+  type        = string
+  default     = "admin-login-2026-12"
+}
+
+variable "admin_database_ready" {
+  description = "Lets the migration job create Admin's tables. Turn on after its two PostgreSQL roles exist."
+  type        = bool
+  default     = false
+}
+
 variable "trusted_proxy_cidrs" {
-  description = "Azure proxy ranges in front of Host. Confirm them on the live environment."
+  description = "Azure proxy ranges in front of Host and Admin. Confirm them on the live environment."
   type        = list(string)
   default     = []
 

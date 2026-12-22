@@ -27,6 +27,11 @@ module "key_vault" {
   tenant_id           = data.azurerm_client_config.current.tenant_id
 
   access = {
+    admin = {
+      principal_id = azurerm_user_assigned_identity.app["admin"].principal_id
+      keys         = [var.admin_login_key_id]
+      secrets      = []
+    }
     host = {
       principal_id = azurerm_user_assigned_identity.app["host"].principal_id
       keys         = setunion([var.key_ids.signing], var.additional_signing_key_ids)

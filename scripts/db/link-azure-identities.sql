@@ -2,6 +2,7 @@
 -- Run with psql on the "postgres" database as the server's Microsoft Entra administrator, and pass the object
 -- (principal) IDs from `tofu -chdir=infra/azure/envs/dev output database_logins`:
 --   -v deployer_oid=... -v host_oid=... -v worker_oid=... -f scripts/db/link-azure-identities.sql
+-- To add Admin, also pass -v admin_oid=... -v operator_auth_oid=...
 -- Safe to repeat. Afterwards the migration job creates the tables and applies the runtime grants.
 
 \set ON_ERROR_STOP on
@@ -25,6 +26,11 @@ INSERT INTO desired_roles VALUES
   ('identity_deployer', :'deployer_oid'),
   ('identity_host_runtime', :'host_oid'),
   ('identity_worker_runtime', :'worker_oid');
+\if :{?admin_oid}
+  INSERT INTO desired_roles VALUES
+    ('identity_admin_runtime', :'admin_oid'),
+    ('identity_operator_auth', :'operator_auth_oid');
+\endif
 
 SELECT format(
   'SELECT * FROM pg_catalog.pgaadauth_create_principal_with_oid(%L, %L, %L, false, false)',
@@ -70,6 +76,9 @@ WHERE datname = 'sankrav_identity' \gset
   GRANT CONNECT ON DATABASE sankrav_identity TO identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
   ALTER DATABASE sankrav_identity OWNER TO identity_deployer;
 \endif
+\if :{?admin_oid}
+  GRANT CONNECT ON DATABASE sankrav_identity TO identity_admin_runtime, identity_operator_auth;
+\endif
 
 COMMIT;
 
@@ -88,7 +97,7 @@ COMMIT;
 \connect postgres
 
 \echo 'Expect true, or migrations cannot create tables:' :deployer_can_create
-\echo 'Expect three linked roles, all able to connect:'
+\echo 'Expect three linked roles, or five with Admin, all able to connect:'
 SELECT rolname, objectid, has_database_privilege(rolname, 'sankrav_identity', 'CONNECT') AS can_connect
 FROM pg_catalog.pgaadauth_list_principals(false)
 WHERE rolname LIKE 'identity\_%'

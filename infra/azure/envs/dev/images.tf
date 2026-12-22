@@ -6,6 +6,7 @@ locals {
   }
 
   images = {
+    admin    = lookup(local.live_images, local.app_names.admin, var.initial_images.admin)
     host     = lookup(local.live_images, local.app_names.host, var.initial_images.host)
     worker   = lookup(local.live_images, local.app_names.worker, var.initial_images.worker)
     migrate  = lookup(local.live_images, local.job_names.migrate, var.initial_images.migrations)

@@ -3,6 +3,11 @@ output "host_url" {
   value       = local.issuer
 }
 
+output "admin_url" {
+  description = "Address of the operators' console."
+  value       = "https://${local.admin_host_name}"
+}
+
 output "postgres_fqdn" {
   description = "PostgreSQL hostname."
   value       = module.database.fqdn
@@ -23,7 +28,7 @@ output "database_logins" {
 output "vault_items" {
   description = "Names the setup script must create. No values."
   value = {
-    keys             = setunion([var.key_ids.signing], var.additional_signing_key_ids, var.event_key_ids)
+    keys             = setunion([var.admin_login_key_id, var.key_ids.signing], var.additional_signing_key_ids, var.event_key_ids)
     smtp_secrets     = local.smtp_secret_names
     telemetry_secret = local.telemetry_secret_name
   }
