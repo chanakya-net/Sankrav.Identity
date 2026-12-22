@@ -141,6 +141,7 @@ public sealed class IdentityRuntime(
     // Shorter than the 240 seconds after which Azure's proxy ends a silent request.
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(200);
     private static readonly TimeSpan RequestLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LongestPauseWithoutSettings = TimeSpan.FromMinutes(1);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IdentityRuntimeConnection[] _active = [];
     private RuntimeProfile[] _profiles = [];
@@ -155,7 +156,19 @@ public sealed class IdentityRuntime(
     public IReadOnlyList<IdentityRuntimeConnection> Active => Array.AsReadOnly(Volatile.Read(ref _active));
 
     /// <summary>Pause before the next refresh. It doubles while Publisher cannot be reached.</summary>
-    internal TimeSpan NextDelay => _outages > 0 ? Backoff(_outages) : TimeSpan.FromSeconds(_rejected is null ? 2 : 10);
+    internal TimeSpan NextDelay
+    {
+        get
+        {
+            if (_outages == 0)
+            {
+                return TimeSpan.FromSeconds(_rejected is null ? 2 : 10);
+            }
+            // Without settings nobody can sign in, so such a server notices sooner that Publisher is back.
+            var pause = Backoff(_outages);
+            return Active.Count == 0 && pause > LongestPauseWithoutSettings ? LongestPauseWithoutSettings : pause;
+        }
+    }
 
     private static TimeSpan Backoff(int failures) =>
         TimeSpan.FromSeconds(Math.Min(1800, 2 * Math.Pow(2, Math.Min(failures, 12) - 1)));

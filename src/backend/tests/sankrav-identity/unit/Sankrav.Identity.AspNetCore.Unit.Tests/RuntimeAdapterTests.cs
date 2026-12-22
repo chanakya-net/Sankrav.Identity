@@ -144,12 +144,19 @@ public sealed class RuntimeAdapterTests
         Assert.Equal(5, Assert.Single(runtime.Active).Generation);
     }
 
-    [Fact]
-    public async Task UnreachablePublisher_DoublesThePauseUpToHalfAnHour()
+    [Theory]
+    [InlineData(true, new double[] { 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 1800, 1800 })]
+    [InlineData(false, new double[] { 2, 4, 8, 16, 32, 60, 60, 60, 60, 60, 60, 60 })]
+    public async Task UnreachablePublisher_DoublesThePauseUpToALimit(bool hasSettings, double[] expected)
     {
-        using var handler = new BindingEndpoint(_secrets) { Profile = Binding(4), Down = true };
+        using var handler = new BindingEndpoint(_secrets) { Profile = Binding(4) };
         using var certificate = Certificate();
         using var runtime = CreateRuntime(handler, certificate, new Clock());
+        if (hasSettings)
+        {
+            await runtime.RefreshAsync(default);
+        }
+        handler.Down = true;
         var pauses = new List<double>();
         for (var attempt = 0; attempt < 12; attempt++)
         {
@@ -157,7 +164,7 @@ public sealed class RuntimeAdapterTests
             pauses.Add(runtime.NextDelay.TotalSeconds);
         }
 
-        Assert.Equal([2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 1800, 1800], pauses);
+        Assert.Equal(expected, pauses);
         handler.Down = false;
         await runtime.RefreshAsync(default);
         Assert.Equal(TimeSpan.FromSeconds(2), runtime.NextDelay);
