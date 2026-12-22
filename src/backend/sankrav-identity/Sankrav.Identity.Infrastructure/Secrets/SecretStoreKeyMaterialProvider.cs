@@ -11,7 +11,11 @@ using Sankrav.Identity.Domain.ValueObjects;
 
 namespace Sankrav.Identity.Infrastructure.Secrets;
 
-public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
+/// <summary>
+/// Loads key material. With <paramref name="vaultKeys"/> the private signing keys never leave Key Vault;
+/// without it (local file store) they are read from the secret store.
+/// </summary>
+public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore, KeyVaultSigningKeys? vaultKeys = null)
 {
     public const string SigningKeyPrefix = "identity--signing-key--";
     public const string EventSigningKeyPrefix = "identity--event-key--";
@@ -27,6 +31,14 @@ public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
         }
 
         var normalizedKeyId = keyId.Trim();
+        if (vaultKeys is not null)
+        {
+            var vaultKey = await vaultKeys.LoadAsync(normalizedKeyId, cancellationToken);
+            return vaultKey.IsError
+                ? vaultKey.Errors
+                : new RsaSecurityKey(vaultKey.Value) { KeyId = normalizedKeyId };
+        }
+
         var secretResult = await secretStore.GetSecretAsync(
             $"{SigningKeyPrefix}{normalizedKeyId}",
             cancellationToken);
@@ -137,6 +149,11 @@ public sealed class SecretStoreKeyMaterialProvider(ISecretStore secretStore)
         }
 
         var normalizedKeyId = keyId.Trim();
+        if (vaultKeys is not null)
+        {
+            return await vaultKeys.LoadAsync(normalizedKeyId, cancellationToken);
+        }
+
         var secretResult = await secretStore.GetSecretAsync(
             $"{EventSigningKeyPrefix}{normalizedKeyId}",
             cancellationToken);

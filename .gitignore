@@ -15,6 +15,10 @@ artifacts/
 .local-backups/
 coverage/
 .terraform/
+*.tfvars
+*.tfplan
+*.tfstate
+*.tfstate.*
 
 # Angular and Bun build outputs
 node_modules/

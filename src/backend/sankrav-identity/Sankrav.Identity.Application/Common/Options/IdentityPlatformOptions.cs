@@ -17,6 +17,7 @@ public sealed class IdentityPlatformOptions
     public bool ExposeInternalEndpoints { get; set; }
     public string DatabaseSslMode { get; set; } = "VerifyFull";
     public string DatabaseConnectionSecretName { get; set; } = string.Empty;
+    public bool UseEntraDatabaseAuth { get; set; }
     public string OtlpEndpoint { get; set; } = string.Empty;
     public IReadOnlyList<string> TrustedProxyCidrs { get; set; } = [];
     public IReadOnlyList<string> AllowedInternalAdminPrincipals { get; set; } = ["host"];

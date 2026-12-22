@@ -1,0 +1,175 @@
+# Runs offline: the mocked providers never contact Azure.
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = { tenant_id = "33333333-3333-3333-3333-333333333333" }
+  }
+
+  mock_data "azurerm_resource_group" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test" }
+  }
+
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/app"
+      client_id    = "44444444-4444-4444-4444-444444444444"
+      principal_id = "11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  mock_resource "azurerm_container_app_environment" {
+    defaults = {
+      id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.App/managedEnvironments/test"
+      default_domain = "example.centralindia.azurecontainerapps.io"
+    }
+  }
+
+  mock_resource "azurerm_container_app" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.App/containerApps/app"
+    }
+  }
+
+  mock_resource "azurerm_key_vault" {
+    defaults = {
+      id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.KeyVault/vaults/kv-test"
+      vault_uri = "https://kv-test.vault.azure.net/"
+    }
+  }
+
+  mock_resource "azurerm_postgresql_flexible_server" {
+    defaults = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.DBforPostgreSQL/flexibleServers/test"
+      fqdn = "test.postgres.database.azure.com"
+    }
+  }
+
+  mock_resource "azurerm_log_analytics_workspace" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.OperationalInsights/workspaces/test"
+    }
+  }
+
+  mock_resource "azurerm_monitor_action_group" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.Insights/actionGroups/test"
+    }
+  }
+}
+
+mock_provider "azapi" {}
+
+override_data {
+  target = data.azapi_resource_list.apps
+  values = { output = { items = [] } }
+}
+
+override_data {
+  target = data.azapi_resource_list.jobs
+  values = { output = { items = [] } }
+}
+
+override_module {
+  target = module.database
+  outputs = {
+    id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.DBforPostgreSQL/flexibleServers/test"
+    fqdn          = "test.postgres.database.azure.com"
+    database_name = "sankrav_identity"
+  }
+}
+
+variables {
+  subscription_id        = "00000000-0000-0000-0000-000000000000"
+  alert_email            = "alerts@example.com"
+  monthly_budget         = 80
+  database_administrator = { object_id = "55555555-5555-5555-5555-555555555555", principal_name = "administrator@example.com" }
+  initial_images = {
+    host       = "ghcr.io/chanakya-net/host@sha256:${join("", [for _ in range(64) : "a"])}"
+    worker     = "ghcr.io/chanakya-net/worker@sha256:${join("", [for _ in range(64) : "b"])}"
+    migrations = "ghcr.io/chanakya-net/migrations@sha256:${join("", [for _ in range(64) : "c"])}"
+  }
+}
+
+run "nothing_uses_a_database_password" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for connection in values(local.database_connections) :
+      !strcontains(lower(connection), "password") && strcontains(connection, "SSL Mode=VerifyFull")
+    ])
+    error_message = "Connections must verify the server and carry no password."
+  }
+
+  assert {
+    condition = alltrue([
+      for settings in [local.host_settings, local.worker_settings, local.job_settings] :
+      settings.IdentityPlatform__UseEntraDatabaseAuth == "true" && settings.AZURE_CLIENT_ID != ""
+    ])
+    error_message = "Every app and job must sign in with its own Azure identity."
+  }
+}
+
+run "apps_run_the_requested_images_with_the_public_address_as_issuer" {
+  command = plan
+
+  assert {
+    condition = (
+      azurerm_container_app.host[0].template[0].container[0].image == var.initial_images.host
+      && azurerm_container_app.worker[0].template[0].container[0].image == var.initial_images.worker
+      && length(azurerm_container_app_job.migrations) == 2
+    )
+    error_message = "New apps and jobs must start from the supplied images."
+  }
+
+  assert {
+    condition = (
+      local.host_settings.IdentityPlatform__IssuerUri == local.worker_settings.IdentityPlatform__IssuerUri
+      && local.host_settings.AllowedHosts == "ca-id-host-dev.example.centralindia.azurecontainerapps.io"
+      && local.worker_settings.Delivery__ForwardToExternalSinks == "true"
+    )
+    error_message = "Host and Worker must agree on the issuer, accept the public address and really send email."
+  }
+}
+
+run "apps_are_absent_until_images_are_supplied" {
+  command = plan
+
+  variables {
+    initial_images = {}
+  }
+
+  assert {
+    condition = (
+      length(azurerm_container_app.host) == 0
+      && length(azurerm_container_app.worker) == 0
+      && length(azurerm_container_app_job.migrations) == 0
+    )
+    error_message = "The database and vault must be creatable before any app."
+  }
+}
+
+run "live_release_is_kept_over_the_initial_image" {
+  command = plan
+
+  override_data {
+    target = data.azapi_resource_list.apps
+    values = {
+      output = { items = [{ name = "ca-id-host-dev", images = ["ghcr.io/chanakya-net/host:released"] }] }
+    }
+  }
+
+  assert {
+    condition     = azurerm_container_app.host[0].template[0].container[0].image == "ghcr.io/chanakya-net/host:released"
+    error_message = "An infrastructure change must not roll a release back."
+  }
+}
+
+run "unpinned_images_are_refused" {
+  command = plan
+
+  variables {
+    initial_images = { host = "ghcr.io/chanakya-net/host:latest" }
+  }
+
+  expect_failures = [var.initial_images]
+}

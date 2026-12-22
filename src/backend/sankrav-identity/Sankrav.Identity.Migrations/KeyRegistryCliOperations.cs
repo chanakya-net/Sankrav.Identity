@@ -20,8 +20,8 @@ public static class KeyRegistryCliOperations
             return;
         }
 
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(
             """
             INSERT INTO public.identity_key_references
@@ -39,8 +39,8 @@ public static class KeyRegistryCliOperations
     public static async Task<int> ListKeysAsync(IdentityDbContext dbContext, int rotationIntervalDays = 90)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(
             """
             SELECT key_id, algorithm, state, created_at_utc, activated_at_utc, retired_at_utc, denied_at_utc, verified_at_utc
@@ -78,8 +78,8 @@ public static class KeyRegistryCliOperations
         }
 
         var actor = await DatabaseOperations.ResolveAuthenticatedCliActorAsync(dbContext);
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(
             """
             WITH inserted AS (
@@ -128,8 +128,8 @@ public static class KeyRegistryCliOperations
         var now = DateTimeOffset.UtcNow;
         var minCreated = now.AddHours(-Math.Max(0, overlapHours));
         var action = force ? "promote_force" : "promote";
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
 
         if (!await LockPromotableNextKeyAsync(conn, tx, normalized, force, minCreated))
@@ -188,8 +188,8 @@ public static class KeyRegistryCliOperations
         var now = DateTimeOffset.UtcNow;
         var minChanged = now.AddHours(-Math.Max(0, overlapHours));
         var action = force ? "retire_force" : "retire";
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(
             """
             WITH updated AS (
@@ -245,8 +245,8 @@ public static class KeyRegistryCliOperations
 
         var actor = await DatabaseOperations.ResolveAuthenticatedCliActorAsync(dbContext);
         var now = DateTimeOffset.UtcNow;
-        await using var conn = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-        await conn.OpenAsync();
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var conn = await dataSource.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
 
         if (replacement is not null && !await LockVerifiedReplacementAsync(conn, tx, replacement, force))

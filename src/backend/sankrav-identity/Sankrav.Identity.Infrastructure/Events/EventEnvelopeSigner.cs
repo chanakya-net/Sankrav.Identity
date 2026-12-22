@@ -236,7 +236,7 @@ public sealed class EventEnvelopeSigner
         writer.WriteEndObject();
     }
 
-    private static string SignCompactJws(ReadOnlySpan<byte> headerUtf8, ReadOnlySpan<byte> payloadUtf8, RSA rsa)
+    private static ErrorOr<string> SignCompactJws(ReadOnlySpan<byte> headerUtf8, ReadOnlySpan<byte> payloadUtf8, RSA rsa)
     {
         var headerLen = Base64Url.GetEncodedLength(headerUtf8.Length);
         var payloadLen = Base64Url.GetEncodedLength(payloadUtf8.Length);
@@ -261,6 +261,11 @@ public sealed class EventEnvelopeSigner
             span[signingLen] = (byte)'.';
             var sWritten = Base64Url.EncodeToUtf8(sigBuf.AsSpan(0, sigWritten), span[(signingLen + 1)..]);
             return Encoding.ASCII.GetString(span[..(signingLen + 1 + sWritten)]);
+        }
+        catch (Exception ex) when (SecretTransport.IsUnavailable(ex, CancellationToken.None) || SecretTransport.IsVaultFailure(ex))
+        {
+            // Key Vault makes the signature, so an outage can surface here; the batch stays queued and is retried.
+            return Errors.Events.SigningKeyUnavailable;
         }
         finally
         {
