@@ -98,6 +98,21 @@ public sealed class HostPlatformIntegrationTests(SharedPostgresFixture fixture) 
     }
 
     [Fact]
+    public async Task FrontAddress_OpensAccountPages()
+    {
+        var secretsPath = HostSecretsPath();
+        var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true, hostSecretsPath: secretsPath);
+        await using var factory = new IdentityHostFactory(
+            db.HostRuntimeConnectionString, secretsPath, db.LatestMigrationId, new QueryCountInterceptor());
+        using var client = factory.CreateClient(new() { BaseAddress = new("https://accounts.sankrav.test") });
+
+        using var response = await client.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("/Account/SignIn", response.RequestMessage?.RequestUri?.AbsolutePath);
+    }
+
+    [Fact]
     public async Task HostEndpoints_EnforceRealQueryBudgetsPinnedIssuerNoDuplicateDiscoveryAndHeaders()
     {
         var secretsPath = HostSecretsPath();
