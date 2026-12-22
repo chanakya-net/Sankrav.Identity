@@ -46,13 +46,20 @@ These steps create billable resources and change access.
 ### Narrow the database firewall afterwards
 
 `allow_all_azure_to_database` lets every Azure customer reach the database login, though only approved identities can sign in. It is
-a shortcut for Dev, because the server finishes only one firewall rule every 20 to 30 seconds and Azure reports about 180 addresses.
+a shortcut for Dev, because Azure reports about 180 addresses and each firewall rule takes a minute or more.
 Do not use it for an environment with real customer data.
 
-1. List the outbound addresses of both apps and both jobs, put them all in `container_apps_outbound_ips` and apply. This can run
-   for over an hour while the apps are in use, but it holds the state lock, so do not release meanwhile.
-2. List the addresses again. If none is missing from the firewall, remove `allow_all_azure_to_database` and apply.
-3. Update the `AZURE_DEV_TFVARS` secret.
+OpenTofu adds the rules one at a time, which would take about three hours. The script below adds 20 at once, directly in Azure, in
+about 20 minutes. The apps can stay in use.
+
+1. Run `python3 scripts/ops/database_firewall.py`. It reads the outbound addresses of all apps and jobs and adds those that are
+   missing. If it stops, run it again.
+2. Put the `container_apps_outbound_ips` line it prints in `terraform.tfvars` and apply. The plan should only import. Then delete
+   `envs/dev/firewall-import.tf`.
+3. Run the script again. If it adds nothing, delete the import file again, remove `allow_all_azure_to_database` and apply.
+4. Update the `AZURE_DEV_TFVARS` secret.
+
+If the apps ever lose the database after an Azure change, repeat step 1: the addresses may have changed.
 
 ## Releases
 
