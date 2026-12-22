@@ -92,7 +92,8 @@ jobs:
           for image in $(jq -r '.initial_images[]' release/images.tfvars.json); do
             docker buildx imagetools inspect "$image" > /dev/null || { echo "::error::$image is not public."; exit 1; }
           done
-          echo "images=$(jq -c . release/images.tfvars.json)" >> "$GITHUB_OUTPUT"
+          # GitHub drops an output that contains any line of a secret, and one line of AZURE_DEV_TFVARS is just "}". So no plain JSON.
+          echo "images=$(base64 -w0 release/images.tfvars.json)" >> "$GITHUB_OUTPUT"
 
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
         if: github.event_name == 'workflow_run'
@@ -217,7 +218,7 @@ jobs:
       - name: Migrate the database
         if: github.event_name == 'workflow_run'
         run: |
-          printf '%s' "$IMAGES" > "$RUNNER_TEMP/images.json"
+          base64 --decode <<< "$IMAGES" > "$RUNNER_TEMP/images.json"
           python3 scripts/ops/azure_release.py migrate "$RUNNER_TEMP/images.json"
 
       - name: Apply the approved infrastructure plan
@@ -232,7 +233,7 @@ jobs:
 
       - name: Switch the apps to the new images and check them
         run: |
-          printf '%s' "$IMAGES" > "$RUNNER_TEMP/images.json"
+          base64 --decode <<< "$IMAGES" > "$RUNNER_TEMP/images.json"
           python3 scripts/ops/azure_release.py apps "$RUNNER_TEMP/images.json"
 
       - name: Record the live state for the next plan
