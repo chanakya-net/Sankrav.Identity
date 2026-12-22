@@ -154,7 +154,7 @@ jobs:
               cat "$RUNNER_TEMP/changes.txt"
             fi
             echo
-            jq -r '.initial_images[] | "- \`\(.)\`"' release/images.tfvars.json
+            jq -r '.initial_images[] | "- `\(.)`"' release/images.tfvars.json
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
