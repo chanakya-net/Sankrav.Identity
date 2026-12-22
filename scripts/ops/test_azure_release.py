@@ -48,8 +48,8 @@ class FakeAzure:
             self.images[name] = image
             self.changes.append(('image', name))
             return name
-        if 'ingress' in words:
-            return 'host.example.test'
+        if 'IssuerUri' in words:
+            return 'https://identity.example.test'
         latest = 'new' if name in self.images else 'old'
         if latest == 'new' and self.stale_answers > 0:
             self.stale_answers -= 1
@@ -97,7 +97,7 @@ class AzureReleaseTests(unittest.TestCase):
         self.assertEqual({
             'caj-id-migrate-dev': NEW['migrations'], 'caj-id-switches-dev': NEW['migrations'],
             'ca-id-host-dev': NEW['host'], 'ca-id-worker-dev': NEW['worker']}, self.azure.images)
-        self.assertEqual([f'https://host.example.test{page}' for page in azure_release.PAGES], self.pages)
+        self.assertEqual([f'https://identity.example.test{page}' for page in azure_release.PAGES], self.pages)
 
     def test_unhealthy_host_stops_before_worker_changes(self):
         self.azure.unhealthy = {'ca-id-host-dev'}
