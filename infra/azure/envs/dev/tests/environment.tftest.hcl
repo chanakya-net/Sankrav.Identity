@@ -170,6 +170,7 @@ run "publisher_adds_nothing_until_it_is_enabled" {
       && !contains(keys(local.worker_settings), "SecretStore__ProductVaultUri")
       && !contains(keys(local.admin_settings), "Publishing__Zone")
       && !contains(keys(local.job_settings), "IDENTITY_DEPLOY_PUBLISHER")
+      && length(local.publisher_settings) == 0
     )
     error_message = "Publisher must change nothing before it is switched on."
   }
@@ -207,6 +208,23 @@ run "publisher_requires_certificates_and_keeps_product_secrets_apart" {
       "publisher/worker" = "Key Vault Secrets Officer"
     }
     error_message = "Host and Worker may only read their own product vault. Only Publisher may write."
+  }
+}
+
+run "publisher_accepts_test_reports_only_from_a_listed_certificate" {
+  command = plan
+
+  variables {
+    publisher_enabled     = true
+    rehearsal_certificate = join("", [for _ in range(64) : "A"])
+  }
+
+  assert {
+    condition = (
+      local.publisher_settings.Publishing__RehearsalCertificate == var.rehearsal_certificate
+      && local.publisher_settings.Publishing__RehearsalIssuer != local.issuer
+    )
+    error_message = "Test reports must come from the listed certificate and from a separate copy of Identity."
   }
 }
 

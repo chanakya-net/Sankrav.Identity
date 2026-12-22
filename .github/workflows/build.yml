@@ -125,6 +125,7 @@ jobs:
         run: |
           set -o pipefail
           python3 -m unittest discover -s scripts/ops
+          python3 -m unittest discover -s scripts/rehearsal
           python3 -W error::ResourceWarning -m unittest discover -s scripts/perf 2>&1 | tee "$RUNNER_TEMP/perf-tests.log"
           # Warnings raised by a socket finalizer can surface only as unraisable exceptions on stderr.
           if grep -q 'ResourceWarning:' "$RUNNER_TEMP/perf-tests.log"; then

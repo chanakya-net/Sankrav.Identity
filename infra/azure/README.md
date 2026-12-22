@@ -98,7 +98,40 @@ because the deploy identity may not hand out the right to write secrets or conne
 4. Set `initial_images.publisher` from the latest `image-digests` artifact and apply. Later releases update it with the other apps.
 5. **Before any product connects,** call the `publisher_url` address with a certificate of your own and a forged
    `X-Forwarded-Client-Cert` header that holds another certificate. Publisher must see only your own.
-6. Update the `AZURE_DEV_TFVARS` secret.
+6. Set `rehearsal_certificate` to the fingerprint of the test service's certificate and apply. See
+   [Run a product's final checks](#run-a-products-final-checks).
+7. Update the `AZURE_DEV_TFVARS` secret.
+
+### Run a product's final checks
+
+Publisher activates a product only after a report from a test against a separate copy of Identity. `scripts/rehearsal` runs that test
+on your own computer, when you need it. Today it can test Garage. It needs Docker, Bun, Git, OpenSSL and a clone of the product.
+
+Create the service's certificate once, outside this repository, and keep the key private:
+
+```sh
+mkdir -m 700 -p ~/.sankrav/rehearsal && cd ~/.sankrav/rehearsal
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=identity-rehearsal-dev" \
+  -addext "extendedKeyUsage=clientAuth" -keyout rehearsal.key -out rehearsal.pem
+chmod 600 rehearsal.key
+openssl x509 -in rehearsal.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':'
+```
+
+The last line prints the fingerprint for `rehearsal_certificate`. Then, for each check:
+
+1. Check out the Identity version that runs in Azure, without local changes. The report names both versions.
+2. Start the service, with Publisher's address from the `publisher_url` output:
+
+   ```sh
+   python3 scripts/rehearsal/garage.py run --publisher https://PUBLISHER --source PATH_TO_GARAGE \
+     --certificate ~/.sankrav/rehearsal/rehearsal.pem --key ~/.sankrav/rehearsal/rehearsal.key
+   ```
+
+3. When it prints "Ready", select **Run final checks** in Admin. The test takes a few minutes. A request lasts five minutes. If it ends
+   first, the service asks you to select the button again and sends the results it already has.
+
+The service sends failed checks as failed. It refuses settings that the product's own test does not cover. It removes its containers and
+data afterwards; if it was interrupted, run `python3 scripts/rehearsal/garage.py stop`.
 
 ### Products receive events on public addresses
 
