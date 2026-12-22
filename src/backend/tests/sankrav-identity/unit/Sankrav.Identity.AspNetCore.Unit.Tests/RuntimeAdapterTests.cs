@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -104,6 +105,74 @@ public sealed class RuntimeAdapterTests
         Assert.Equal(4, Assert.Single(runtime.Active).Generation);
     }
 
+    [Fact]
+    public async Task AppliedSettings_AreKeptWhileOneRequestWaitsForChanges()
+    {
+        using var handler = new BindingEndpoint(_secrets) { Profile = Binding(4) };
+        using var certificate = Certificate();
+        using var runtime = CreateRuntime(handler, certificate, new Clock());
+        await runtime.RefreshAsync(default);
+        Assert.Null(handler.Wait);
+        var reads = handler.SecretReads;
+        await runtime.RefreshAsync(default);
+        Assert.Equal("wait=200", handler.Wait);
+        Assert.Equal(reads, handler.SecretReads);
+        Assert.Equal(TimeSpan.FromSeconds(2), runtime.NextDelay);
+
+        handler.Profile = Binding(5);
+        await runtime.RefreshAsync(default);
+        Assert.Equal(5, Assert.Single(runtime.Active).Generation);
+    }
+
+    [Fact]
+    public async Task RejectedSettings_AreReadLessAndLessOftenUntilTheyChange()
+    {
+        var clock = new Clock();
+        using var handler = new BindingEndpoint(_secrets) { Profile = Binding(4), Corrupt = true };
+        using var certificate = Certificate();
+        using var runtime = CreateRuntime(handler, certificate, clock);
+        // One day of requests, each as soon as the runtime allows it.
+        for (var end = clock.Now.AddDays(1); clock.Now < end; clock.Now += runtime.NextDelay)
+        {
+            _ = await Record.ExceptionAsync(() => runtime.RefreshAsync(default));
+        }
+
+        Assert.InRange(handler.SecretReads, 40, 70);
+        handler.Corrupt = false;
+        handler.Profile = Binding(5);
+        await runtime.RefreshAsync(default);
+        Assert.Equal(5, Assert.Single(runtime.Active).Generation);
+    }
+
+    [Fact]
+    public async Task UnreachablePublisher_DoublesThePauseUpToHalfAnHour()
+    {
+        using var handler = new BindingEndpoint(_secrets) { Profile = Binding(4), Down = true };
+        using var certificate = Certificate();
+        using var runtime = CreateRuntime(handler, certificate, new Clock());
+        var pauses = new List<double>();
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            await Assert.ThrowsAsync<IdentityClientException>(() => runtime.RefreshAsync(default));
+            pauses.Add(runtime.NextDelay.TotalSeconds);
+        }
+
+        Assert.Equal([2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 1800, 1800], pauses);
+        handler.Down = false;
+        await runtime.RefreshAsync(default);
+        Assert.Equal(TimeSpan.FromSeconds(2), runtime.NextDelay);
+    }
+
+    // Without the hosted poller, so only the test asks for settings.
+    private static IdentityRuntime CreateRuntime(BindingEndpoint handler, X509Certificate2 certificate, TimeProvider clock)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(clock);
+        services.AddRuntimeSankravIdentity(Trust, certificate, new(["/"], "/", "/"));
+        services.AddHttpClient("SankravBinding").ConfigurePrimaryHttpMessageHandler(() => handler);
+        return services.BuildServiceProvider().GetRequiredService<IdentityRuntime>();
+    }
+
     private static X509Certificate2 Certificate()
     {
         using var key = RSA.Create(2048);
@@ -130,6 +199,9 @@ public sealed class RuntimeAdapterTests
     {
         public object? Profile { get; set; }
         public bool Corrupt { get; set; }
+        public bool Down { get; set; }
+        public int SecretReads { get; private set; }
+        public string? Wait { get; private set; }
         public string? LastAck { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -138,15 +210,42 @@ public sealed class RuntimeAdapterTests
             Assert.Equal(Publisher, uri.GetLeftPart(UriPartial.Authority));
             if (uri.AbsolutePath == "/binding")
             {
-                return Profile == null ? new(HttpStatusCode.NoContent)
-                    : new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { Profile }) };
+                return Answer(request);
             }
             if (uri.Segments[^1] == "ack")
             {
                 LastAck = await request.Content!.ReadAsStringAsync(cancellationToken);
                 return new(HttpStatusCode.NoContent);
             }
+            SecretReads++;
             return new(HttpStatusCode.OK) { Content = new StringContent(Corrupt ? "bad" : secrets[uri.Segments[^1]]) };
         }
+
+        private HttpResponseMessage Answer(HttpRequestMessage request)
+        {
+            Wait = request.Headers.TryGetValues("Prefer", out var preference) ? Assert.Single(preference) : null;
+            if (Down)
+            {
+                return new(HttpStatusCode.ServiceUnavailable);
+            }
+            if (Profile == null)
+            {
+                return new(HttpStatusCode.NoContent);
+            }
+            var tag = $"\"{CredentialTag(JsonSerializer.Serialize(Profile))}\"";
+            var response = request.Headers.IfNoneMatch.Any(known => known.Tag == tag)
+                ? new HttpResponseMessage(HttpStatusCode.NotModified)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { Profile }) };
+            response.Headers.ETag = new(tag);
+            return response;
+        }
+
+        private static string CredentialTag(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

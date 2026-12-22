@@ -1,0 +1,35 @@
+<ng-container *transloco="let t; read: 'publishing.test'">
+  <h3>{{ t('title') }}</h3>
+  <p>{{ t('help') }} {{ t('helpOpen') }}</p>
+  @if (test(); as progress) {
+    <ul class="test-steps">
+      @for (step of steps; track step) {
+        <li [class.reached]="progress[step]">
+          <span aria-hidden="true">{{ progress[step] ? '✓' : '·' }}</span>
+          {{ t(step) }}
+          <span class="hidden">{{ t(progress[step] ? 'done' : 'waiting') }}</span>
+        </li>
+      }
+    </ul>
+    @if (progress.passed) {
+      <p role="status">{{ t('passed') }}</p>
+    }
+  }
+  @if (link(); as url) {
+    <p>{{ t('openHelp') }} {{ t('openLimit') }}</p>
+    <a class="ib-btn ib-btn--primary" [href]="url" target="_blank" rel="noopener noreferrer">{{ t('open') }}</a>
+  }
+  @if (links.failed()) {
+    <p role="alert">{{ t('failed') }}</p>
+  }
+  @if (startable()) {
+    <button
+      ibButton
+      [variant]="test()?.open ? 'outline' : 'primary'"
+      [disabled]="links.busy() || store.busy() || !!store.pending()"
+      (click)="prepare()"
+    >
+      {{ t(test() ? 'again' : 'start') }}
+    </button>
+  }
+</ng-container>

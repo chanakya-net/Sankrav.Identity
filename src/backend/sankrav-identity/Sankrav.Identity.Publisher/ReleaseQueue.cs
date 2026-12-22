@@ -68,7 +68,7 @@ internal sealed class ReleaseQueue(IConfiguration config)
         JOIN admin.operator_account b ON b.id=d.approver AND b.version=d.approver_version
           AND b.state='active' AND 'applications.approve'=ANY(b.grants)
         JOIN admin.operator_account c ON c.id=j.actor AND c.version=j.actor_version AND c.state='active'
-          AND (CASE WHEN j.action IN ('verify','test') THEN 'applications.validate' ELSE 'applications.publish' END)=ANY(c.grants)
+          AND (CASE WHEN j.action='verify' THEN 'applications.validate' ELSE 'applications.publish' END)=ANY(c.grants)
         LEFT JOIN admin.operator_account e ON e.id=d.release_by AND e.version=d.release_version AND e.state='active'
           AND 'applications.emergency'=ANY(e.grants) AND ('*'=ANY(e.product_scopes) OR d.product=ANY(e.product_scopes))
         LEFT JOIN identity_products p ON p.product=d.product
@@ -161,7 +161,7 @@ internal sealed class ReleaseQueue(IConfiguration config)
             SELECT j.action,j.reason,o.intent_hash FROM identity_application_operations j
             JOIN admin.operator_proof o ON o.operation_id=j.id AND o.consumed IS NOT NULL AND o.expires=j.expires_at
             JOIN admin.session s ON s.id=o.session_id AND s.operator_id=j.actor AND s.version=j.actor_version
-            WHERE j.id=$1 AND o.grant_name=CASE WHEN j.action IN ('verify','test') THEN 'applications.validate'
+            WHERE j.id=$1 AND o.grant_name=CASE WHEN j.action='verify' THEN 'applications.validate'
               ELSE 'applications.publish' END
             UNION ALL
             SELECT 'approve',d.approval_reason,o.intent_hash FROM identity_registration_drafts d
@@ -209,8 +209,7 @@ internal sealed class ReleaseQueue(IConfiguration config)
 
     internal static bool Transition(string action, string state) => (action, state) switch
     {
-        ("verify", "submitted" or "verified") or ("publish", "verified")
-            or ("test", "published") or ("activate", "ready") => true,
+        ("verify", "submitted" or "verified") or ("publish", "verified") or ("activate", "published") => true,
         _ => false
     };
 

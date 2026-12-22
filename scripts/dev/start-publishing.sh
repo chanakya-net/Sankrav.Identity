@@ -6,8 +6,7 @@ cd "$(dirname "$0")/../.."
 case "${1:-}" in
   lab) project=guided-lab ;;
   local) project=guided-local ;;
-  rehearsal) project=product-rehearsal ;;
-  *) echo "Choose lab (isolated tests), local (manual handoff) or rehearsal (product checks)." >&2; exit 2 ;;
+  *) echo "Choose lab (isolated tests) or local (manual handoff)." >&2; exit 2 ;;
 esac
 root=".local-certs/$project"
 if [[ "$project" == guided-local && -n "${IDENTITY_GUIDED_INSTALLATION:-}" ]]; then
@@ -21,9 +20,6 @@ python3 scripts/dev/publishing-material.py "$root"
 python3 scripts/dev/local-custody.py "$root/admin" configure
 compose=(docker compose --env-file "$root/compose.env" -p "$project" -f docker-compose.yml -f docker-compose.admin.yml
   -f docker-compose.publishing.yml)
-if [[ "$project" == product-rehearsal ]]; then
-  compose+=(-f infra/rehearsal/identity.yml)
-fi
 compose+=(--profile https)
 if [ "$#" -gt 1 ]; then
   shift

@@ -7,7 +7,8 @@ internal static class WorkspaceQueries
     private const string Clients = """
         SELECT client_id,display_name,product || ' / ' || platform,
             CASE WHEN service_retained_during_publication THEN 'Published disabled / services retained'
-                WHEN disabled THEN 'Disabled' WHEN admission_held THEN 'Admission held' ELSE 'Enabled' END,
+                WHEN disabled THEN 'Disabled' WHEN admission_held THEN 'Admission held'
+                WHEN admission_testing THEN 'Test sign-in only' ELSE 'Enabled' END,
             concat_ws(E'\n', 'Client ' || client_id, 'Owner ' || owner, environment || ' / ' || client_type,
                 'Authority ' || management_authority, 'Published revision ' || active_revision,
                 'Redirects ' || array_to_string(redirect_uris, ', '), 'Logout ' || array_to_string(logout_uris, ', '),

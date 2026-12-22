@@ -211,23 +211,6 @@ run "publisher_requires_certificates_and_keeps_product_secrets_apart" {
   }
 }
 
-run "publisher_accepts_test_reports_only_from_a_listed_certificate" {
-  command = plan
-
-  variables {
-    publisher_enabled     = true
-    rehearsal_certificate = join("", [for _ in range(64) : "A"])
-  }
-
-  assert {
-    condition = (
-      local.publisher_settings.Publishing__RehearsalCertificate == var.rehearsal_certificate
-      && local.publisher_settings.Publishing__RehearsalIssuer != local.issuer
-    )
-    error_message = "Test reports must come from the listed certificate and from a separate copy of Identity."
-  }
-}
-
 run "publisher_waits_for_its_database_and_proxy_range" {
   command = plan
 

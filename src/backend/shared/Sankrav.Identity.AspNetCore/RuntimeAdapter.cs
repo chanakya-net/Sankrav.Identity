@@ -30,7 +30,8 @@ public static class RuntimeAdapter
         services.AddHostedService<RuntimeBindingPoller>();
         services.AddHttpClient("SankravBinding", client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(5);
+            // One request waits for new settings. IdentityRuntime limits every call itself.
+            client.Timeout = Timeout.InfiniteTimeSpan;
             client.MaxResponseContentBufferSize = 1024 * 1024;
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
         {
@@ -135,7 +136,7 @@ internal sealed partial class RuntimeBindingPoller(IdentityRuntime runtime, ILog
                 {
                     Delayed(log, ex.GetType().Name);
                 }
-                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+                await Task.Delay(runtime.NextDelay, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

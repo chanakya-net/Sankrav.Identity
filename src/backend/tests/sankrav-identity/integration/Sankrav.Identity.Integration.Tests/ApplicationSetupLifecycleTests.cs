@@ -141,7 +141,7 @@ public sealed class ApplicationSetupLifecycleTests(SharedPostgresFixture fixture
         await test.DecideAsync(draft, "approve");
         await test.DecideAsync(draft, "recover", HttpStatusCode.Conflict);
         await test.Host.SqlAsync($"""
-            UPDATE identity_registration_drafts SET state='ready',evidence_expires=now()+interval '30 minutes'
+            UPDATE identity_registration_drafts SET state='published',evidence_expires=now()+interval '30 minutes'
             WHERE id='{draft.Id:D}';
             """);
         await test.DecideAsync(draft, "verify", HttpStatusCode.Conflict);
@@ -248,9 +248,9 @@ public sealed class ApplicationSetupLifecycleTests(SharedPostgresFixture fixture
         Assert.Equal("backchannelPath", RegistrationDestinations.Validate(Fields with { BackchannelPath = Fields.EventPath }, target));
         Assert.Equal("extra", RegistrationDestinations.Validate(Fields with { ExtraCallbacks = ["relative"] }, target));
         var now = DateTimeOffset.UnixEpoch;
-        Assert.Equal("ready", SetupQueries.State("ready", now.AddHours(-24).AddTicks(1), now.AddSeconds(1), now));
-        Assert.Equal("expired", SetupQueries.State("ready", now.AddHours(-24), now.AddSeconds(1), now));
-        Assert.Equal("approved", SetupQueries.State("ready", now.AddHours(-1), now, now));
+        Assert.Equal("published", SetupQueries.State("published", now.AddHours(-24).AddTicks(1), now.AddSeconds(1), now));
+        Assert.Equal("expired", SetupQueries.State("published", now.AddHours(-24), now.AddSeconds(1), now));
+        Assert.Equal("approved", SetupQueries.State("published", now.AddHours(-1), now, now));
         Assert.Equal("held", SetupQueries.State("held", now.AddHours(-24), now, now));
     }
 

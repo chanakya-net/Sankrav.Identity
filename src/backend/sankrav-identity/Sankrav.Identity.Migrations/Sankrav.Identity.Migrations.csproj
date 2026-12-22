@@ -9,7 +9,7 @@
     <InternalsVisibleTo Include="Sankrav.Identity.Integration.Tests" />
     <None Include="../../../../scripts/db/post-migration-grants.sql" Link="post-migration-grants.sql"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <EmbeddedResource Include="../../../../scripts/db/publishing.sql;../../../../scripts/db/application-setups.sql;../../../../scripts/db/event-delivery.sql"
+    <EmbeddedResource Include="../../../../scripts/db/publishing.sql;../../../../scripts/db/application-setups.sql;../../../../scripts/db/event-delivery.sql;../../../../scripts/db/application-tests.sql"
                       LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../../scripts/db/admin.sql;../../../../scripts/db/admin-workspaces.sql;../../../../scripts/db/server-changes.sql;../../../../scripts/db/publisher-grants.sql"
                       LogicalName="%(Filename)%(Extension)" />

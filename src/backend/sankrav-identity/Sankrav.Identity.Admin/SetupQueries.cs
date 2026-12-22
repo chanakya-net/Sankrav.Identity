@@ -224,10 +224,7 @@ internal sealed class SetupQueries(
         cmd.CommandText = $"""
             SELECT d.digest,d.state,d.reason,d.recorded_at,d.approved_at,d.approval_reason,d.failure,d.evidence_expires,
               d.release_at, d.candidate, submitter.name, reviewer.name, {FreshSql} AS fresh,
-              b.acknowledged_at,b.smoke,
-              (SELECT a.recorded_at FROM public.identity_application_operations o
-                 LEFT JOIN public.identity_rehearsal a ON a.operation=o.id
-                 WHERE o.draft_id=d.id AND o.action='test' ORDER BY o.requested_at DESC,o.id LIMIT 1)
+              b.acknowledged_at
             FROM public.identity_registration_drafts d
             LEFT JOIN public.identity_bindings b ON b.candidate_id=d.id
             JOIN admin.operator_account submitter ON submitter.id=d.proposer
@@ -271,14 +268,13 @@ internal sealed class SetupQueries(
             candidate.Evidence,
             fresh = r.GetBoolean(12),
             acknowledgedAt = Time(r, 13),
-            smoke = r.IsDBNull(14) ? (bool?)null : r.GetBoolean(14),
-            rehearsalAt = Time(r, 15),
             proposer = r.GetString(10),
             approver = Text(r, 11)
         };
         await r.CloseAsync();
         var operations = await ReadOperationsAsync(conn, id, ct);
-        return new { decision = review, operations };
+        var test = await ApplicationTests.LatestAsync(conn, id, ct);
+        return new { decision = review, operations, test };
     }
 
     internal async Task<IResult> OperationAsync(Guid id, CancellationToken ct)

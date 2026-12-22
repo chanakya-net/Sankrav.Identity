@@ -1,7 +1,0 @@
-# Added to the guided stack by scripts/dev/start-publishing.sh rehearsal. Its ports differ, so it runs beside other local stacks.
-services:
-  identity-https-proxy:
-    ports: !override
-      - "127.0.0.1:28443:8443"
-    volumes:
-      - ./infra/rehearsal/accounts.Caddyfile:/etc/caddy/Caddyfile:ro

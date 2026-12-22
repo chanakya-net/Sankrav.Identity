@@ -9,6 +9,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Application.Portal;
+using Sankrav.Identity.Application.Publishing;
 using Sankrav.Identity.Domain.Entities;
 using Sankrav.Identity.Host.Authentication;
 using Sankrav.Identity.Host.Oidc;
@@ -26,11 +27,12 @@ public sealed class OidcProtocolController(
     ISessionService sessionService,
     OidcClaimsBuilder claimsBuilder,
     OidcRequestStoreContext storeContext,
+    IApplicationTests applicationTests,
     TimeProvider clock) : ControllerBase
 {
     [HttpGet("/connect/authorize")]
     [HttpPost("/connect/authorize")]
-    public IActionResult Authorize()
+    public async Task<IActionResult> Authorize(CancellationToken cancellationToken)
     {
         var mandatoryMfa = HttpContext.Items[OidcHttpContextKeys.MandatoryMfa] is true;
         var request = HttpContext.GetOpenIddictServerRequest()
@@ -58,6 +60,18 @@ public sealed class OidcProtocolController(
             || string.Equals(request.GetParameter("shared_device")?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
         var interaction = BuildInteractionRequest(request, reauthenticatedAfter, sharedDevice, continueConfirmed);
         interaction = interaction with { MandatoryMfa = mandatoryMfa || GuidedMfa(request) };
+        var testAccount = ApplicationTestPolicy.IsTestEmail(cookieState?.VerifiedEmail);
+        if (testAccount || HttpContext.Items[OidcHttpContextKeys.Testing] is true)
+        {
+            if (!testAccount || !await applicationTests.AdmitsAsync(client.ClientId, cookieState!.AccountId, cancellationToken))
+            {
+                return ForbidOidc(Errors.TemporarilyUnavailable, ProtocolErrorMapper.Unavailable);
+            }
+
+            // The operator already chose this account on the test page, and it has no password to enter again.
+            interaction = interaction with { ContinueConfirmed = true, ReauthenticatedAfterUtc = cookieState.AuthTimeUtc };
+        }
+
         var decision = AuthorizationInteractionPolicy.Evaluate(interaction, cookieState, now);
 
         if (HandleInteractionDecision(decision, request, client, cookieState, interaction, now) is { } earlyResult)

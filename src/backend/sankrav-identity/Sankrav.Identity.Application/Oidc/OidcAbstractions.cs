@@ -81,6 +81,9 @@ public sealed record ClientAdmission(ClientRegistration Registration, bool Emerg
     public bool SignInAfterSetup { get; init; }
     public long Revision { get; init; }
     public string? RedemptionDigest { get; init; }
+
+    /// <summary>The application accepts only the temporary account of its built-in test.</summary>
+    public bool Testing { get; init; }
 }
 
 public interface IClientRegistryReader

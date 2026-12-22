@@ -50,8 +50,20 @@ public sealed class RegistryConvergenceTests(SharedPostgresFixture fixture) : ID
             """;
         statement.Parameters.AddWithValue("versions", JsonSerializer.Serialize(versions));
         await statement.ExecuteNonQueryAsync();
-        await ObserveAsync(conn, 1, true, 5);
+        await ObserveAsync(conn, 1, false, 5);
         statement.Parameters.Clear();
+        statement.CommandText = "SELECT count(*) FROM identity_reader_proofs";
+        Assert.Equal(0L, await statement.ExecuteScalarAsync());
+        statement.CommandText = """
+            INSERT INTO identity_application_operations(
+              id,draft_id,action,actor,actor_version,reason,intent_hash,requested_at,expires_at)
+            SELECT gen_random_uuid(),candidate_id,'verify',gen_random_uuid(),gen_random_uuid(),'test','hash',now(),
+              now()+interval '5 minutes'
+            FROM identity_bindings;
+            SELECT pg_notify('identity_client_registry_changed','*')
+            """;
+        await statement.ExecuteNonQueryAsync();
+        await ObserveAsync(conn, 1, true, 5);
         statement.CommandText = "UPDATE identity_registry_generation SET generation=2";
         await statement.ExecuteNonQueryAsync();
         await ObserveAsync(conn, 2, true, 30);

@@ -12,6 +12,9 @@ public sealed class SecretHealthMonitor(
     IOptions<IdentityPlatformOptions> platform,
     ReadinessCache cache) : BackgroundService, ISecretStoreHealth
 {
+    // Every sign-in uses the keys already in memory. A failed check repeats soon, so the service recovers without waiting an hour.
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
     private volatile bool _healthy;
     public bool IsHealthy => _healthy;
 
@@ -25,7 +28,7 @@ public sealed class SecretHealthMonitor(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(TimeSpan.FromSeconds(_healthy ? 30 : 5), stoppingToken);
+            await Task.Delay(_healthy ? Interval : RetryInterval, stoppingToken);
             await CheckAsync(stoppingToken);
         }
     }

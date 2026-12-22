@@ -136,6 +136,13 @@ public sealed class OidcRequestStoreContext(NpgsqlDataSource database, TimeProvi
         ), admitted_client AS MATERIALIZED (
           SELECT client_id FROM public.identity_client_registrations
           WHERE client_id = @client_id AND NOT disabled AND NOT admission_held AND active_revision=@client_revision
+            AND CASE WHEN admission_testing OR EXISTS (
+                SELECT 1 FROM public.identity_application_tests x WHERE x.account_id = @subject)
+              THEN EXISTS (
+                SELECT 1 FROM public.identity_application_tests t
+                WHERE t.account_id = @subject AND t.client_id = @client_id
+                  AND t.finished_at IS NULL AND t.expires_at > now())
+              ELSE true END
           FOR SHARE
         ), admission_controls AS MATERIALIZED (
           SELECT name,enabled FROM public.identity_feature_switches

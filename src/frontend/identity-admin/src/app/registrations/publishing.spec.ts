@@ -3,7 +3,16 @@ import { TestBed } from '@angular/core/testing';
 import { DraftsStore } from './drafts.store';
 import { AdminApi, RequestFailure } from '../core/contracts';
 import { Session } from '../core/session';
-import { actionOptions, issue, stepFor, validDays, receiverImpact, editableRevision, type Setup } from './publishing';
+import {
+  actionOptions,
+  canTestSignIn,
+  issue,
+  stepFor,
+  validDays,
+  receiverImpact,
+  editableRevision,
+  type Setup,
+} from './publishing';
 
 function setup() {
   const api = { request: vi.fn() };
@@ -112,7 +121,7 @@ describe('Publishing actions', () => {
     expect(actionOptions(proposed)).toEqual(['cancel']);
     const review = { ...proposed, mine: false };
     expect(actionOptions(review)).toEqual(['approve', 'return']);
-    const ready = { ...review, review: { decision: { ...decision, state: 'ready' }, operations: [] } };
+    const ready = { ...review, review: { decision: { ...decision, state: 'published' }, operations: [] } };
     expect(actionOptions(ready)).toEqual(['activate', 'return']);
     expect(stepFor(ready)).toBe(8);
     expect(actionOptions({ ...ready, current: { held: true, revision: 1, disabled: false } })).toEqual([
@@ -120,7 +129,7 @@ describe('Publishing actions', () => {
       'return',
     ]);
     expect(actionOptions({ ...ready, closed: true })).toEqual([]);
-    for (const state of ['submitted', 'approved', 'verified', 'published', 'ready']) {
+    for (const state of ['submitted', 'approved', 'verified', 'published']) {
       const stale = { ...review, review: { decision: { ...decision, state, fresh: false }, operations: [] } };
       expect(actionOptions(stale)).toEqual(['return']);
     }
@@ -134,6 +143,9 @@ describe('Publishing actions', () => {
     expect(editableRevision(applying)).toBeFalsy();
     const live = { ...applying, review: { decision: { ...decision, state: 'live' }, operations: [] } };
     expect(editableRevision(live)).toEqual(current);
+    expect(canTestSignIn({ ...applying, baseRevision: 0 })).toBe(true);
+    expect(canTestSignIn({ ...applying, baseRevision: 1 })).toBe(false);
+    expect(canTestSignIn({ ...live, baseRevision: 0 })).toBe(false);
   });
 });
 describe('Publishing status and routing', () => {

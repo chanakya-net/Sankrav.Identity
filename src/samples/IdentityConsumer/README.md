@@ -24,7 +24,7 @@ paths of the workload PEM files and trust the environment CA. Use a separate pri
 for the receiver routes. Never expose that origin through the public ingress. Set AllowedIssuer and
 AllowedSubject for the synthetic smoke identity only. Omit OperatorIdentity and Credentials.
 
-The process starts without a product or client ID. It checks for assigned bindings every two seconds over
+The process starts without a product or client ID. It keeps one request open for changes to its bindings over
 mutual TLS. A pending assignment proves possession of the matching credential versions and keeps sign-in
 closed. The same process loads the active profile and acknowledges its generation. Complete a real sign-in
 as the allowed test identity to submit a smoke result after checking the current session. This sample

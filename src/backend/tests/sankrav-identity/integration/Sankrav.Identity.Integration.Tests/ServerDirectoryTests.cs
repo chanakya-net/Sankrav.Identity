@@ -200,7 +200,7 @@ public sealed class ServerDirectoryTests(SharedPostgresFixture fixture)
             Assert.Equal(200, Status(await ServerReview.ListAsync(directory, db, config)));
             Assert.Equal(422, Status(await ServerReview.PreviewAsync(directory, id, db, config, this)));
             Assert.Equal(422, Status(await ServerReview.DecideAsync(directory, id, allow, db, config, this)));
-            Assert.Equal(204, Status(await Bindings.GetAsync(workload, db)));
+            Assert.Equal(204, Status(await Bindings.GetAsync(workload, db, new BindingChanges())));
             Assert.Equal(200, Status(await ServerReview.PreviewAsync(directory, id, db, config, this)));
             external = "127.0.0.1";
             Assert.Equal(422, Status(await ServerReview.DecideAsync(directory, id, allow, db, config, this)));

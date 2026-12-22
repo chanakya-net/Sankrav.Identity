@@ -1,0 +1,22 @@
+@page
+@model ApplicationTestModel
+@{
+    ViewData["Title"] = Model.T("apptest.title");
+}
+<section class="auth-panel">
+    <div class="auth-body">
+        @if (Model.ProductDisplayName is { } product)
+        {
+            <p data-product-name="@product">@Model.TF("apptest.body", product)</p>
+            <p>@Model.T("apptest.signout")</p>
+            <form method="post">
+                <input type="hidden" name="ticket" value="@Model.Ticket" />
+                <button type="submit">@Model.T("apptest.start")</button>
+            </form>
+        }
+        else
+        {
+            <p role="status">@Model.T("apptest.unavailable")</p>
+        }
+    </div>
+</section>

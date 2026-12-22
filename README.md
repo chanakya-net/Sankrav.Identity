@@ -52,7 +52,7 @@ Customers sign in through a connected application and can manage their account a
 
 To connect an application, open **Applications** in the console and create a draft. The product team must prepare its application adapter, domain and certificate evidence, and receiver endpoints. If its server is not listed, propose it under **Servers** for independent approval. A different operator reviews the application; the authorized operator can then run checks, publish it for testing and activate it after the required checks pass. A fresh local installation contains no connected product or preapproved server.
 
-The required checks include a test of the product against a separate copy of Identity. See [Run a product's final checks](infra/azure/README.md#run-a-products-final-checks).
+After activation, Admin offers a one-time test sign-in with a temporary account. See [Test a new application](infra/azure/README.md#test-a-new-application).
 
 ## Develop and test
 

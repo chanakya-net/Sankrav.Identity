@@ -35,7 +35,5 @@ internal static class PrivateApi
         secure.MapGet("/binding", Bindings.GetAsync);
         secure.MapGet("/binding/{candidateId:guid}/secrets/{name}", Bindings.SecretAsync);
         secure.MapPost("/binding/{candidateId:guid}/ack", Bindings.AcknowledgeAsync);
-        secure.MapGet("/rehearsals", Rehearsal.PendingAsync);
-        secure.MapPost("/rehearsals/{id:guid}", Rehearsal.ReportAsync);
     }
 }

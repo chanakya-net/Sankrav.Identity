@@ -16,7 +16,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON identity_bindings, identity_effective_cr
 GRANT SELECT, INSERT ON identity_publication_stage, identity_registration_revisions,
     identity_registration_activations, identity_publication_history TO identity_publisher;
 COMMIT;
-GRANT SELECT, INSERT ON identity_rehearsal TO identity_publisher;
+GRANT SELECT (id,draft_id,created_at,finished_at,passed,failure) ON identity_application_tests TO identity_publisher;
 GRANT SELECT ON admin.operator_proof TO identity_publisher;
 GRANT SELECT (id,operator_id,version) ON admin.session TO identity_publisher;
 GRANT SELECT, DELETE ON identity_delivery_observation,identity_registry_observations,identity_reader_proofs TO identity_publisher;
