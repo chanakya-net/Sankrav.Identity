@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.RateLimiting;
+using Npgsql;
 using Sankrav.Identity.Infrastructure.Middleware;
 
 namespace Sankrav.Identity.Admin;
@@ -50,6 +52,15 @@ public sealed class AdminProgram
         }
         if (builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Test"))
         {
+            return;
+        }
+        if (builder.Configuration["OperatorDataProtection:KeyVaultKey"] is { Length: > 0 } vaultKey)
+        {
+            var identity = AdminDatabases.Identity(builder.Configuration, "IdentityDb")
+                ?? throw new InvalidOperationException("Admin needs its Azure identity to use the Key Vault key.");
+            protection.ProtectKeysWithAzureKeyVault(new Uri(vaultKey), identity);
+            builder.Services.AddOptions<KeyManagementOptions>()
+                .Configure<NpgsqlDataSource>((options, database) => options.XmlRepository = new OperatorKeyRing(database));
             return;
         }
         var sharedPath = builder.Configuration["OperatorDataProtection:SharedDirectory"];

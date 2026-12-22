@@ -1,3 +1,4 @@
+using Azure.Core;
 using Azure.Identity;
 using Npgsql;
 using Sankrav.Identity.Infrastructure.Persistence;
@@ -28,10 +29,15 @@ internal static class AdminDatabases
             return null;
         }
         var builder = new NpgsqlDataSourceBuilder(connection);
-        if (config[$"DatabaseIdentities:{name}"] is { Length: > 0 } clientId)
+        if (Identity(config, name) is { } identity)
         {
-            EntraDatabaseLogin.Enable(builder, new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(clientId)));
+            EntraDatabaseLogin.Enable(builder, identity);
         }
         return builder.Build();
     }
+
+    internal static TokenCredential? Identity(IConfiguration config, string name) =>
+        config[$"DatabaseIdentities:{name}"] is { Length: > 0 } clientId
+            ? new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(clientId))
+            : null;
 }

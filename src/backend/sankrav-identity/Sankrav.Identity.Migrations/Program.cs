@@ -227,6 +227,11 @@ public static class Program
 
         await MigrateAsync(dbContext);
         await DatabaseOperations.ApplyGrantsAsync(dbContext);
+        if (string.Equals(Environment.GetEnvironmentVariable("IDENTITY_DEPLOY_ADMIN"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            await DatabaseOperations.ApplyAdminSchemaAsync(dbContext);
+        }
+
         await KeyRegistryCliOperations.EnsureBootstrapKeyIfEmptyAsync(dbContext, signingKeyId);
         await new PlatformSeeder(dbContext, TimeProvider.System).InitializePlatformAsync(signingKeyId, CancellationToken.None);
         return await VerifySchemaAsync(dbContext);
