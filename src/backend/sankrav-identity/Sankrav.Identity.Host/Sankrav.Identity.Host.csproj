@@ -19,7 +19,6 @@
     <PackageReference Include="OpenIddict.Server.AspNetCore" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
     <PackageReference Include="Serilog.AspNetCore" />
-    <PackageReference Include="Serilog.Sinks.OpenTelemetry" />
     <PackageReference Include="WolverineFx.RuntimeCompilation" />
   </ItemGroup>
 
