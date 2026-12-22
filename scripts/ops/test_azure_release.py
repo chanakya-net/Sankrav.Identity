@@ -99,13 +99,14 @@ class AzureReleaseTests(unittest.TestCase):
             'ca-id-host-dev': NEW['host'], 'ca-id-worker-dev': NEW['worker']}, self.azure.images)
         self.assertEqual([f'https://identity.example.test{page}' for page in azure_release.PAGES], self.pages)
 
-    def test_admin_is_released_only_where_it_exists(self):
-        images = {**NEW, 'admin': 'ghcr.io/chanakya-net/sankrav-identity-admin@sha256:' + 'd' * 64}
-        self.assertEqual(0, self.run_tool('apps', images)[0])
-        self.assertNotIn(azure_release.ADMIN, self.azure.images)
-        self.azure.names.append(azure_release.ADMIN)
-        self.assertEqual(0, self.run_tool('apps', images)[0])
-        self.assertEqual(images['admin'], self.azure.images[azure_release.ADMIN])
+    def test_optional_apps_are_released_only_where_they_exist(self):
+        for name, app in azure_release.OPTIONAL_APPS.items():
+            images = {**NEW, name: f'ghcr.io/chanakya-net/sankrav-identity-{name}@sha256:' + 'd' * 64}
+            self.assertEqual(0, self.run_tool('apps', images)[0])
+            self.assertNotIn(app, self.azure.images)
+            self.azure.names.append(app)
+            self.assertEqual(0, self.run_tool('apps', images)[0])
+            self.assertEqual(images[name], self.azure.images[app])
 
     def test_unhealthy_host_stops_before_worker_changes(self):
         self.azure.unhealthy = {'ca-id-host-dev'}
@@ -148,7 +149,8 @@ class AzureReleaseTests(unittest.TestCase):
 
     def test_names_match_the_azure_definitions(self):
         settings = (DEV / 'settings.tf').read_text()
-        for name in (*azure_release.APPS.values(), azure_release.ADMIN, azure_release.MIGRATE_JOB, azure_release.SWITCHES_JOB):
+        jobs = (azure_release.MIGRATE_JOB, azure_release.SWITCHES_JOB)
+        for name in (*azure_release.APPS.values(), *azure_release.OPTIONAL_APPS.values(), *jobs):
             self.assertIn(f'"{name}"', settings)
         variables = (DEV / 'variables.tf').read_text()
         self.assertIn(f'"{azure_release.GROUP}"', variables)

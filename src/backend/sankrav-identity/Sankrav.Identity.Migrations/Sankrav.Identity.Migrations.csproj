@@ -11,7 +11,7 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../../../scripts/db/publishing.sql;../../../../scripts/db/application-setups.sql;../../../../scripts/db/event-delivery.sql"
                       LogicalName="%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../../../../scripts/db/admin.sql;../../../../scripts/db/admin-workspaces.sql;../../../../scripts/db/server-changes.sql"
+    <EmbeddedResource Include="../../../../scripts/db/admin.sql;../../../../scripts/db/admin-workspaces.sql;../../../../scripts/db/server-changes.sql;../../../../scripts/db/publisher-grants.sql"
                       LogicalName="%(Filename)%(Extension)" />
     <None Include="Seed/Clients/*.json"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />

@@ -19,7 +19,8 @@ import urllib.request
 GROUP = 'Sankrav-dev-Identity'
 SERVER = 'psql-sankrav-identity-dev'
 APPS = {'host': 'ca-id-host-dev', 'worker': 'ca-id-worker-dev'}
-ADMIN = 'ca-id-admin-dev'
+# Added after the first deployment, so a release skips the ones that are not in Azure yet.
+OPTIONAL_APPS = {'admin': 'ca-id-admin-dev', 'publisher': 'ca-id-publisher-dev'}
 MIGRATE_JOB = 'caj-id-migrate-dev'
 SWITCHES_JOB = 'caj-id-switches-dev'
 IMAGE = r'ghcr\.io/chanakya-net/sankrav-identity-{}@sha256:[0-9a-f]{{64}}'
@@ -45,9 +46,9 @@ def az(*arguments):
 
 def read_images(path):
     images = json.loads(path.read_text())['initial_images']
-    # Builds from before Admin was published have no image for it.
-    if set(images) - {'admin'} != {'host', 'worker', 'migrations'}:
-        raise ReleaseError('Expected the host, worker and migrations images, and optionally admin.')
+    # Older builds have no image for the optional apps.
+    if set(images) - set(OPTIONAL_APPS) != {'host', 'worker', 'migrations'}:
+        raise ReleaseError('Expected the host, worker and migrations images, and optionally admin and publisher.')
     for name, image in images.items():
         if not re.fullmatch(IMAGE.format(name), image):
             raise ReleaseError(f'The {name} image is not one of ours pinned by digest.')
@@ -97,8 +98,10 @@ def apps(images):
     for name, app in APPS.items():
         switch(name, app, images[name])
     check_pages()
-    if 'admin' in images and ADMIN in app_names():
-        switch('admin', ADMIN, images['admin'])
+    existing = app_names()
+    for name, app in OPTIONAL_APPS.items():
+        if name in images and app in existing:
+            switch(name, app, images[name])
 
 
 def switch(name, app, image):

@@ -86,11 +86,25 @@ Admin is the operators' console. It sleeps when nobody uses it, so the first pag
 6. Set `initial_images.admin` from the latest `image-digests` artifact and apply. Later releases update it with the other apps.
 7. Update the `AZURE_DEV_TFVARS` secret.
 
+### Add Publisher
+
+Publisher connects products. It always runs, and it accepts only callers with an approved certificate. The owner applies step 1,
+because the deploy identity may not hand out the right to write secrets or connect the vaults to the audit storage.
+
+1. Set `publisher_enabled = true` and apply. This creates Publisher's Azure identity and two vaults for product secrets, one read by
+   Host and one by Worker. Both restart.
+2. Run `link-azure-identities.sql` again, with the object IDs from the `database_logins` output, including `publisher_oid`.
+3. Set `publisher_database_ready = true`, apply, and start the migration job. It gives Publisher its database access.
+4. Set `initial_images.publisher` from the latest `image-digests` artifact and apply. Later releases update it with the other apps.
+5. **Before any product connects,** call the `publisher_url` address with a certificate of your own and a forged
+   `X-Forwarded-Client-Cert` header that holds another certificate. Publisher must see only your own.
+6. Update the `AZURE_DEV_TFVARS` secret.
+
 ### Products receive events on public addresses
 
 Identity sends account changes and sign-out notices to each product. By default it accepts only private network addresses. Dev has no
-private network, so Worker runs with `SessionsEvents__AllowPublicReceivers`. Publisher needs `Publishing__AllowPublicReceivers` too,
-when it is deployed. Identity still requires HTTPS, an address approved for that product, and the product's secret.
+private network, so Worker runs with `SessionsEvents__AllowPublicReceivers`, and Publisher with `Publishing__AllowPublicReceivers`.
+Identity still requires HTTPS, an address approved for that product, and the product's secret.
 
 Leave both settings off in production, and use a private network there.
 

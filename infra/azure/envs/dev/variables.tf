@@ -55,6 +55,7 @@ variable "initial_images" {
   type = object({
     admin      = optional(string)
     host       = optional(string)
+    publisher  = optional(string)
     worker     = optional(string)
     migrations = optional(string)
   })
@@ -103,8 +104,44 @@ variable "admin_database_ready" {
   default     = false
 }
 
+variable "publisher_enabled" {
+  description = "Creates Publisher's Azure identity and the two product vaults, and lets Host and Worker read their vault."
+  type        = bool
+  default     = false
+}
+
+variable "publisher_database_ready" {
+  description = "Lets the migration job give Publisher its database access. Turn on after its PostgreSQL role exists."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.publisher_database_ready || (var.publisher_enabled && var.admin_database_ready)
+    error_message = "Set publisher_enabled and admin_database_ready first."
+  }
+}
+
+variable "product_key_vault_names" {
+  description = "Globally unique names of the vaults for product secrets: one read by Host, one read by Worker."
+  type        = object({ host = string, worker = string })
+  default     = { host = "kv-sankrav-id-host-dev", worker = "kv-sankrav-id-worker-dev" }
+
+  validation {
+    condition = var.product_key_vault_names.host != var.product_key_vault_names.worker && alltrue([
+      for name in values(var.product_key_vault_names) : can(regex("^[a-z][a-z0-9-]{1,22}[a-z0-9]$", name))
+    ])
+    error_message = "Use two different names of 3 to 24 lowercase letters, digits or hyphens, starting with a letter."
+  }
+}
+
+variable "product_zone" {
+  description = "Domain under which every connected product must have its addresses."
+  type        = string
+  default     = "sankrav.com"
+}
+
 variable "trusted_proxy_cidrs" {
-  description = "Azure proxy ranges in front of Host and Admin. Confirm them on the live environment."
+  description = "Azure proxy ranges in front of Host, Admin and Publisher. Confirm them on the live environment."
   type        = list(string)
   default     = []
 

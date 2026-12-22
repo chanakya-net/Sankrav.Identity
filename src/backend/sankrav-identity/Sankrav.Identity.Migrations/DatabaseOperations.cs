@@ -39,10 +39,23 @@ public static class DatabaseOperations
     /// <summary>Creates or updates the tables and grants of Admin. Its two database roles must exist first.</summary>
     public static async Task ApplyAdminSchemaAsync(IdentityDbContext dbContext)
     {
+        await RunScriptsAsync(dbContext, "admin.sql", "admin-workspaces.sql", "server-changes.sql");
+        Console.WriteLine("Admin tables and grants applied.");
+    }
+
+    /// <summary>Gives Publisher its database access. Its role and Admin's tables must exist first.</summary>
+    public static async Task ApplyPublisherGrantsAsync(IdentityDbContext dbContext)
+    {
+        await RunScriptsAsync(dbContext, "publisher-grants.sql");
+        Console.WriteLine("Publisher grants applied.");
+    }
+
+    private static async Task RunScriptsAsync(IdentityDbContext dbContext, params string[] scripts)
+    {
         ArgumentNullException.ThrowIfNull(dbContext);
         await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
         await using var connection = await dataSource.OpenConnectionAsync();
-        foreach (var script in new[] { "admin.sql", "admin-workspaces.sql", "server-changes.sql" })
+        foreach (var script in scripts)
         {
             await using var content = typeof(DatabaseOperations).Assembly.GetManifestResourceStream(script)
                 ?? throw new InvalidOperationException($"Script {script} is missing.");
@@ -50,8 +63,6 @@ public static class DatabaseOperations
             await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection);
             await command.ExecuteNonQueryAsync();
         }
-
-        Console.WriteLine("Admin tables and grants applied.");
     }
 
     private const string BootstrapRolesSql = """
