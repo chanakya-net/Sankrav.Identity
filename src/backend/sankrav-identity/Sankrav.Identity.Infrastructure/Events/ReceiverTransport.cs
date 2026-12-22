@@ -3,10 +3,11 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
+using Sankrav.Identity.Application.Publishing;
 
 namespace Sankrav.Identity.Infrastructure.Events;
 
-internal sealed class ReceiverTransport(NpgsqlDataSource database)
+internal sealed class ReceiverTransport(NpgsqlDataSource database, bool allowPublicReceivers)
 {
     internal static readonly HttpRequestOptionsKey<string> LogoutClient = new("Sankrav.LogoutClient");
 
@@ -38,7 +39,7 @@ internal sealed class ReceiverTransport(NpgsqlDataSource database)
         message.Options.TryGetValue(LogoutClient, out var client);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(credential)));
         var approved = await ApprovedAsync(uri.OriginalString, digest, client, ct);
-        if (addresses.Length == 0 || addresses.Any(ip => !Private(ip) || !approved.Contains(ip)))
+        if (addresses.Length == 0 || addresses.Any(ip => !ReceiverAddress.IsAllowed(ip, allowPublicReceivers) || !approved.Contains(ip)))
         {
             throw new HttpRequestException("Receiver route unavailable.");
         }
@@ -89,12 +90,5 @@ internal sealed class ReceiverTransport(NpgsqlDataSource database)
             }
         }
         return result ?? [];
-    }
-
-    internal static bool Private(IPAddress address)
-    {
-        var bytes = address.GetAddressBytes();
-        return address.AddressFamily == AddressFamily.InterNetworkV6 ? address.IsIPv6UniqueLocal :
-            bytes[0] == 10 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31 || bytes[0] == 192 && bytes[1] == 168;
     }
 }

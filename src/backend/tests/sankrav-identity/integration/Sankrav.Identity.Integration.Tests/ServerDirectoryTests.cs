@@ -118,6 +118,45 @@ public sealed class ServerDirectoryTests(SharedPostgresFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task SharedPublicAddress_NeedsPublicReceiversSetting()
+    {
+        await using var host = await new RegistryAdminPolicyTests(fixture).CreateSutAsync();
+        using var browser = host.Browser();
+        await RegistryAdminPolicyTests.LoginAsync(browser, host.Credentials());
+        using var key = RSA.Create(2048);
+        var csr = new CertificateRequest("CN=warehouse", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = csr.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddDays(60));
+        var request = Request(cert.GetCertHashString(HashAlgorithmName.SHA256));
+        await SubmitAsync(host, browser, request);
+        var index = await browser.GetFromJsonAsync<JsonElement>("servers");
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var config = PublisherTests.Configuration(folder, index.GetProperty("environment").GetString()!);
+            config["Publishing:DirectoryCertificate"] = "authority";
+            config["Publishing:ReceiverNetwork"] = "20.207.76.0/24";
+            config["Publishing:PublicNetwork"] = "20.207.76.0/24";
+            await using var db = await new PublisherTests(fixture).CreateSutAsync(host.Owner);
+            var workload = new DefaultHttpContext();
+            workload.Items["fingerprint"] = request.Certificate;
+            workload.Connection.ClientCertificate = cert;
+            await ServerReview.ObserveAsync(workload, db);
+            var directory = new DefaultHttpContext();
+            directory.Items["fingerprint"] = "authority";
+            var network = new SharedAddress("20.207.76.238");
+            Assert.Equal(422, Status(await ServerReview.PreviewAsync(directory, request.OperationId, db, config, network)));
+            config["Publishing:AllowPublicReceivers"] = "true";
+            Assert.Equal(200, Status(await ServerReview.PreviewAsync(directory, request.OperationId, db, config, network)));
+            var outside = new SharedAddress("98.70.223.238");
+            Assert.Equal(422, Status(await ServerReview.PreviewAsync(directory, request.OperationId, db, config, outside)));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
     private static async Task VerifyRevocationAsync(
         OperatorAdminTests.OperatorHost host, HttpClient browser, NpgsqlDataSource db, IConfiguration config, HttpContext workload)
     {
@@ -139,6 +178,14 @@ public sealed class ServerDirectoryTests(SharedPostgresFixture fixture)
     }
 
     private static int? Status(IResult result) => Assert.IsType<IStatusCodeHttpResult>(result, exactMatch: false).StatusCode;
+
+    /// <summary>Every host name resolves to one address, as in a single Azure Container Apps environment.</summary>
+    private sealed class SharedAddress(string address) : IRegistrationNetworkTransport
+    {
+        public Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct) => Task.FromResult(new[] { IPAddress.Parse(address) });
+
+        public Task<bool> ProbeAsync(Uri uri, IPAddress address, CancellationToken ct) => throw new InvalidOperationException();
+    }
 
     private sealed class Authority(NpgsqlDataSource db, IConfiguration config, Guid id) : IRegistrationNetworkTransport
     {

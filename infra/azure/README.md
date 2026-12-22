@@ -73,6 +73,14 @@ Do this before anyone sets up a passkey or connects a product: both depend on th
 4. Set `custom_host_name_active = true` and apply. Host then refuses its old Azure address.
 5. Update the `AZURE_DEV_TFVARS` secret.
 
+### Products receive events on public addresses
+
+Identity sends account changes and sign-out notices to each product. By default it accepts only private network addresses. Dev has no
+private network, so Worker runs with `SessionsEvents__AllowPublicReceivers`. Publisher needs `Publishing__AllowPublicReceivers` too,
+when it is deployed. Identity still requires HTTPS, an address approved for that product, and the product's secret.
+
+Leave both settings off in production, and use a private network there.
+
 ## Releases
 
 `.github/workflows/deploy.yml` prepares a release after every tested merge to `main`: it plans infrastructure changes and lists the

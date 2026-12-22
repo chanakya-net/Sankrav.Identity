@@ -120,8 +120,9 @@ run "apps_run_the_requested_images_with_the_public_address_as_issuer" {
       local.host_settings.IdentityPlatform__IssuerUri == local.worker_settings.IdentityPlatform__IssuerUri
       && local.host_settings.AllowedHosts == "ca-id-host-dev.example.centralindia.azurecontainerapps.io"
       && local.worker_settings.Delivery__ForwardToExternalSinks == "true"
+      && local.worker_settings.SessionsEvents__AllowPublicReceivers == "true"
     )
-    error_message = "Host and Worker must agree on the issuer, accept the public address and really send email."
+    error_message = "Host and Worker must agree on the issuer, accept the public address, really send email and reach products on public addresses."
   }
 }
 
