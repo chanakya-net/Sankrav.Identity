@@ -1,0 +1,74 @@
+name: Release Identity Packages
+
+# Started by hand. It attaches the packages of a tested main build to a GitHub release, and never replaces a released version.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Number (ID) of a successful "Build and Verify Identity" run on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-packages
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release the tested packages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ inputs.build }}
+    steps:
+      - name: Confirm that this build passed on main
+        id: build
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]{1,20}$ ]] || { echo '::error::Enter the number of a build.'; exit 1; }
+          gh api "repos/$GH_REPO/actions/runs/$BUILD" > run.json
+          jq --exit-status '.path == ".github/workflows/build.yml" and .event == "push" and .head_branch == "main"
+            and .conclusion == "success"' run.json > /dev/null || { echo '::error::That is not a successful build of main.'; exit 1; }
+          echo "commit=$(jq --raw-output .head_sha run.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Download its packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: identity-packages-${{ steps.build.outputs.commit }}
+          path: packages
+          run-id: ${{ inputs.build }}
+          github-token: ${{ github.token }}
+
+      - name: Release them once
+        env:
+          COMMIT: ${{ steps.build.outputs.commit }}
+        run: |
+          set -euo pipefail
+          cd packages
+          files=(*.nupkg)
+          version=${files[0]#Sankrav.Identity.AspNetCore.}
+          version=${version%.nupkg}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]] || { echo '::error::Unexpected package version.'; exit 1; }
+          expected=(Sankrav.Identity.{AspNetCore,Client,Contracts}."$version.nupkg")
+          [ "${files[*]}" = "${expected[*]}" ] || { echo '::error::Expected three packages of one version.'; exit 1; }
+          sha256sum "${files[@]}" > SHA256SUMS
+
+          tag="packages-v$version"
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" --silent 2> /dev/null; then
+            echo "::error::Version $version is already released. Raise the version in the three projects instead."
+            exit 1
+          fi
+          prerelease=false
+          [[ "$version" != *-* ]] || prerelease=true
+          gh release create "$tag" "${files[@]}" SHA256SUMS --target "$COMMIT" --title "Identity packages $version" --latest=false \
+            --prerelease="$prerelease" --notes "Built and tested from commit $COMMIT. Copy the three packages and SHA256SUMS into the product's repository."
+          { echo "### Released $version"; echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
