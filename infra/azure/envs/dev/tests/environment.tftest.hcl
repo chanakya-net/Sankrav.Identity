@@ -125,6 +125,52 @@ run "apps_run_the_requested_images_with_the_public_address_as_issuer" {
   }
 }
 
+run "custom_address_gets_a_certificate_before_it_is_used" {
+  command = plan
+
+  variables {
+    custom_host_name = "identity.example.com"
+  }
+
+  assert {
+    condition = (
+      azurerm_container_app_custom_domain.host[0].name == "identity.example.com"
+      && azurerm_container_app_environment_managed_certificate.host[0].subject_name == "identity.example.com"
+      && local.issuer == "https://ca-id-host-dev.example.centralindia.azurecontainerapps.io"
+    )
+    error_message = "Adding the address must not change the issuer yet."
+  }
+}
+
+run "active_custom_address_is_the_only_address" {
+  command = plan
+
+  variables {
+    custom_host_name        = "identity.example.com"
+    custom_host_name_active = true
+  }
+
+  assert {
+    condition = (
+      local.host_settings.IdentityPlatform__IssuerUri == "https://identity.example.com"
+      && local.worker_settings.IdentityPlatform__IssuerUri == "https://identity.example.com"
+      && local.host_settings.AllowedHosts == "identity.example.com"
+      && one(azurerm_container_app.host[0].template[0].container[0].readiness_probe[0].header).value == "identity.example.com"
+    )
+    error_message = "Host, Worker and the probes must all use the custom address."
+  }
+}
+
+run "custom_address_cannot_be_active_without_a_name" {
+  command = plan
+
+  variables {
+    custom_host_name_active = true
+  }
+
+  expect_failures = [var.custom_host_name_active]
+}
+
 run "telemetry_goes_only_to_the_configured_provider" {
   command = plan
 

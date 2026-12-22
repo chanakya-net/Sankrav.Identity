@@ -159,3 +159,25 @@ variable "budget_start_date" {
     error_message = "Use the first day of a month, such as 2026-12-01T00:00:00Z."
   }
 }
+
+variable "custom_host_name" {
+  description = "Own hostname for Host, such as identity.example.com. Its DNS records must exist first."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.custom_host_name == null ? true : can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_host_name))
+    error_message = "Use a lowercase subdomain without https:// or a path."
+  }
+}
+
+variable "custom_host_name_active" {
+  description = "Makes custom_host_name the sign-in address and token issuer. Turn on only after its certificate is attached."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.custom_host_name_active || var.custom_host_name != null
+    error_message = "Set custom_host_name first."
+  }
+}

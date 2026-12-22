@@ -113,9 +113,12 @@ def runs(app, image, before):
 
 
 def check_pages():
-    address = az('containerapp', 'show', '-g', GROUP, '-n', APPS['host'], '--query', 'properties.configuration.ingress.fqdn')
+    # Host answers only on its issuer address, which may be a custom domain.
+    issuer = az(
+        'containerapp', 'show', '-g', GROUP, '-n', APPS['host'], '--query',
+        "properties.template.containers[0].env[?name=='IdentityPlatform__IssuerUri'].value | [0]")
     for page in PAGES:
-        wait_for(lambda page=page: answers(f'https://{address}{page}'), 2, f'{page} does not answer.')
+        wait_for(lambda page=page: answers(f'{issuer}{page}'), 2, f'{page} does not answer.')
     print('Host answers on its health, sign-in and key pages.')
 
 

@@ -2,8 +2,9 @@ locals {
   app_names = { host = "ca-id-host-dev", worker = "ca-id-worker-dev" }
   job_names = { migrate = "caj-id-migrate-dev", switches = "caj-id-switches-dev" }
 
-  host_name = "${local.app_names.host}.${azurerm_container_app_environment.identity.default_domain}"
-  issuer    = "https://${local.host_name}"
+  default_host_name = "${local.app_names.host}.${azurerm_container_app_environment.identity.default_domain}"
+  host_name         = var.custom_host_name_active ? var.custom_host_name : local.default_host_name
+  issuer            = "https://${local.host_name}"
 
   # Same secret names as IntelliBill's vault. Each one is also the file name inside the Worker mount.
   smtp_secrets = {
