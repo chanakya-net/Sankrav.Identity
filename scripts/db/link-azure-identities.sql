@@ -3,6 +3,7 @@
 -- (principal) IDs from `tofu -chdir=infra/azure/envs/dev output database_logins`:
 --   -v deployer_oid=... -v host_oid=... -v worker_oid=... -f scripts/db/link-azure-identities.sql
 -- To add Admin, also pass -v admin_oid=... -v operator_auth_oid=...
+-- To add Publisher, also pass -v publisher_oid=...
 -- Safe to repeat. Afterwards the migration job creates the tables and applies the runtime grants.
 
 \set ON_ERROR_STOP on
@@ -30,6 +31,9 @@ INSERT INTO desired_roles VALUES
   INSERT INTO desired_roles VALUES
     ('identity_admin_runtime', :'admin_oid'),
     ('identity_operator_auth', :'operator_auth_oid');
+\endif
+\if :{?publisher_oid}
+  INSERT INTO desired_roles VALUES ('identity_publisher', :'publisher_oid');
 \endif
 
 SELECT format(
@@ -79,6 +83,9 @@ WHERE datname = 'sankrav_identity' \gset
 \if :{?admin_oid}
   GRANT CONNECT ON DATABASE sankrav_identity TO identity_admin_runtime, identity_operator_auth;
 \endif
+\if :{?publisher_oid}
+  GRANT CONNECT ON DATABASE sankrav_identity TO identity_publisher;
+\endif
 
 COMMIT;
 
@@ -97,7 +104,7 @@ COMMIT;
 \connect postgres
 
 \echo 'Expect true, or migrations cannot create tables:' :deployer_can_create
-\echo 'Expect three linked roles, or five with Admin, all able to connect:'
+\echo 'Expect three linked roles, two more with Admin and one more with Publisher, all able to connect:'
 SELECT rolname, objectid, has_database_privilege(rolname, 'sankrav_identity', 'CONNECT') AS can_connect
 FROM pg_catalog.pgaadauth_list_principals(false)
 WHERE rolname LIKE 'identity\_%'

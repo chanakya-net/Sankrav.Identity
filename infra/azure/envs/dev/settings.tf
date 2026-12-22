@@ -1,5 +1,10 @@
 locals {
-  app_names = { admin = "ca-id-admin-dev", host = "ca-id-host-dev", worker = "ca-id-worker-dev" }
+  app_names = {
+    admin     = "ca-id-admin-dev"
+    host      = "ca-id-host-dev"
+    publisher = "ca-id-publisher-dev"
+    worker    = "ca-id-worker-dev"
+  }
   job_names = { migrate = "caj-id-migrate-dev", switches = "caj-id-switches-dev" }
 
   default_host_name = "${local.app_names.host}.${azurerm_container_app_environment.identity.default_domain}"
@@ -27,13 +32,13 @@ locals {
   telemetry_secret_settings = { OTEL_EXPORTER_OTLP_HEADERS = local.telemetry_secret_name }
 
   # Each PostgreSQL role is linked to the Azure identity that uses it, so none has a password.
-  database_logins = {
+  database_logins = merge({
     admin         = "identity_admin_runtime"
     host          = "identity_host_runtime"
     migrator      = "identity_deployer"
     operator-auth = "identity_operator_auth"
     worker        = "identity_worker_runtime"
-  }
+  }, var.publisher_enabled ? { publisher = "identity_publisher" } : {})
   database_connections = {
     for app, login in local.database_logins : app => join(";", [
       "Host=${module.database.fqdn}",
@@ -69,6 +74,7 @@ locals {
       SecretStore__KeyVaultUri               = module.key_vault.uri
     },
     local.proxy_settings,
+    var.publisher_enabled ? { SecretStore__ProductVaultUri = azurerm_key_vault.products["host"].vault_uri } : {},
   )
 
   # Admin signs in to PostgreSQL twice: one login can check operator passwords, the other does the daily work.
@@ -82,7 +88,7 @@ locals {
     DatabaseIdentities__IdentityDb               = azurerm_user_assigned_identity.app["admin"].client_id
     DatabaseIdentities__OperatorAuthenticationDb = azurerm_user_assigned_identity.app["operator-auth"].client_id
     OperatorDataProtection__KeyVaultKey          = "${module.key_vault.uri}keys/${var.admin_login_key_id}"
-  })
+  }, var.publisher_enabled ? { Publishing__Zone = var.product_zone } : {})
 
   worker_settings = merge(local.common_settings.worker, local.telemetry_settings, {
     ConnectionStrings__IdentityDb = local.database_connections.worker
@@ -95,7 +101,7 @@ locals {
     SecretStore__KeyVaultUri         = module.key_vault.uri
     # Dev has no private network, so products receive events and sign-out notices on approved public addresses.
     SessionsEvents__AllowPublicReceivers = "true"
-  })
+  }, var.publisher_enabled ? { SecretStore__ProductVaultUri = azurerm_key_vault.products["worker"].vault_uri } : {})
 
   worker_secret_settings = merge(local.telemetry_secret_settings, {
     Delivery__FromAddress  = local.smtp_secrets.from
@@ -107,5 +113,5 @@ locals {
     IDENTITY_DEPLOY_ADMIN           = tostring(var.admin_database_ready)
     IDENTITY_MIGRATIONS_CONNECTION  = local.database_connections.migrator
     SecretStore__ActiveSigningKeyId = var.key_ids.signing
-  })
+  }, var.publisher_database_ready ? { IDENTITY_DEPLOY_PUBLISHER = "true" } : {})
 }

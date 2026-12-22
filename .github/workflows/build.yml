@@ -48,11 +48,13 @@ jobs:
       - name: Package the private console and verify its CSP entry point
         run: |
           docker build -f src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile -t identity-admin:ci .
-      - name: Archive the console image for publishing
+      - name: Package Publisher
+        run: docker build -f src/backend/sankrav-identity/Sankrav.Identity.Publisher/Dockerfile -t identity-publisher:ci .
+      - name: Archive both images for publishing
         if: github.event_name == 'push'
         run: |
           set -o pipefail
-          docker image save identity-admin:ci | gzip -1 > admin.tar.gz
+          docker image save identity-admin:ci identity-publisher:ci | gzip -1 > admin.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'push'
         with:
@@ -289,8 +291,11 @@ jobs:
           host=$(publish identity-ci-identity-host host)
           worker=$(publish identity-ci-identity-worker worker)
           migrations=$(publish identity-ci-identity-migrate migrations)
+          publisher=$(publish identity-publisher:ci publisher)
           jq --null-input --arg admin "$admin" --arg host "$host" --arg worker "$worker" --arg migrations "$migrations" \
-            '{initial_images: {admin: $admin, host: $host, worker: $worker, migrations: $migrations}}' > images.tfvars.json
+            --arg publisher "$publisher" \
+            '{initial_images: {admin: $admin, host: $host, worker: $worker, migrations: $migrations, publisher: $publisher}}' \
+            > images.tfvars.json
           { echo '### Published images'; echo '```json'; cat images.tfvars.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the digests for deployment

@@ -6,11 +6,12 @@ locals {
   }
 
   images = {
-    admin    = lookup(local.live_images, local.app_names.admin, var.initial_images.admin)
-    host     = lookup(local.live_images, local.app_names.host, var.initial_images.host)
-    worker   = lookup(local.live_images, local.app_names.worker, var.initial_images.worker)
-    migrate  = lookup(local.live_images, local.job_names.migrate, var.initial_images.migrations)
-    switches = lookup(local.live_images, local.job_names.switches, var.initial_images.migrations)
+    admin     = lookup(local.live_images, local.app_names.admin, var.initial_images.admin)
+    host      = lookup(local.live_images, local.app_names.host, var.initial_images.host)
+    publisher = lookup(local.live_images, local.app_names.publisher, var.initial_images.publisher)
+    worker    = lookup(local.live_images, local.app_names.worker, var.initial_images.worker)
+    migrate   = lookup(local.live_images, local.job_names.migrate, var.initial_images.migrations)
+    switches  = lookup(local.live_images, local.job_names.switches, var.initial_images.migrations)
   }
 }
 

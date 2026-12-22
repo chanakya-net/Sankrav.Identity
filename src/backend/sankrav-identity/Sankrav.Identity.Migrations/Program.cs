@@ -201,6 +201,9 @@ public static class Program
             ? Math.Max(0, parsed)
             : defaultValue;
 
+    private static bool IsSwitchedOn(string name) =>
+        string.Equals(Environment.GetEnvironmentVariable(name), "true", StringComparison.OrdinalIgnoreCase);
+
     private static int FailUsage(string usage)
     {
         Console.Error.WriteLine(usage);
@@ -227,9 +230,14 @@ public static class Program
 
         await MigrateAsync(dbContext);
         await DatabaseOperations.ApplyGrantsAsync(dbContext);
-        if (string.Equals(Environment.GetEnvironmentVariable("IDENTITY_DEPLOY_ADMIN"), "true", StringComparison.OrdinalIgnoreCase))
+        if (IsSwitchedOn("IDENTITY_DEPLOY_ADMIN"))
         {
             await DatabaseOperations.ApplyAdminSchemaAsync(dbContext);
+        }
+
+        if (IsSwitchedOn("IDENTITY_DEPLOY_PUBLISHER"))
+        {
+            await DatabaseOperations.ApplyPublisherGrantsAsync(dbContext);
         }
 
         await KeyRegistryCliOperations.EnsureBootstrapKeyIfEmptyAsync(dbContext, signingKeyId);

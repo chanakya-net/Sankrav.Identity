@@ -158,6 +158,69 @@ run "admin_waits_for_its_database" {
   expect_failures = [azurerm_container_app.admin]
 }
 
+run "publisher_adds_nothing_until_it_is_enabled" {
+  command = plan
+
+  assert {
+    condition = (
+      length(azurerm_container_app.publisher) == 0
+      && length(azurerm_key_vault.products) == 0
+      && !contains(keys(azurerm_user_assigned_identity.app), "publisher")
+      && !contains(keys(local.host_settings), "SecretStore__ProductVaultUri")
+      && !contains(keys(local.worker_settings), "SecretStore__ProductVaultUri")
+      && !contains(keys(local.admin_settings), "Publishing__Zone")
+      && !contains(keys(local.job_settings), "IDENTITY_DEPLOY_PUBLISHER")
+    )
+    error_message = "Publisher must change nothing before it is switched on."
+  }
+}
+
+run "publisher_requires_certificates_and_keeps_product_secrets_apart" {
+  command = plan
+
+  variables {
+    admin_database_ready     = true
+    publisher_enabled        = true
+    publisher_database_ready = true
+    trusted_proxy_cidrs      = ["100.100.0.0/17"]
+    initial_images           = { publisher = "ghcr.io/chanakya-net/publisher@sha256:${join("", [for _ in range(64) : "e"])}" }
+  }
+
+  assert {
+    condition = (
+      azurerm_container_app.publisher[0].ingress[0].client_certificate_mode == "require"
+      && azurerm_container_app.publisher[0].template[0].min_replicas == 1
+      && local.publisher_settings.IdentityPlatform__TrustedProxyCidrs__0 == "100.100.0.0/17"
+      && local.publisher_settings.IdentityPlatform__UseEntraDatabaseAuth == "true"
+      && strcontains(local.publisher_settings.ConnectionStrings__Publisher, "Username=identity_publisher")
+      && local.publisher_settings.Publishing__Zone == local.admin_settings.Publishing__Zone
+      && local.job_settings.IDENTITY_DEPLOY_PUBLISHER == "true"
+    )
+    error_message = "Publisher must ask for certificates, always run, and use its own database login."
+  }
+
+  assert {
+    condition = { for key, grant in azurerm_role_assignment.product_vaults : key => grant.role_definition_name } == {
+      "host/host"        = "Key Vault Secrets User"
+      "worker/worker"    = "Key Vault Secrets User"
+      "publisher/host"   = "Key Vault Secrets Officer"
+      "publisher/worker" = "Key Vault Secrets Officer"
+    }
+    error_message = "Host and Worker may only read their own product vault. Only Publisher may write."
+  }
+}
+
+run "publisher_waits_for_its_database_and_proxy_range" {
+  command = plan
+
+  variables {
+    publisher_enabled = true
+    initial_images    = { publisher = "ghcr.io/chanakya-net/publisher@sha256:${join("", [for _ in range(64) : "e"])}" }
+  }
+
+  expect_failures = [azurerm_container_app.publisher]
+}
+
 run "custom_address_gets_a_certificate_before_it_is_used" {
   command = plan
 

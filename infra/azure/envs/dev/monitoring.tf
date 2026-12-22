@@ -2,6 +2,7 @@ locals {
   running_apps = merge(
     { for app in azurerm_container_app.admin : "admin" => app.id },
     { for app in azurerm_container_app.host : "host" => app.id },
+    { for app in azurerm_container_app.publisher : "publisher" => app.id },
     { for app in azurerm_container_app.worker : "worker" => app.id },
   )
 }
@@ -11,6 +12,18 @@ resource "azurerm_monitor_diagnostic_setting" "vault_audit" {
   name               = "identity-vault-audit"
   target_resource_id = module.key_vault.id
   storage_account_id = "${data.azurerm_resource_group.identity.id}/providers/Microsoft.Storage/storageAccounts/${var.audit_storage_account_name}"
+
+  enabled_log {
+    category = "AuditEvent"
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "product_vault_audit" {
+  for_each = azurerm_key_vault.products
+
+  name               = "identity-vault-audit"
+  target_resource_id = each.value.id
+  storage_account_id = azurerm_monitor_diagnostic_setting.vault_audit.storage_account_id
 
   enabled_log {
     category = "AuditEvent"
