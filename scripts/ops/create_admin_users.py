@@ -27,6 +27,7 @@ import uuid
 import warnings
 
 BOOTSTRAP = Path(__file__).resolve().parents[1] / 'db/bootstrap-operator-pair.py'
+GROUP = 'Sankrav-dev-Identity'
 SERVER = 'psql-sankrav-identity-dev'
 DATABASE = 'sankrav_identity'
 CLIENT_IMAGE = 'postgres:17-alpine'
@@ -127,10 +128,22 @@ def az(*arguments):
     return result.stdout.strip()
 
 
+def administrator():
+    """Return the signed-in person's database login. For a guest account it differs from the name used to sign in to Azure."""
+    person = az('ad', 'signed-in-user', 'show', '--query', 'id')
+    logins = az('postgres', 'flexible-server', 'microsoft-entra-admin', 'list', '--resource-group', GROUP, '--server-name', SERVER,
+                '--query', '[].[objectId, principalName]')
+    for line in logins.splitlines():
+        object_id, name = line.split('\t')
+        if object_id == person:
+            return name
+    raise SetupError('The account signed in to Azure is not an administrator of the database.')
+
+
 def connect():
     """Return a function that sends SQL to the database as the signed-in administrator."""
     environment = {
-        **os.environ, 'PGUSER': az('account', 'show', '--query', 'user.name'),
+        **os.environ, 'PGUSER': administrator(),
         'PGPASSWORD': az('account', 'get-access-token', '--resource-type', 'oss-rdbms', '--query', 'accessToken')}
     address = f'host={SERVER}.postgres.database.azure.com dbname=postgres sslmode=verify-full sslrootcert=system connect_timeout=15'
 

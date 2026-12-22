@@ -84,6 +84,14 @@ class CreateAdminUsersTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_tool([], [], terminal=False)
 
+    def test_guest_administrator_uses_the_name_the_database_knows(self):
+        answers = {'signed-in-user': 'person-2', 'microsoft-entra-admin': 'person-1\tother\nperson-2\tguest#EXT#@example.test'}
+        with mock.patch.object(tool, 'az', lambda *arguments: next(text for part, text in answers.items() if part in arguments)):
+            self.assertEqual('guest#EXT#@example.test', tool.administrator())
+            answers['signed-in-user'] = 'person-3'
+            with self.assertRaises(tool.SetupError):
+                tool.administrator()
+
     def test_code_matches_the_published_example(self):
         # RFC 6238, SHA-1, 59 seconds after the start: 94287082. An app shows the last six digits.
         self.assertEqual('287082', tool.code_at('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1))
