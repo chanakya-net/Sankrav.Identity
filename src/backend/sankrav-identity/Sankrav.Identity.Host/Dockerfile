@@ -41,6 +41,7 @@ RUN rm -f /usr/bin/pebble \
 COPY --from=build /app/publish .
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
+    Accounts__BreachFile=/app/blocked-passwords.sha256 \
     ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_GCConserveMemory=5 \
     DOTNET_GCRetainVM=0 \
