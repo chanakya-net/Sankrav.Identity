@@ -3,6 +3,7 @@
   azure_release.py check images.json     confirm the images and that Azure is ready for a release
   azure_release.py migrate images.json   run the database migration job with the new image
   azure_release.py apps images.json      switch the apps and jobs to the new images, then check them
+  azure_release.py retire images.json    forget the copies of Host and Worker that the release replaced
 
 Workflow logs are public, so Azure's own messages are reduced to their error code.
 """
@@ -23,6 +24,10 @@ APPS = {'host': 'ca-id-host-dev', 'worker': 'ca-id-worker-dev'}
 OPTIONAL_APPS = {'admin': 'ca-id-admin-dev', 'publisher': 'ca-id-publisher-dev'}
 MIGRATE_JOB = 'caj-id-migrate-dev'
 SWITCHES_JOB = 'caj-id-switches-dev'
+# The Azure CLI fills in the subscription.
+START_JOB = (
+    f'https://management.azure.com/subscriptions/{{subscriptionId}}/resourceGroups/{GROUP}/providers/Microsoft.App/jobs/'
+    f'{SWITCHES_JOB}/start?api-version=2025-07-01')
 IMAGE = r'ghcr\.io/chanakya-net/sankrav-identity-{}@sha256:[0-9a-f]{{64}}'
 PAGES = ('/health/ready', '/.well-known/openid-configuration', '/.well-known/jwks', '/.well-known/event-jwks')
 POLL_SECONDS = 10
@@ -74,17 +79,20 @@ def migrate(images):
     set_job_image(MIGRATE_JOB, images)
     execution = az('containerapp', 'job', 'start', '-g', GROUP, '-n', MIGRATE_JOB, '--query', 'name')
     print(f'Started migration {execution}.', flush=True)
+    wait_for_job(MIGRATE_JOB, execution, 'The migration', 'The apps were not changed.')
+    print('The migration succeeded.')
 
+
+def wait_for_job(job, execution, name, consequence):
     def finished():
         status = az(
-            'containerapp', 'job', 'execution', 'show', '-g', GROUP, '-n', MIGRATE_JOB,
+            'containerapp', 'job', 'execution', 'show', '-g', GROUP, '-n', job,
             '--job-execution-name', execution, '--query', 'properties.status')
         if status in ('Failed', 'Stopped', 'Degraded'):
-            raise ReleaseError(f'The migration ended as "{status}". The apps were not changed.')
+            raise ReleaseError(f'{name} ended as "{status}". {consequence}')
         return status == 'Succeeded'
 
-    wait_for(finished, JOB_MINUTES, 'The migration did not finish in time. The apps were not changed.')
-    print('The migration succeeded.')
+    wait_for(finished, JOB_MINUTES, f'{name} did not finish in time. {consequence}')
 
 
 def set_job_image(job, images):
@@ -102,6 +110,25 @@ def apps(images):
     for name, app in OPTIONAL_APPS.items():
         if name in images and app in existing:
             switch(name, app, images[name])
+
+
+def retire(_):
+    """Publisher waits for every recorded copy, so the ones that a release replaced must be forgotten."""
+    running = []
+    for name, app in APPS.items():
+        copies = az('containerapp', 'replica', 'list', '-g', GROUP, '-n', app, '--query', '[].name')
+        if not copies:
+            raise ReleaseError(f'The release is live, but {name} has no running copy.')
+        running += copies
+    # A start with other arguments replaces the whole container definition, so it repeats the job's own.
+    container = az('containerapp', 'job', 'show', '-g', GROUP, '-n', SWITCHES_JOB, '--query', 'properties.template.containers[0]')
+    definition = {key: container[key] for key in ('name', 'image', 'env')}
+    definition['resources'] = {key: container['resources'][key] for key in ('cpu', 'memory')}
+    definition['args'] = ['retire-replicas', *running]
+    execution = az(
+        'rest', '--method', 'post', '--url', START_JOB, '--body', json.dumps({'containers': [definition]}), '--query', 'name')
+    wait_for_job(SWITCHES_JOB, execution, 'Forgetting the old copies', 'The release is live, but publishing an application may wait.')
+    print('Only the running copies remain.')
 
 
 def switch(name, app, image):
@@ -154,12 +181,12 @@ def wait_for(condition, minutes, problem):
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('check', 'migrate', 'apps'))
+    parser.add_argument('command', choices=('check', 'migrate', 'apps', 'retire'))
     parser.add_argument('images', type=Path)
     options = parser.parse_args(arguments)
     try:
         images = read_images(options.images)
-        {'check': check, 'migrate': migrate, 'apps': apps}[options.command](images)
+        {'check': check, 'migrate': migrate, 'apps': apps, 'retire': retire}[options.command](images)
     except ReleaseError as problem:
         print(f'::error::{problem}')
         return 1

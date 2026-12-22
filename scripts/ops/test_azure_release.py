@@ -24,11 +24,15 @@ class FakeAzure:
         self.names = [*azure_release.APPS.values(), azure_release.MIGRATE_JOB, azure_release.SWITCHES_JOB]
         self.images = {}
         self.stale_answers = 0
+        self.copies = {'ca-id-host-dev': ['host-new'], 'ca-id-worker-dev': ['worker-new']}
+        self.started = None
         self.changes = []
 
     def run(self, command, **_):
         words = [word for word in command[1:] if not word.startswith('-')]
         options = dict(zip(command, command[1:]))
+        if '--body' in options:
+            self.started = (options['--url'], json.loads(options['--body']))
         answer = self.answer(' '.join(words), options.get('-n'), options.get('--image'))
         if isinstance(answer, Exception):
             return subprocess.CompletedProcess(command, 1, '', str(answer))
@@ -41,6 +45,13 @@ class FakeAzure:
             return self.names
         if words.startswith('containerapp job execution show'):
             return self.migration.pop(0) if len(self.migration) > 1 else self.migration[0]
+        if words.startswith('containerapp replica list'):
+            return self.copies[name]
+        if words.startswith('containerapp job show'):
+            return {'name': 'migrations', 'image': NEW['migrations'], 'env': [{'name': 'A', 'value': 'b'}], 'args': ['list-switches'],
+                    'resources': {'cpu': 0.25, 'memory': '0.5Gi', 'ephemeralStorage': '1Gi'}, 'imageType': 'ContainerImage'}
+        if words.startswith('rest'):
+            return 'run-2'
         if words.startswith('containerapp job start'):
             self.changes.append(('start', name))
             return 'run-1'
@@ -98,6 +109,24 @@ class AzureReleaseTests(unittest.TestCase):
             'caj-id-migrate-dev': NEW['migrations'], 'caj-id-switches-dev': NEW['migrations'],
             'ca-id-host-dev': NEW['host'], 'ca-id-worker-dev': NEW['worker']}, self.azure.images)
         self.assertEqual([f'https://identity.example.test{page}' for page in azure_release.PAGES], self.pages)
+
+    def test_replaced_copies_are_forgotten_by_naming_the_running_ones(self):
+        self.assertEqual(0, self.run_tool('retire')[0])
+        url, body = self.azure.started
+        self.assertIn('/jobs/caj-id-switches-dev/start', url)
+        self.assertEqual({'containers': [{
+            'name': 'migrations', 'image': NEW['migrations'], 'env': [{'name': 'A', 'value': 'b'}],
+            'resources': {'cpu': 0.25, 'memory': '0.5Gi'}, 'args': ['retire-replicas', 'host-new', 'worker-new']}]}, body)
+
+    def test_unfinished_cleanup_says_that_the_release_is_live(self):
+        self.azure.migration = ['Failed']
+        code, output = self.run_tool('retire')
+        self.assertEqual(1, code)
+        self.assertIn('The release is live', output)
+        self.azure.started = None
+        self.azure.copies['ca-id-worker-dev'] = []
+        self.assertIn('worker has no running copy', self.run_tool('retire')[1])
+        self.assertIsNone(self.azure.started)
 
     def test_optional_apps_are_released_only_where_they_exist(self):
         for name, app in azure_release.OPTIONAL_APPS.items():

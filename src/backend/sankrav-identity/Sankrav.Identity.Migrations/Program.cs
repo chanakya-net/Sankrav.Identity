@@ -73,6 +73,7 @@ public static class Program
             "seed" or "initialize-local" => await SeedAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
             "drop-recreate" => await DropRecreateAsync(dbContext, hostSecretOptions, workerSecretOptions, bootstrapSecrets),
             "verify-schema" => await VerifySchemaAsync(dbContext),
+            "retire-replicas" => await ReplicaCliOperations.RetireAsync(dbContext, args[1..]),
             _ => FailUnknownCommand(command),
         };
     }
@@ -307,7 +308,7 @@ public static class Program
         Console.Error.WriteLine(
             $"Unknown command '{command}'. Supported: " +
             "migrate, apply-grants, deploy, bootstrap-roles, list-switches, set-switch, " +
-            "list-clients, initialize-local, drop-recreate, verify-schema.");
+            "list-clients, initialize-local, drop-recreate, verify-schema, retire-replicas.");
         return 2;
     }
 }

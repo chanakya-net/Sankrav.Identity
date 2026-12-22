@@ -246,3 +246,8 @@ jobs:
           printf '%s\n' "$DEV_TFVARS" > terraform.tfvars
           tofu apply -refresh-only -auto-approve > /dev/null 2>&1 || {
             echo "::error::The release is live, but recording its state failed. Run tofu apply -refresh-only locally."; exit 1; }
+
+      - name: Forget the copies that this release replaced
+        run: |
+          base64 --decode <<< "$IMAGES" > "$RUNNER_TEMP/images.json"
+          python3 scripts/ops/azure_release.py retire "$RUNNER_TEMP/images.json"
