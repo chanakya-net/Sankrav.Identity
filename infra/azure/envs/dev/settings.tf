@@ -88,7 +88,11 @@ locals {
     DatabaseIdentities__IdentityDb               = azurerm_user_assigned_identity.app["admin"].client_id
     DatabaseIdentities__OperatorAuthenticationDb = azurerm_user_assigned_identity.app["operator-auth"].client_id
     OperatorDataProtection__KeyVaultKey          = "${module.key_vault.uri}keys/${var.admin_login_key_id}"
-  }, var.publisher_enabled ? { Publishing__Zone = var.product_zone } : {})
+    }, var.publisher_enabled ? {
+    # Both are part of every application that operators send for review.
+    IdentityPlatform__IssuerUri = local.issuer
+    Publishing__Zone            = var.product_zone
+  } : {})
 
   worker_settings = merge(local.common_settings.worker, local.telemetry_settings, {
     ConnectionStrings__IdentityDb = local.database_connections.worker
