@@ -38,10 +38,21 @@ These steps create billable resources and change access.
 5. **Database roles.** Run `scripts/db/link-azure-identities.sql` as the database administrator, with the object IDs from
    the `database_logins` output. The administrator's own address needs a temporary firewall rule.
 6. **Jobs.** Take the image addresses from the `image-digests` artifact of the latest `main` build. The three packages on GHCR must be
-   public, because Azure downloads them without a login. Set only `initial_images.migrations` and apply. Add the outbound addresses Azure reports to
-   `container_apps_outbound_ips`, apply again, then start the migration job.
+   public, because Azure downloads them without a login. Set only `initial_images.migrations` and apply. Set
+   `allow_all_azure_to_database = true`, apply again, then start the migration job.
 7. **Event key.** Start the switches job with `register-event-key` and the key's public half, then with `promote-event-key`.
 8. **Apps.** Set the Host and Worker images and apply. Confirm the proxy ranges for `trusted_proxy_cidrs` on the live app.
+
+### Narrow the database firewall afterwards
+
+`allow_all_azure_to_database` lets every Azure customer reach the database login, though only approved identities can sign in. It is
+a shortcut for Dev, because the server finishes only one firewall rule every 20 to 30 seconds and Azure reports about 180 addresses.
+Do not use it for an environment with real customer data.
+
+1. List the outbound addresses of both apps and both jobs, put them all in `container_apps_outbound_ips` and apply. This can run
+   for over an hour while the apps are in use, but it holds the state lock, so do not release meanwhile.
+2. List the addresses again. If none is missing from the firewall, remove `allow_all_azure_to_database` and apply.
+3. Update the `AZURE_DEV_TFVARS` secret.
 
 ## Releases
 

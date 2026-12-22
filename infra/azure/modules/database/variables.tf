@@ -52,3 +52,9 @@ variable "allowed_ip_addresses" {
     error_message = "List exact IPv4 addresses. Ranges and the open 0.0.0.0 rule are not allowed."
   }
 }
+
+variable "allow_all_azure" {
+  description = "Also accept connections from every Azure address, including other customers'. They still need an approved Entra login."
+  type        = bool
+  default     = false
+}
