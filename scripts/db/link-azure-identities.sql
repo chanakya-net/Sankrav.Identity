@@ -58,26 +58,36 @@ BEGIN
   END IF;
 END $$;
 
--- The deployer owns the database, and through it the public schema, so migrations need no administrator.
--- Only the first run hands it over: afterwards the administrator no longer controls the database's grants.
-SELECT pg_get_userbyid(datdba) <> 'identity_deployer' AS needs_handover,
-       NOT pg_has_role(current_user, 'identity_deployer', 'SET') AS needs_set
+-- The deployer owns the database and its public schema, so migrations need no administrator.
+-- Only the first run hands the database over: afterwards the administrator no longer controls its grants, and can only
+-- open it through this temporary membership.
+GRANT identity_deployer TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+SELECT pg_get_userbyid(datdba) <> 'identity_deployer' AS needs_handover
 FROM pg_database
 WHERE datname = 'sankrav_identity' \gset
 \if :needs_handover
   REVOKE CONNECT, TEMPORARY ON DATABASE sankrav_identity FROM PUBLIC;
   GRANT CONNECT ON DATABASE sankrav_identity TO identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
-  \if :needs_set
-    GRANT identity_deployer TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
-  \endif
   ALTER DATABASE sankrav_identity OWNER TO identity_deployer;
-  \if :needs_set
-    REVOKE identity_deployer FROM CURRENT_USER GRANTED BY CURRENT_USER;
-  \endif
 \endif
 
 COMMIT;
 
+-- Azure gives the public schema to its own administrator role, not to the database owner.
+\connect sankrav_identity
+BEGIN;
+SELECT pg_get_userbyid(nspowner) NOT IN ('pg_database_owner', 'identity_deployer') AS needs_schema_handover
+FROM pg_namespace
+WHERE nspname = 'public' \gset
+\if :needs_schema_handover
+  ALTER SCHEMA public OWNER TO identity_deployer;
+\endif
+SELECT has_schema_privilege('identity_deployer', 'public', 'CREATE') AS deployer_can_create \gset
+REVOKE identity_deployer FROM CURRENT_USER GRANTED BY CURRENT_USER;
+COMMIT;
+\connect postgres
+
+\echo 'Expect true, or migrations cannot create tables:' :deployer_can_create
 \echo 'Expect three linked roles, all able to connect:'
 SELECT rolname, objectid, has_database_privilege(rolname, 'sankrav_identity', 'CONNECT') AS can_connect
 FROM pg_catalog.pgaadauth_list_principals(false)
