@@ -30,15 +30,15 @@ def connect(args):
 def rehearse(args):
     live = connect(args)
     live.waiting('garage')  # Stop now if Publisher does not accept this certificate.
-    stack = stacks.Stack(args.source, args.ref)
+    stack = stacks.Stack(args.source, args.ref, say)
     say(f'Testing Garage {stack.garage_commit[:7]} with Identity {stack.identity_commit[:7]}.')
-    stack.start(say)
+    stack.start()
     say('Ready. Select "Run final checks" for Garage in Admin now.')
     item = wait('"Run final checks"', lambda: live.waiting('garage'), 7200, 3)
     wanted = settings(item['candidate'])
     missing = checks.unsupported(wanted)
     if missing:
-        raise RehearsalError('No test exists for: ' + ', '.join(missing) + '. Turn it off in the application, or add a test first.')
+        raise RehearsalError('Garage has no test for these settings. In the application, ' + ', '.join(missing) + '.')
     say('Registering the same settings in the test copy, then testing sign-in, invitations, events and sign-out.')
     stack.register(wanted)
     results = checks.measure(stack, wanted)
