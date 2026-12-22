@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 from common import REPO, RehearsalError, local_trust, run, wait
@@ -27,7 +28,8 @@ def commit(source, reference, clean=False):
 
 
 class Stack:
-    def __init__(self, source, reference):
+    def __init__(self, source, reference, say):
+        self.say = say
         self.source, self.kit, self.code = Path(source).expanduser().resolve(), ROOT / 'garage', ROOT / 'garage-source'
         self.identity_commit = commit(REPO, 'HEAD', clean=True)
         self.garage_commit = commit(self.source, reference)
@@ -43,18 +45,18 @@ class Stack:
                    '-f', backend / 'docker-compose.identity.yml', '-f', REPO / 'infra/rehearsal/garage.yml',
                    '--profile', 'full', *args, cwd=self.code, env=env)
 
-    def start(self, say):
+    def start(self):
         remove()
         ROOT.mkdir(mode=0o700, parents=True)
         run('git', 'clone', '--quiet', '--no-checkout', self.source, self.code)
         run('git', 'checkout', '--quiet', '--detach', self.garage_commit, cwd=self.code)
-        say('Starting a test copy of Identity. The first build takes several minutes.')
+        self.say('Starting a test copy of Identity. The first build takes several minutes.')
         run('bash', 'scripts/dev/start-publishing.sh', 'rehearsal')
-        say('Starting a test copy of Garage.')
+        self.say('Starting a test copy of Garage.')
         server = self._issue_server()
         self._garage('up', '--build', '--detach', '--wait', '--wait-timeout', '300')
         self._install_browser()
-        say('Adding the test server.')
+        self.say('Adding the test server.')
         address = f'https://localhost:{ADMIN_PORT}'
         self.owner = operators.Operator(ROOT, 'login.txt', address)
         self.reviewer = operators.Operator(ROOT, 'reviewer-login.txt', address)
@@ -91,12 +93,17 @@ class Stack:
 
         operators.register(self.owner, self.reviewer, self.server, CLIENT, wanted, bootstrap)
 
-    def browse(self, invitations):
+    def browse(self):
         """Garage's own browser test: sign up, sign in again, invite someone, let them join and sign out."""
         env = dict(os.environ, GARAGE_IDENTITY_DIR=str(self.kit), IDENTITY_CERT_FILE=str(ROOT / 'tls.pem'),
                    GARAGE_HTTPS_PORT=str(GARAGE_PORT), IDENTITY_HTTPS_PORT=str(IDENTITY_PORT), IDENTITY_MAIL_PORT=str(MAIL_PORT),
-                   GARAGE_TEST_EXISTING='1', GARAGE_TEST_INVITE='1' if invitations else '0')
-        run('bun', 'src/frontend/tests/local-account.mjs', cwd=self.code, env=env, timeout=300)
+                   GARAGE_TEST_EXISTING='1', GARAGE_TEST_INVITE='1')
+        result = subprocess.run(['bun', 'src/frontend/tests/local-account.mjs'], cwd=self.code, env=env, capture_output=True, text=True,
+                                timeout=300)
+        if result.returncode:
+            # Garage's test names the failing step and prints no addresses, sessions or mail.
+            self.say('  ' + (result.stderr.strip().splitlines() or ['The browser test failed.'])[0].rstrip(' ['))
+        return result.returncode == 0
 
     def query(self, sql):
         container = self._container('postgres')
