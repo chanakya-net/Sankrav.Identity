@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Sankrav.Identity.Infrastructure/Sankrav.Identity.Infrastructure.csproj" />
+    <PackageReference Include="Azure.Extensions.AspNetCore.DataProtection.Keys" />
     <InternalsVisibleTo Include="Sankrav.Identity.Integration.Tests" />
   </ItemGroup>
 </Project>

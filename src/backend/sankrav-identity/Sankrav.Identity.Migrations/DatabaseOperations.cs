@@ -36,6 +36,24 @@ public static class DatabaseOperations
         return 0;
     }
 
+    /// <summary>Creates or updates the tables and grants of Admin. Its two database roles must exist first.</summary>
+    public static async Task ApplyAdminSchemaAsync(IdentityDbContext dbContext)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        await using var dataSource = IdentityDbContextFactory.CreateSeparateDataSource(dbContext);
+        await using var connection = await dataSource.OpenConnectionAsync();
+        foreach (var script in new[] { "admin.sql", "admin-workspaces.sql", "server-changes.sql" })
+        {
+            await using var content = typeof(DatabaseOperations).Assembly.GetManifestResourceStream(script)
+                ?? throw new InvalidOperationException($"Script {script} is missing.");
+            using var reader = new StreamReader(content);
+            await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        Console.WriteLine("Admin tables and grants applied.");
+    }
+
     private const string BootstrapRolesSql = """
         SELECT set_config('sankrav.deployer_pw', @deployer, true);
         SELECT set_config('sankrav.host_pw', @host, true);

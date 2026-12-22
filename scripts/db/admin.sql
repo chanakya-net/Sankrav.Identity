@@ -148,6 +148,11 @@ REVOKE ALL ON admin.operator_proof FROM identity_admin_runtime;
 GRANT SELECT, UPDATE (consumed) ON admin.operator_proof TO identity_admin_runtime;
 GRANT SELECT, INSERT, UPDATE ON admin.operator_proposal, admin.operator_invitation TO identity_admin_runtime;
 INSERT INTO admin.schema_migration(version) VALUES (1),(2) ON CONFLICT DO NOTHING;
+-- Keys that protect operator sign-in, encrypted by Key Vault. Admin may add keys but never change or remove one.
+CREATE TABLE IF NOT EXISTS admin.login_key (
+  name text PRIMARY KEY, content text NOT NULL, created timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+GRANT SELECT, INSERT ON admin.login_key TO identity_admin_runtime;
 GRANT SELECT, UPDATE ON public.identity_cases TO identity_admin_runtime;
 GRANT SELECT, INSERT ON public.identity_case_dependencies TO identity_admin_runtime;
 GRANT SELECT, INSERT ON public.identity_case_proposals, public.identity_case_decisions,
