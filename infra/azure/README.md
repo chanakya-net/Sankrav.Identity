@@ -31,8 +31,10 @@ These steps create billable resources and change access.
    capacity for the server size in Hyderabad.
 3. **Everything except the apps.** Apply with `initial_images` left empty. The owner runs this step, because the deploy
    identity has no access to the audit storage that the vault's access log is connected to.
-4. **Vault contents.** Create the signing keys as 2048-bit RSA keys and the other items as secrets. The `access` list in
-   `envs/dev/main.tf` names all of them. `otlp-headers` holds the provider's header, such as `api-key=<New Relic license key>`.
+4. **Vault contents.** Give your account the "Key Vault Crypto Officer" and "Key Vault Secrets Officer" roles on the vault, and
+   remove them afterwards. Then run `python3 scripts/ops/vault_setup.py generate` for the signing keys and random secrets, and
+   `python3 scripts/ops/vault_setup.py` in your own terminal to paste the email login and New Relic license key. The
+   `status` command shows what is missing. `otlp-headers` holds the provider's header, such as `api-key=<license key>`.
 5. **Database roles.** Run `scripts/db/link-azure-identities.sql` as the database administrator, with the object IDs from
    the `database_logins` output. The administrator's own address needs a temporary firewall rule.
 6. **Jobs.** Set only `initial_images.migrations` and apply. Add the outbound addresses Azure reports to
