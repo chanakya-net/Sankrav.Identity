@@ -23,7 +23,8 @@ output "database_logins" {
 output "vault_items" {
   description = "Names the setup script must create. No values."
   value = {
-    keys         = setunion([var.key_ids.signing], var.additional_signing_key_ids, var.event_key_ids)
-    smtp_secrets = local.smtp_secret_names
+    keys             = setunion([var.key_ids.signing], var.additional_signing_key_ids, var.event_key_ids)
+    smtp_secrets     = local.smtp_secret_names
+    telemetry_secret = local.telemetry_secret_name
   }
 }

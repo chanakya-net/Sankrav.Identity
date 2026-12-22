@@ -77,6 +77,19 @@ run "deploy_identity_cannot_widen_its_own_access" {
   }
 }
 
+run "vault_access_log_is_private_and_expires" {
+  command = plan
+
+  assert {
+    condition = (
+      !azurerm_storage_account.audit.allow_nested_items_to_be_public
+      && azurerm_storage_account.audit.name != azurerm_storage_account.state.name
+      && azurerm_storage_management_policy.audit.rule[0].actions[0].base_blob[0].delete_after_days_since_creation_greater_than == 90
+    )
+    error_message = "The vault access log must be private, separate from the state and removed after 90 days."
+  }
+}
+
 run "state_storage_uses_identities_only" {
   command = plan
 

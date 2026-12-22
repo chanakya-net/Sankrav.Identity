@@ -25,6 +25,17 @@ variable "state_storage_account_name" {
   }
 }
 
+variable "audit_storage_account_name" {
+  description = "Globally unique storage account for the Key Vault access log. envs/dev uses the same name."
+  type        = string
+  default     = "stsankravidauditdev"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{3,24}$", var.audit_storage_account_name))
+    error_message = "Use 3 to 24 lowercase letters or digits."
+  }
+}
+
 variable "owner_object_id" {
   description = "Microsoft Entra object ID of the person who applies this root and keeps its state. Supplied outside Git."
   type        = string

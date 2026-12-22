@@ -116,10 +116,21 @@ variable "alert_email" {
   }
 }
 
-variable "enable_log_alerts" {
-  description = "Turn on after the first app logs have arrived."
-  type        = bool
-  default     = false
+variable "otlp_endpoint" {
+  description = "Base address of the provider that receives logs, traces and metrics over OTLP/HTTP. New Relic's EU region by default."
+  type        = string
+  default     = "https://otlp.eu01.nr-data.net:4318"
+
+  validation {
+    condition     = can(regex("^https://[^\\s?#]*[^\\s?#/]$", var.otlp_endpoint)) && !strcontains(var.otlp_endpoint, "/v1/")
+    error_message = "Use an https address without a trailing slash or a /v1/ path. The apps add the path for each signal."
+  }
+}
+
+variable "audit_storage_account_name" {
+  description = "Storage account from the bootstrap root that keeps the Key Vault access log."
+  type        = string
+  default     = "stsankravidauditdev"
 }
 
 variable "monthly_budget" {
