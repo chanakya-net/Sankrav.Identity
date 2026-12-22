@@ -35,7 +35,8 @@ These steps create billable resources and change access.
    `envs/dev/main.tf` names all of them. `otlp-headers` holds the provider's header, such as `api-key=<New Relic license key>`.
 5. **Database roles.** Run `scripts/db/link-azure-identities.sql` as the database administrator, with the object IDs from
    the `database_logins` output. The administrator's own address needs a temporary firewall rule.
-6. **Jobs.** Set only `initial_images.migrations` and apply. Add the outbound addresses Azure reports to
+6. **Jobs.** Take the image addresses from the `image-digests` artifact of the latest `main` build. The three packages on GHCR must be
+   public, because Azure downloads them without a login. Set only `initial_images.migrations` and apply. Add the outbound addresses Azure reports to
    `container_apps_outbound_ips`, apply again, then start the migration job.
 7. **Event key.** Start the switches job with `register-event-key` and the key's public half, then with `promote-event-key`.
 8. **Apps.** Set the Host and Worker images and apply. Confirm the proxy ranges for `trusted_proxy_cidrs` on the live app.

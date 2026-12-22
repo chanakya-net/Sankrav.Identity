@@ -221,3 +221,55 @@ jobs:
             artifacts/migrations/
             artifacts/images/
           retention-days: 30
+
+  publish_images:
+    name: Publish the tested images
+    # Only a merge to main publishes. Pull requests never receive the write permission below.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [identity_admin_ui, build_and_test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download the images that passed the tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sankrav-identity-1.0.0-${{ github.sha }}
+
+      - name: Push the images and record their digests
+        env:
+          REGISTRY: ghcr.io
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker image load --input images/identity.tar.gz
+          docker login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin <<< "$REGISTRY_TOKEN"
+          trap 'docker logout "$REGISTRY"' EXIT
+
+          publish() {
+            local image="$REGISTRY/chanakya-net/sankrav-identity-$2" digest
+            # Bash ignores "set -e" inside $(...), so every step must stop the function itself.
+            docker image tag "identity-ci-identity-$1" "$image:$GITHUB_SHA" || return 1
+            docker image push --quiet "$image:$GITHUB_SHA" >&2 || return 1
+            digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{.Manifest.Digest}}') || return 1
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No digest for $image" >&2; return 1; }
+            echo "$image@$digest"
+          }
+
+          host=$(publish host host)
+          worker=$(publish worker worker)
+          migrations=$(publish migrate migrations)
+          jq --null-input --arg host "$host" --arg worker "$worker" --arg migrations "$migrations" \
+            '{initial_images: {host: $host, worker: $worker, migrations: $migrations}}' > images.tfvars.json
+          { echo '### Published images'; echo '```json'; cat images.tfvars.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the digests for deployment
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: image-digests-${{ github.sha }}
+          path: images.tfvars.json
+          if-no-files-found: error
+          retention-days: 90
