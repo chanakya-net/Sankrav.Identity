@@ -88,6 +88,8 @@ class VaultSetupTests(unittest.TestCase):
         self.assertEqual(0, code)
         for name in vault_setup.SIGNING_KEYS:
             self.assertEqual({'kty': 'RSA', 'key_size': 2048, 'key_ops': ['sign', 'verify']}, self.server.stored['keys', name])
+        for name in vault_setup.WRAPPING_KEYS:
+            self.assertEqual(['wrapKey', 'unwrapKey'], self.server.stored['keys', name]['key_ops'])
         values = [self.secret(name) for name in vault_setup.RANDOM_SECRETS]
         self.assertEqual(len(values), len(set(values)))
         for value in values:
@@ -100,7 +102,7 @@ class VaultSetupTests(unittest.TestCase):
         before = dict(self.server.stored)
         _, output = self.run_tool('generate')
         self.assertEqual(before, self.server.stored)
-        self.assertEqual(8, output.count('already there'))
+        self.assertEqual(9, output.count('already there'))
 
     def test_entered_values_are_saved_and_never_repeated(self):
         code, output = self.run_tool('enter', ANSWERS)
@@ -154,7 +156,7 @@ class VaultSetupTests(unittest.TestCase):
     def test_status_counts_every_item(self):
         self.run_tool('generate')
         _, output = self.run_tool('status')
-        self.assertIn('8 of 13 items', output)
+        self.assertIn('9 of 14 items', output)
 
     def test_items_match_the_names_the_apps_may_read(self):
         variables = (DEV / 'variables.tf').read_text()
@@ -166,7 +168,9 @@ class VaultSetupTests(unittest.TestCase):
                    for name in re.findall(r'"((?:account|identity)-[^"]+)"', access)}
         granted |= set(re.findall(r'"(dotplus-smtp-[^"]+)"', settings))
         granted.add(re.search(r'telemetry_secret_name\s+= "([^"]+)"', settings)[1])
+        login_key = re.search(r'variable "admin_login_key_id".*?default\s+= "([^"]+)"', variables, re.S)[1]
         self.assertEqual({key_ids['signing'], event_key}, set(vault_setup.SIGNING_KEYS))
+        self.assertEqual((login_key,), vault_setup.WRAPPING_KEYS)
         self.assertEqual(
             granted, {*vault_setup.RANDOM_SECRETS, vault_setup.HEALTH_PROBE, *(item.name for item in vault_setup.ITEMS)})
 

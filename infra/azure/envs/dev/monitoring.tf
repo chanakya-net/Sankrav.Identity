@@ -1,5 +1,6 @@
 locals {
   running_apps = merge(
+    { for app in azurerm_container_app.admin : "admin" => app.id },
     { for app in azurerm_container_app.host : "host" => app.id },
     { for app in azurerm_container_app.worker : "worker" => app.id },
   )

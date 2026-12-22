@@ -48,6 +48,18 @@ jobs:
       - name: Package the private console and verify its CSP entry point
         run: |
           docker build -f src/backend/sankrav-identity/Sankrav.Identity.Admin/Dockerfile -t identity-admin:ci .
+      - name: Archive the console image for publishing
+        if: github.event_name == 'push'
+        run: |
+          set -o pipefail
+          docker image save identity-admin:ci | gzip -1 > admin.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push'
+        with:
+          name: admin-image-${{ github.sha }}
+          path: admin.tar.gz
+          if-no-files-found: error
+          retention-days: 30
 
   build_and_test:
     name: Build, test, coverage (>90%), plans, and contracts
@@ -238,6 +250,10 @@ jobs:
         with:
           name: sankrav-identity-1.0.0-${{ github.sha }}
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: admin-image-${{ github.sha }}
+
       - name: Push the images and record their digests
         env:
           REGISTRY: ghcr.io
@@ -246,24 +262,26 @@ jobs:
         run: |
           set -euo pipefail
           docker image load --input images/identity.tar.gz
+          docker image load --input admin.tar.gz
           docker login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin <<< "$REGISTRY_TOKEN"
           trap 'docker logout "$REGISTRY"' EXIT
 
           publish() {
             local image="$REGISTRY/chanakya-net/sankrav-identity-$2" digest
             # Bash ignores "set -e" inside $(...), so every step must stop the function itself.
-            docker image tag "identity-ci-identity-$1" "$image:$GITHUB_SHA" || return 1
+            docker image tag "$1" "$image:$GITHUB_SHA" || return 1
             docker image push --quiet "$image:$GITHUB_SHA" >&2 || return 1
             digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{.Manifest.Digest}}') || return 1
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No digest for $image" >&2; return 1; }
             echo "$image@$digest"
           }
 
-          host=$(publish host host)
-          worker=$(publish worker worker)
-          migrations=$(publish migrate migrations)
-          jq --null-input --arg host "$host" --arg worker "$worker" --arg migrations "$migrations" \
-            '{initial_images: {host: $host, worker: $worker, migrations: $migrations}}' > images.tfvars.json
+          admin=$(publish identity-admin:ci admin)
+          host=$(publish identity-ci-identity-host host)
+          worker=$(publish identity-ci-identity-worker worker)
+          migrations=$(publish identity-ci-identity-migrate migrations)
+          jq --null-input --arg admin "$admin" --arg host "$host" --arg worker "$worker" --arg migrations "$migrations" \
+            '{initial_images: {admin: $admin, host: $host, worker: $worker, migrations: $migrations}}' > images.tfvars.json
           { echo '### Published images'; echo '```json'; cat images.tfvars.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the digests for deployment

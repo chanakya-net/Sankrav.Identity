@@ -2,7 +2,7 @@
 
   python3 scripts/ops/vault_setup.py            paste the email login and the New Relic key (same as "enter")
   python3 scripts/ops/vault_setup.py status     show which items exist
-  python3 scripts/ops/vault_setup.py generate   create the signing keys and random secrets
+  python3 scripts/ops/vault_setup.py generate   create the keys and random secrets
 
 Uses the account signed in to the Azure CLI, which needs the "Key Vault Crypto Officer" and "Key Vault Secrets Officer" roles
 on the vault. Nothing that already exists is replaced unless you confirm it.
@@ -24,6 +24,8 @@ import warnings
 
 API_VERSION = '7.4'
 SIGNING_KEYS = ('kid-dev-2026-12', 'ekid-dev-2026-12')
+# Encrypts other keys and signs nothing.
+WRAPPING_KEYS = ('admin-login-2026-12',)
 RANDOM_SECRETS = (
     'account-delivery-v1',
     'account-mfa-v1',
@@ -106,8 +108,8 @@ class Vault:
         except FileNotFoundError:
             return False
 
-    def create_key(self, name):
-        self._call('POST', f'keys/{name}/create', {'kty': 'RSA', 'key_size': 2048, 'key_ops': ['sign', 'verify']})
+    def create_key(self, name, operations):
+        self._call('POST', f'keys/{name}/create', {'kty': 'RSA', 'key_size': 2048, 'key_ops': operations})
 
     def set_secret(self, name, value):
         self._call('PUT', f'secrets/{name}', {'value': value})
@@ -158,7 +160,7 @@ def azure_token():
 
 def status(vault):
     missing = 0
-    rows = [('keys', name) for name in SIGNING_KEYS]
+    rows = [('keys', name) for name in (*SIGNING_KEYS, *WRAPPING_KEYS)]
     rows += [('secrets', name) for name in (*RANDOM_SECRETS, HEALTH_PROBE, *(item.name for item in ITEMS))]
     for kind, name in rows:
         found = vault.exists(kind, name)
@@ -169,7 +171,9 @@ def status(vault):
 
 def generate(vault):
     for name in SIGNING_KEYS:
-        create_missing(vault, 'keys', name, lambda name=name: vault.create_key(name))
+        create_missing(vault, 'keys', name, lambda name=name: vault.create_key(name, ['sign', 'verify']))
+    for name in WRAPPING_KEYS:
+        create_missing(vault, 'keys', name, lambda name=name: vault.create_key(name, ['wrapKey', 'unwrapKey']))
     for name in RANDOM_SECRETS:
         value = base64.b64encode(secrets.token_bytes(32)).decode()
         create_missing(vault, 'secrets', name, lambda name=name, value=value: vault.set_secret(name, value))

@@ -126,6 +126,38 @@ run "apps_run_the_requested_images_with_the_public_address_as_issuer" {
   }
 }
 
+run "admin_sleeps_and_uses_one_identity_per_database_login" {
+  command = plan
+
+  variables {
+    admin_database_ready = true
+    trusted_proxy_cidrs  = ["100.100.0.0/17"]
+    initial_images       = { admin = "ghcr.io/chanakya-net/admin@sha256:${join("", [for _ in range(64) : "d"])}" }
+  }
+
+  assert {
+    condition = (
+      azurerm_container_app.admin[0].template[0].min_replicas == 0
+      && strcontains(local.admin_settings.ConnectionStrings__IdentityDb, "Username=identity_admin_runtime")
+      && strcontains(local.admin_settings.ConnectionStrings__OperatorAuthenticationDb, "Username=identity_operator_auth")
+      && local.admin_settings.IdentityPlatform__TrustedProxyCidrs__0 == "100.100.0.0/17"
+      && local.admin_settings.AllowedHosts == "ca-id-admin-dev.example.centralindia.azurecontainerapps.io"
+      && local.job_settings.IDENTITY_DEPLOY_ADMIN == "true"
+    )
+    error_message = "Admin must sleep when unused, use separate logins and accept only its own address."
+  }
+}
+
+run "admin_waits_for_its_database" {
+  command = plan
+
+  variables {
+    initial_images = { admin = "ghcr.io/chanakya-net/admin@sha256:${join("", [for _ in range(64) : "d"])}" }
+  }
+
+  expect_failures = [azurerm_container_app.admin]
+}
+
 run "custom_address_gets_a_certificate_before_it_is_used" {
   command = plan
 
