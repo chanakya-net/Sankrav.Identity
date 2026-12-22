@@ -95,6 +95,29 @@ public sealed class OtlpLogExportTests
         Assert.Equal(["/v1/logs"], collector.Requests.Select(request => request.Path));
     }
 
+    [Fact]
+    public async Task SendingTraces_WritesNoLogLines()
+    {
+        await using var collector = await OtlpCollector.StartAsync();
+        using var environment = UseCollector(collector.Origin);
+
+        await using (var logger = CreateSut(collector))
+        {
+            var services = new ServiceCollection();
+            services.AddLogging(logging => logging.AddSerilog(logger));
+            // Host and Worker register HTTP clients, and the exporters then log through them.
+            services.AddHttpClient();
+            services.AddIdentityOpenTelemetry(collector.Environment, new IdentityPlatformOptions());
+            await using var provider = services.BuildServiceProvider();
+            var traces = provider.GetRequiredService<TracerProvider>();
+            IdentityTelemetry.ActivitySource.StartActivity("Trace probe")?.Dispose();
+            Assert.True(traces.ForceFlush(5000));
+        }
+
+        Assert.Contains(collector.Requests, request => request.Path == "/v1/traces");
+        Assert.DoesNotContain(collector.Requests, request => request.Path == "/v1/logs");
+    }
+
     private static Logger CreateSut(OtlpCollector collector, string appEndpoint = "") =>
         new LoggerConfiguration()
             .WriteToOtlp(Settings(appEndpoint), collector.Environment, new LogEventRedactor(), 64)

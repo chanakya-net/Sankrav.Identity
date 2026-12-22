@@ -4,6 +4,7 @@ using Sankrav.Identity.Application.Common.Options;
 using Sankrav.Identity.Infrastructure.Observability;
 using Serilog;
 using Serilog.Configuration;
+using Serilog.Events;
 
 namespace Sankrav.Identity.Infrastructure.Logging;
 
@@ -36,13 +37,19 @@ public static class OtlpLogExport
             : null;
         return shared is null && logs is null
             ? logger
-            : logger.WriteTo.Async(
+            : IgnoreExporterRequests(logger).WriteTo.Async(
                 pipeline => pipeline.Sink(LoggerSinkConfiguration.Wrap(
                     sink => new RedactingSink(sink, redactor),
                     redacted => AddExporter(redacted, shared, logs, environment, options, capacity))),
                 bufferSize: capacity,
                 blockWhenFull: false);
     }
+
+    // Traces and metrics are sent through named HTTP clients, which would otherwise log four lines for every send.
+    private static LoggerConfiguration IgnoreExporterRequests(LoggerConfiguration logger) =>
+        logger
+            .MinimumLevel.Override("System.Net.Http.HttpClient.OtlpTraceExporter", LogEventLevel.Warning)
+            .MinimumLevel.Override("System.Net.Http.HttpClient.OtlpMetricExporter", LogEventLevel.Warning);
 
     private static void AddExporter(
         LoggerSinkConfiguration sinks,

@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
     <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
