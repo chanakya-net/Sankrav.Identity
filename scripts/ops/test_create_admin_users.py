@@ -17,7 +17,7 @@ class CreateAdminUsersTests(unittest.TestCase):
 
     def send(self, sql):
         self.sent.append(sql)
-        code, text = next((answer for part, answer in self.answers.items() if part in sql), (0, 't'))
+        code, text = next((answer for part, answer in self.answers.items() if part in sql), (0, 'empty'))
         return subprocess.CompletedProcess([], code, text, '')
 
     def run_tool(self, typed, hidden, arguments=(), terminal=True):
@@ -44,7 +44,7 @@ class CreateAdminUsersTests(unittest.TestCase):
     def test_both_users_are_saved_without_their_passwords(self):
         code = self.run_tool(['asha', 'CODE', 'ravi', 'CODE'], [password for password in PASSWORDS for _ in range(2)])
         self.assertEqual(0, code)
-        _, users, cleanup = self.sent
+        _, _, users, cleanup = self.sent
         self.assertIn("'asha'", users)
         self.assertIn("'ravi'", users)
         self.assertIn('REVOKE identity_deployer', cleanup)
@@ -59,9 +59,14 @@ class CreateAdminUsersTests(unittest.TestCase):
             self.assertIn(message, self.output.getvalue())
 
     def test_nothing_is_asked_when_the_tables_are_missing(self):
-        self.answers = {'to_regclass': (0, 'f')}
+        self.answers = {'to_regclass': (0, 'missing')}
         self.assertEqual(1, self.run_tool([], []))
         self.assertIn('Run the migration job first', self.output.getvalue())
+
+    def test_existing_users_are_never_replaced(self):
+        self.answers = {'to_regclass': (0, 'used')}
+        self.assertEqual(1, self.run_tool([], []))
+        self.assertIn('already has users', self.output.getvalue())
 
     def test_temporary_permission_is_removed_after_a_refusal(self):
         self.answers = {'INSERT INTO': (3, '')}

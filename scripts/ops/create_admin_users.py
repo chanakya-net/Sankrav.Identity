@@ -32,6 +32,7 @@ DATABASE = 'sankrav_identity'
 CLIENT_IMAGE = 'postgres:17-alpine'
 HASH_ROUNDS = 210_000
 SHORTEST_PASSWORD = 12
+LEFTOVER = 'The temporary database permission is still there. Ask for it to be removed.'
 GRANTS = [
     'users.read', 'users.disable', 'users.enable', 'users.close', 'users.withdraw-contact-verification', 'audit.read', 'audit.export',
     'settings.read', 'settings.manage', 'applications.read', 'applications.manage', 'applications.validate', 'applications.approve',
@@ -115,9 +116,7 @@ def render(users):
         [sys.executable, str(BOOTSTRAP), 'Production'], input=document, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise SetupError(f'The users were not accepted: {result.stderr.strip()}')
-    # The administrator may act as the owner of the tables only inside this one session.
-    return ('\\set ON_ERROR_STOP on\nGRANT identity_deployer TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;\nSET ROLE identity_deployer;\n'
-            + result.stdout + '\nRESET ROLE;\n')
+    return 'SET ROLE identity_deployer;\n' + result.stdout + '\nRESET ROLE;\n'
 
 
 def az(*arguments):
@@ -133,7 +132,7 @@ def connect():
     environment = {
         **os.environ, 'PGUSER': az('account', 'show', '--query', 'user.name'),
         'PGPASSWORD': az('account', 'get-access-token', '--resource-type', 'oss-rdbms', '--query', 'accessToken')}
-    address = f'host={SERVER}.postgres.database.azure.com dbname={DATABASE} sslmode=verify-full sslrootcert=system connect_timeout=15'
+    address = f'host={SERVER}.postgres.database.azure.com dbname=postgres sslmode=verify-full sslrootcert=system connect_timeout=15'
 
     def send(sql):
         return subprocess.run(
@@ -144,22 +143,40 @@ def connect():
     return send
 
 
+def send_as_owner(send, sql):
+    """Run SQL in the Identity database, which the administrator can open only while it is a member of the owner's role."""
+    result = send('\\set ON_ERROR_STOP on\nGRANT identity_deployer TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;\n'
+                  f'\\connect {DATABASE}\n{sql}')
+    # Always take the membership away again, also after a failure.
+    cleanup = send('REVOKE identity_deployer FROM CURRENT_USER GRANTED BY CURRENT_USER;')
+    return result, cleanup.returncode == 0
+
+
 def confirm_ready(send):
-    result = send("SELECT to_regclass('admin.operator_account') IS NOT NULL;")
+    result, cleaned = send_as_owner(send, """SELECT to_regclass('admin.operator_account') IS NULL AS missing \\gset
+\\if :missing
+  \\echo missing
+\\else
+  SELECT CASE WHEN count(*) = 0 THEN 'empty' ELSE 'used' END FROM admin.operator_account;
+\\endif
+""")
     if result.returncode != 0:
-        raise SetupError('Cannot sign in to the database. Check the temporary firewall rule, Docker and "az login".')
-    if result.stdout.strip() != 't':
+        raise SetupError('Cannot open the database. Check the temporary firewall rule, Docker and "az login".')
+    if not cleaned:
+        raise SetupError(LEFTOVER)
+    if result.stdout.strip() == 'missing':
         raise SetupError("Admin's tables do not exist yet. Run the migration job first.")
+    # The database would keep the old users and ignore the new ones.
+    if result.stdout.strip() != 'empty':
+        raise SetupError('Admin already has users. Nothing was changed.')
 
 
 def save(send, users):
-    result = send(render(users))
-    # Always take the temporary membership away again, also after a failure.
-    cleanup = send('REVOKE identity_deployer FROM CURRENT_USER GRANTED BY CURRENT_USER;')
+    result, cleaned = send_as_owner(send, render(users))
     if result.returncode != 0:
-        raise SetupError('The database refused the users, so neither was created. Admin users may already exist.')
-    if cleanup.returncode != 0:
-        raise SetupError('Both users were created, but the temporary database permission is still there. Ask for it to be removed.')
+        raise SetupError('The database refused the users, so neither was created.')
+    if not cleaned:
+        raise SetupError(f'Both users were created. {LEFTOVER}')
 
 
 def main(arguments=None, open_database=connect):
