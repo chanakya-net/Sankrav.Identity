@@ -11,13 +11,16 @@ namespace Sankrav.Identity.Publisher;
 
 internal sealed record ProductStores(string Root, SecretClient? Host, SecretClient? Worker)
 {
+    internal static ManagedIdentityCredential Identity(IConfiguration config) =>
+        new(ManagedIdentityId.FromUserAssignedClientId(config["AZURE_CLIENT_ID"]!));
+
     internal static ProductStores From(IConfiguration config)
     {
         if (config["Publishing:Environment"] == "local")
         {
             return new(config["Publishing:Store"] ?? "/credentials", null, null);
         }
-        var credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(config["AZURE_CLIENT_ID"]!));
+        var credential = Identity(config);
         var host = new Uri(config["Publishing:HostVault"]!);
         var worker = new Uri(config["Publishing:WorkerVault"]!);
         if (host.Scheme != "https" || worker.Scheme != "https" || host.Host == worker.Host)

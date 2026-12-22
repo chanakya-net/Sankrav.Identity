@@ -7,6 +7,7 @@ COPY ["scripts/quality/SourceSizeAnalyzer.cs", "scripts/quality/"]
 COPY ["src/backend/shared/Sankrav.Identity.Contracts/Sankrav.Identity.Contracts.csproj", "src/backend/shared/Sankrav.Identity.Contracts/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Domain/Sankrav.Identity.Domain.csproj", "src/backend/sankrav-identity/Sankrav.Identity.Domain/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Application/Sankrav.Identity.Application.csproj", "src/backend/sankrav-identity/Sankrav.Identity.Application/"]
+COPY ["src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/Sankrav.Identity.Infrastructure.csproj", "src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Publisher/Sankrav.Identity.Publisher.csproj", "src/backend/sankrav-identity/Sankrav.Identity.Publisher/"]
 
 RUN dotnet restore "src/backend/sankrav-identity/Sankrav.Identity.Publisher/Sankrav.Identity.Publisher.csproj"
@@ -14,6 +15,7 @@ RUN dotnet restore "src/backend/sankrav-identity/Sankrav.Identity.Publisher/Sank
 COPY ["src/backend/shared/Sankrav.Identity.Contracts/", "src/backend/shared/Sankrav.Identity.Contracts/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Domain/", "src/backend/sankrav-identity/Sankrav.Identity.Domain/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Application/", "src/backend/sankrav-identity/Sankrav.Identity.Application/"]
+COPY ["src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/", "src/backend/sankrav-identity/Sankrav.Identity.Infrastructure/"]
 COPY ["src/backend/sankrav-identity/Sankrav.Identity.Publisher/", "src/backend/sankrav-identity/Sankrav.Identity.Publisher/"]
 
 ENV RunAnalyzers=false
