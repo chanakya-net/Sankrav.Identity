@@ -9,9 +9,13 @@ import sys
 os.umask(0o077)
 root = Path(sys.argv[1])
 lab = root.name == 'guided-lab'
+rehearsal = root.name == 'product-rehearsal'
 host = "accounts-lab.sankrav.test" if lab else "accounts.sankrav.test"
 tls, admin, binding, mail = (18443, 18543, 18643, 18125) if lab else (8443, 8543, 8643, 8125)
 prefix = "172.29" if lab else "172.28"
+if rehearsal:
+    # Products expect the usual issuer address. Only the ports on this computer differ.
+    admin, binding, mail, prefix = 28543, 28643, 28125, "10.213"
 count = 2 if lab else 1
 issuer = f"https://{host}:{tls}"
 (root / "admin").mkdir(exist_ok=True)

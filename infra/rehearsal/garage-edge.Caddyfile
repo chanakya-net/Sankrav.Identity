@@ -1,0 +1,17 @@
+{
+	admin off
+	auto_https off
+	log default {
+		output discard
+	}
+}
+
+https://garage.sankrav.test {
+	tls /cert/public.crt /cert/public.key
+	reverse_proxy garage-web:4000
+}
+
+https://garage-receiver.sankrav.test {
+	tls /cert/receiver.crt /cert/receiver.key
+	reverse_proxy garage-web:4000
+}
