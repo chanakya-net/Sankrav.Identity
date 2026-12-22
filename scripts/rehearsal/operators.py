@@ -30,10 +30,14 @@ def one_time_code(secret, step):
 class Operator:
     def __init__(self, root, login, address):
         self.name, self.password, self.secret = (root / 'admin' / login).read_text().splitlines()[:3]
-        self.base = address + '/admin/v1'
-        self.http = urllib.request.build_opener(urllib.request.HTTPSHandler(context=local_trust(root)),
+        self.base, self.trust, self.step = address + '/admin/v1', local_trust(root), 0
+        self.sign_in()
+
+    def sign_in(self):
+        """Start a new session. Admin ends one after 15 minutes without use."""
+        self.http = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.trust),
                                                 urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        self.step, self.csrf = 0, ''
+        self.csrf = ''
         self.csrf = self.call('GET', '/session/start')['csrf']
         body = dict(name=self.name, password=self.password, code=self.code())
         self.csrf = self.call('POST', '/session/login', body)['csrf']

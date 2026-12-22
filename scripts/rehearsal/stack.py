@@ -91,6 +91,9 @@ class Stack:
                      'freshSignIn')
             local.report(item, 'https://rehearsal.sankrav.test', 'test-copy-bootstrap', dict.fromkeys(names, True))
 
+        # The request for the checks can arrive long after the start.
+        for operator in (self.owner, self.reviewer):
+            operator.sign_in()
         operators.register(self.owner, self.reviewer, self.server, CLIENT, wanted, bootstrap)
 
     def browse(self):

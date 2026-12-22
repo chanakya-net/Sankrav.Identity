@@ -16,6 +16,7 @@ from common import RehearsalError, wait  # noqa: E402
 import garage  # noqa: E402
 import operators  # noqa: E402
 import publisher  # noqa: E402
+import stack as stacks  # noqa: E402
 
 SITE, RECEIVER = 'https://garage.example.com', 'https://garage-receiver.example.com'
 
@@ -137,6 +138,18 @@ class RehearsalTests(unittest.TestCase):
         for name in ('invitations', 'boundEnrollment', 'signInAfterSetup', 'eventConfirmation'):
             changed = candidate(**{name: not candidate()[name]})
             self.assertEqual(1, len(checks.unsupported(publisher.settings(changed))), name)
+
+    def test_operators_sign_in_again_after_the_wait_for_a_request(self):
+        stack = stacks.Stack.__new__(stacks.Stack)
+        stack.owner, stack.reviewer, stack.server = Mock(), Mock(), {}
+
+        def register(*_):
+            stack.owner.sign_in.assert_called_once_with()
+            stack.reviewer.sign_in.assert_called_once_with()
+
+        with patch.object(stacks.operators, 'register', side_effect=register) as registered:
+            stack.register(publisher.settings(candidate()))
+        registered.assert_called_once()
 
     def test_a_failed_browser_test_proves_nothing(self):
         stack = Mock()
