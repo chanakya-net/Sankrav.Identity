@@ -54,6 +54,18 @@ Do not use it for an environment with real customer data.
 2. List the addresses again. If none is missing from the firewall, remove `allow_all_azure_to_database` and apply.
 3. Update the `AZURE_DEV_TFVARS` secret.
 
+### Use your own sign-in address
+
+Do this before anyone sets up a passkey or connects a product: both depend on the address and must be set up again if it changes.
+
+1. In DNS, add a `CNAME` record from the new name to Host's Azure address, and a `TXT` record named `asuid.<name>` with the value
+   from `az containerapp show -g <group> -n ca-id-host-dev --query properties.customDomainVerificationId`.
+2. Set `custom_host_name` and apply. Azure issues a free certificate, which can take several minutes.
+3. Attach the certificate once. OpenTofu cannot do this for certificates that Azure issues:
+   `az containerapp hostname bind -g <group> -n ca-id-host-dev --environment cae-sankrav-identity-dev --hostname <name> --certificate cert-id-host-dev`
+4. Set `custom_host_name_active = true` and apply. Host then refuses its old Azure address.
+5. Update the `AZURE_DEV_TFVARS` secret.
+
 ## Releases
 
 `.github/workflows/deploy.yml` prepares a release after every tested merge to `main`: it plans infrastructure changes and lists the
