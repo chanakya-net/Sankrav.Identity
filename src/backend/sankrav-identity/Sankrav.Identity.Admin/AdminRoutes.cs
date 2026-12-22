@@ -51,7 +51,8 @@ internal static class AdminRoutes
 
     private static async Task ProtectAsync(HttpContext context, RequestDelegate next)
     {
-        if (!context.Request.IsHttps)
+        // Azure checks readiness inside its network without HTTPS. The answer is only a status code.
+        if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/health"))
         {
             context.Response.StatusCode = 400;
             return;

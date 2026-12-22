@@ -3,7 +3,6 @@ using Sankrav.Identity.Infrastructure.Accounts;
 using System.Net;
 using JasperFx;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 using Sankrav.Identity.Application;
 using Sankrav.Identity.Application.Common.Options;
@@ -131,7 +130,7 @@ public sealed class Program
     private static void ConfigureTransportSecurity(WebApplication app)
     {
         var platformOptions = app.Services.GetRequiredService<IOptions<IdentityPlatformOptions>>().Value;
-        app.UseForwardedHeaders(BuildForwardedHeadersOptions(platformOptions.TrustedProxyCidrs));
+        app.UseForwardedHeaders(TrustedProxies.CreateOptions(platformOptions.TrustedProxyCidrs));
 
         if (!platformOptions.ExposeInternalEndpoints)
         {
@@ -161,23 +160,5 @@ public sealed class Program
                 context => !context.Request.Path.StartsWithSegments("/health"),
                 branch => branch.UseHttpsRedirection());
         }
-    }
-
-    private static ForwardedHeadersOptions BuildForwardedHeadersOptions(IReadOnlyList<string> trustedCidrs)
-    {
-        var options = new ForwardedHeadersOptions
-        {
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-            ForwardLimit = 2,
-        };
-        foreach (var cidr in trustedCidrs)
-        {
-            if (System.Net.IPNetwork.TryParse(cidr, out var network))
-            {
-                options.KnownIPNetworks.Add(network);
-            }
-        }
-
-        return options;
     }
 }

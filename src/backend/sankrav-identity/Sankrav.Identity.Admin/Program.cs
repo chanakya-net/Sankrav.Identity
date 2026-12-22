@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
-using Npgsql;
+using Sankrav.Identity.Infrastructure.Middleware;
 
 namespace Sankrav.Identity.Admin;
 
@@ -17,24 +17,15 @@ public sealed class AdminProgram
         ConfigureBrowser(builder);
         var app = builder.Build();
         _ = app.Services.GetRequiredService<OperatorDirectory>();
+        app.UseForwardedHeaders(TrustedProxies.CreateOptions(
+            app.Configuration.GetSection("IdentityPlatform:TrustedProxyCidrs").Get<string[]>() ?? []));
         AdminRoutes.Map(app);
         await app.RunAsync();
     }
 
     private static void RegisterServices(WebApplicationBuilder builder)
     {
-        builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
-            builder.Configuration.GetConnectionString("IdentityDb") ?? throw new InvalidOperationException("Missing Admin DB.")));
-        builder.Services.AddKeyedSingleton("operator-auth", (_, _) => NpgsqlDataSource.Create(
-            builder.Configuration.GetConnectionString("OperatorAuthenticationDb")
-                ?? throw new InvalidOperationException("Missing operator authentication DB.")));
-        foreach (var (key, name) in new[] { ("enrollment", "OperatorEnrollmentDb"), ("case-custody", "CaseCustodyDb") })
-        {
-            if (builder.Configuration.GetConnectionString(name) is { Length: > 0 } connection)
-            {
-                builder.Services.AddKeyedSingleton(key, (_, _) => NpgsqlDataSource.Create(connection));
-            }
-        }
+        AdminDatabases.Register(builder.Services, builder.Configuration);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<OperatorContext>();
         builder.Services.AddScoped<SetupQueries>();
