@@ -141,6 +141,9 @@ GRANT SELECT, INSERT (id,feature,base,enable,proposer,proposer_version,reason,ev
     UPDATE (reviewer,reviewed,outcome,decision_reason) ON admin.rollout TO identity_admin_runtime;
 COMMIT;
 
--- Only receipt timestamps and the post-activation result. No provisioning values or binding keys.
-GRANT SELECT (candidate_id,acknowledged_at,smoke) ON identity_bindings TO identity_admin_runtime;
-GRANT SELECT (operation,recorded_at) ON identity_rehearsal TO identity_admin_runtime;
+-- Only receipt timestamps. No provisioning values or binding keys.
+GRANT SELECT (candidate_id,acknowledged_at) ON identity_bindings TO identity_admin_runtime;
+-- An operator starts a test sign-in and reads its progress. The ticket itself is never readable here.
+GRANT INSERT (id,draft_id,client_id,product,requested_by,ticket,created_at,expires_at), UPDATE (expires_at),
+    SELECT (id,draft_id,created_at,expires_at,opened_at,signed_in_at,reported_at,linked_at,closed_at,delivered_at,
+      finished_at,passed,failure) ON identity_application_tests TO identity_admin_runtime;

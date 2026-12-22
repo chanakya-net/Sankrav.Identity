@@ -268,5 +268,10 @@
   "invitation.resent": "Open the latest invitation email and use its new code.",
   "invitation.check": "Check the invitation code. If you already have an account, sign in instead.",
   "invitation.confirm": "Confirm it is you",
-  "invitation.recheck": "Your invitation is for this account. To continue, end this session and sign in again."
+  "invitation.recheck": "Your invitation is for this account. To continue, end this session and sign in again.",
+  "apptest.title": "Test sign-in",
+  "apptest.body": "This tests sign-in for {0} with a temporary test account. The account closes when the test ends.",
+  "apptest.signout": "If you are signed in to Sankrav in this browser, you will be signed out here first.",
+  "apptest.start": "Start test",
+  "apptest.unavailable": "This test link has expired or was already used. Open a new one from Admin."
 }

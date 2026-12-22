@@ -15,5 +15,6 @@
     <None Update="README.md" Pack="true" PackagePath="README.md" />
     <InternalsVisibleTo Include="Sankrav.Identity.Client.Unit.Tests" />
     <InternalsVisibleTo Include="Sankrav.Identity.AspNetCore" />
+    <InternalsVisibleTo Include="Sankrav.Identity.AspNetCore.Unit.Tests" />
   </ItemGroup>
 </Project>

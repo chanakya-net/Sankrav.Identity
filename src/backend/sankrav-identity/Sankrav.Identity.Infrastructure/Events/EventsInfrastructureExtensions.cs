@@ -80,6 +80,7 @@ public static class EventsInfrastructureExtensions
             services.AddScoped<ISnapshotService, SnapshotStore>();
             services.AddScoped<IBackendSessionService, BackendSessionStore>();
             services.AddScoped<ISessionExpirySweeper, SessionExpirySweeper>();
+            services.AddScoped<Application.Publishing.IApplicationTests, Publishing.ApplicationTestStore>();
             services.AddScoped<IAccountLifecycleService, AccountLifecycleStore>();
             services.AddScoped<IEventOutboxAdminService, EventOutboxAdminStore>();
             services.AddSingleton<IEventSigningKeyManager, EventSigningKeyStore>();

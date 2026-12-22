@@ -96,6 +96,7 @@ internal sealed partial class RegistryObserver(
         await ack.ExecuteNonQueryAsync(ct);
     }
 
+    // Every proof reads the vault. Publisher needs one only while it works on an operator's request, so prove access only then.
     private async Task ProveAccessAsync(NpgsqlDataSource db, bool worker, CancellationToken ct)
     {
         var pending = new List<(Guid Id, string Versions)>();
@@ -104,6 +105,8 @@ internal sealed partial class RegistryObserver(
             FROM identity_bindings b LEFT JOIN identity_reader_proofs p
               ON p.candidate_id=b.candidate_id AND p.kind=$1 AND p.instance=$2
             WHERE NOT b.active AND b.generation=0 AND b.created_at>now()-interval '24 hours'
+              AND EXISTS(SELECT FROM identity_application_operations o
+                WHERE o.draft_id=b.candidate_id AND o.status IN ('queued','running') AND o.expires_at>now())
             ORDER BY p.observed_at NULLS FIRST, b.created_at LIMIT 64
             """))
         {

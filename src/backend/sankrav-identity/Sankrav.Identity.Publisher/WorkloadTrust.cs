@@ -82,7 +82,6 @@ internal static partial class WorkloadTrust
         return data.Environment == config["Publishing:Environment"] && data.ExpiresAt > now && data.ExpiresAt <= now.AddDays(90)
             && CertificatePattern().IsMatch(data.Certificate ?? "")
             && data.Certificate != config["Publishing:DirectoryCertificate"]
-            && data.Certificate != config["Publishing:RehearsalCertificate"]
             && WorkloadPattern().IsMatch(data.Workload ?? "")
             && EvidencePattern().IsMatch(data.Evidence ?? "")
             && OwnerPattern().IsMatch(data.Owner ?? "")

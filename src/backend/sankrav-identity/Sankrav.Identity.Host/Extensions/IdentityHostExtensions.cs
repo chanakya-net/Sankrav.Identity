@@ -59,6 +59,7 @@ public static class IdentityHostExtensions
         services.AddScoped<AntiforgeryValidationFilter>();
         services.AddHostedService<KeyRingWarmupHostedService>();
         services.AddHostedService<SessionExpirySweeperService>();
+        services.AddHostedService<ApplicationTestRunner>();
 
         services.AddOpenTelemetry()
             .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation(o => o.RecordException = false))

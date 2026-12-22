@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Npgsql;
 using Sankrav.Identity.Application.Publishing;
@@ -12,6 +14,8 @@ internal sealed record Profile(
 
 internal static class Bindings
 {
+    private static readonly TimeSpan Recheck = TimeSpan.FromSeconds(10);
+
     private const string Eligible = """
         FROM identity_bindings b JOIN identity_registration_drafts d ON d.id=b.candidate_id
         JOIN identity_workload_directory w ON w.workload=b.workload
@@ -47,17 +51,51 @@ internal static class Bindings
         return profiles;
     }
 
-    internal static async Task<IResult> GetAsync(HttpContext http, NpgsqlDataSource db)
+    internal static async Task<IResult> GetAsync(HttpContext http, NpgsqlDataSource db, BindingChanges changes)
     {
-        await ServerReview.ObserveAsync(http, db);
-        var profiles = await LoadAsync(http, db);
-        if (profiles.Count == 0)
+        var known = http.Request.Headers.IfNoneMatch;
+        var wait = Wait(http.Request);
+        var started = Stopwatch.GetTimestamp();
+        while (true)
         {
-            return Results.NoContent();
+            // Take the signal before reading, so a change during the read still ends the wait.
+            var next = changes.Next;
+            await ServerReview.ObserveAsync(http, db);
+            var profiles = await LoadAsync(http, db);
+            var tag = profiles.Count == 0 ? null : "\"" + CredentialBroker.Hash(JsonSerializer.Serialize(profiles)) + "\"";
+            var unchanged = tag is null ? known.Count == 0 : known.Contains(tag);
+            var remaining = wait - Stopwatch.GetElapsedTime(started);
+            if (!unchanged || remaining <= TimeSpan.Zero || changes.Closed || await NeedsReceiptAsync(http, db))
+            {
+                http.Response.Headers.ETag = tag;
+                return tag is null ? Results.NoContent() : unchanged ? Results.StatusCode(304) : Results.Ok(profiles);
+            }
+
+            // Approvals can also end without a signal, so look again regularly.
+            await Task.WhenAny(next, Task.Delay(remaining < Recheck ? remaining : Recheck, http.RequestAborted));
+            http.RequestAborted.ThrowIfCancellationRequested();
         }
-        var tag = "\"" + CredentialBroker.Hash(JsonSerializer.Serialize(profiles)) + "\"";
-        http.Response.Headers.ETag = tag;
-        return http.Request.Headers.IfNoneMatch.Contains(tag) ? Results.StatusCode(304) : Results.Ok(profiles);
+    }
+
+    // A server that does not ask to wait gets an immediate answer. Azure's proxy ends a silent request after 240 seconds.
+    private static TimeSpan Wait(HttpRequest request) =>
+        request.Headers["Prefer"].ToString() is ['w', 'a', 'i', 't', '=', .. var seconds]
+            && int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? TimeSpan.FromSeconds(Math.Min(value, 200))
+            : TimeSpan.Zero;
+
+    // An operator's request needs a fresh receipt, so an open wait must end for it.
+    private static async Task<bool> NeedsReceiptAsync(HttpContext http, NpgsqlDataSource db)
+    {
+        const string sql = "SELECT EXISTS(SELECT 1 " + Eligible + """
+             AND ((b.active AND b.acknowledged_at IS NULL) OR (NOT b.active
+              AND (b.acknowledged_at IS NULL OR b.acknowledged_at<now()-interval '15 seconds')
+              AND EXISTS(SELECT FROM identity_application_operations o
+                WHERE o.draft_id=d.id AND o.status IN ('queued','running') AND o.expires_at>now()))))
+            """;
+        await using var cmd = db.CreateCommand(sql);
+        cmd.Parameters.AddWithValue(http.Items["fingerprint"]!);
+        return await cmd.ExecuteScalarAsync(http.RequestAborted) is true;
     }
 
     internal static async Task<IResult> SecretAsync(

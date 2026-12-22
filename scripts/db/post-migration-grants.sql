@@ -95,6 +95,8 @@ GRANT SELECT, DELETE ON public.identity_mfa_recovery_requirements TO identity_ho
 
 GRANT SELECT ON identity_registry_generation, identity_client_capabilities, identity_products,
     identity_effective_credentials, identity_bindings TO identity_host_runtime, identity_worker_runtime;
+GRANT SELECT, UPDATE ON identity_application_tests TO identity_host_runtime;
+GRANT SELECT (draft_id, status, expires_at) ON identity_application_operations TO identity_host_runtime, identity_worker_runtime;
 GRANT SELECT, INSERT, UPDATE ON identity_registry_observations, identity_reader_proofs
     TO identity_host_runtime, identity_worker_runtime;
 COMMIT;

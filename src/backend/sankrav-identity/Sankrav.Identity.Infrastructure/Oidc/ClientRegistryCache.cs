@@ -64,7 +64,8 @@ public sealed partial class ClientRegistryCache(
                 admission_held OR EXISTS(SELECT 1 FROM public.identity_feature_switches WHERE name='client_emergency_disable' AND enabled),
                 EXISTS(SELECT 1 FROM public.identity_feature_switches WHERE name='mfa_customer_mandatory' AND enabled),
                 active_revision, c.invitations, c.bound_enrollment, c.sign_in_after_setup,
-                (SELECT digest FROM identity_effective_credentials WHERE name='identity--code-redemption--' || @client_id)
+                (SELECT digest FROM identity_effective_credentials WHERE name='identity--code-redemption--' || @client_id),
+                admission_testing
             FROM public.identity_client_registrations
             LEFT JOIN public.identity_client_capabilities c USING(client_id)
             WHERE client_id = @client_id
@@ -79,7 +80,8 @@ public sealed partial class ClientRegistryCache(
                 Invitations = !reader.IsDBNull(22) && reader.GetBoolean(22),
                 BoundEnrollment = !reader.IsDBNull(23) && reader.GetBoolean(23),
                 SignInAfterSetup = !reader.IsDBNull(24) && reader.GetBoolean(24),
-                RedemptionDigest = reader.IsDBNull(25) ? null : reader.GetString(25)
+                RedemptionDigest = reader.IsDBNull(25) ? null : reader.GetString(25),
+                Testing = reader.GetBoolean(26)
             }
             : null;
     }

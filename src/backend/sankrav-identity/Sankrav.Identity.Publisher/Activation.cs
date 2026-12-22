@@ -21,9 +21,10 @@ internal static class Activation
           INSERT INTO identity_client_registrations
             (application_id,client_id,product,platform,environment,client_type,display_name,
              redirect_uris,logout_uris,backchannel_logout_uri,event_endpoint_uri,scopes,key_references,
-             owner,disabled,shared_device_default,updated_by,updated_at_utc,management_authority,active_revision,invitation_days)
+             owner,disabled,shared_device_default,updated_by,updated_at_utc,management_authority,active_revision,invitation_days,
+             admission_testing)
           SELECT "Id",@client,@product,'web',@env,'confidential',@name,
-            @redirects,@logouts,@backchannel,@event,@scopes,@keys,@owner,false,@shared,@actor,now(),'managed',@base+1,@days
+            @redirects,@logouts,@backchannel,@event,@scopes,@keys,@owner,false,@shared,@actor,now(),'managed',@base+1,@days,true
           FROM app
           ON CONFLICT (client_id) DO UPDATE SET
             display_name=excluded.display_name, redirect_uris=excluded.redirect_uris, logout_uris=excluded.logout_uris,

@@ -16,6 +16,7 @@ import { DraftsStore } from './drafts.store';
 import { ReceiverImpact } from './receiver-impact';
 import { SetupEditor } from './editor';
 import { PublishingSummary } from './summary';
+import { TestSignIn } from './test-sign-in';
 import { actionOptions, canTestSignIn, stepFor, editableRevision, grants, type Action } from './publishing';
 
 @Component({
@@ -28,6 +29,7 @@ import { actionOptions, canTestSignIn, stepFor, editableRevision, grants, type A
     SetupEditor,
     PublishingSummary,
     ReceiverImpact,
+    TestSignIn,
     DatePipe,
     NgTemplateOutlet,
   ],

@@ -76,8 +76,20 @@ interface Decision {
   evidence: string | null;
   fresh: boolean;
   acknowledgedAt?: string | null;
-  smoke?: boolean | null;
-  rehearsalAt?: string | null;
+}
+/** Progress of the latest built-in test. Identity runs it with a temporary account. */
+export interface TestProgress {
+  open: boolean;
+  opened: boolean;
+  signedIn: boolean;
+  reported: boolean;
+  linked: boolean;
+  closed: boolean;
+  delivered: boolean;
+  passed: boolean | null;
+  failure: string | null;
+  createdAt: string;
+  expiresAt: string;
 }
 interface Operation {
   id: string;
@@ -101,7 +113,7 @@ export interface Setup {
   fields: Fields;
   prior: Fields | null;
   current: { revision: number; disabled: boolean; held: boolean } | null;
-  review: { decision: Decision; operations: Operation[] } | null;
+  review: { decision: Decision; operations: Operation[]; test?: TestProgress | null } | null;
 }
 export const grants = {
   approve: 'applications.approve',
@@ -109,7 +121,6 @@ export const grants = {
   cancel: 'applications.manage',
   verify: 'applications.validate',
   publish: 'applications.publish',
-  test: 'applications.validate',
   activate: 'applications.publish',
   recover: 'applications.emergency',
 };
@@ -131,8 +142,6 @@ export function actionOptions(setup: Setup): Action[] {
     case 'verified':
       return ['publish', 'return'];
     case 'published':
-      return ['test', 'return'];
-    case 'ready':
       if (setup.current?.held) return decision.releaseAt ? ['activate', 'recover', 'return'] : ['recover', 'return'];
       return ['activate', 'return'];
     default:
@@ -141,15 +150,17 @@ export function actionOptions(setup: Setup): Action[] {
 }
 
 export function canTestSignIn(setup: Setup) {
-  const decision = setup.review?.decision;
+  const review = setup.review;
   return (
-    decision?.state === 'applying' &&
-    decision.smoke === null &&
+    !!review &&
+    ['applying', 'held'].includes(review.decision.state) &&
+    !review.test?.passed &&
     setup.current?.revision === setup.baseRevision + 1 &&
     !setup.current.disabled &&
     !setup.current.held
   );
 }
+export const testSteps = ['opened', 'signedIn', 'reported', 'linked', 'closed', 'delivered'] as const;
 
 export function editableRevision(setup: Setup) {
   const state = setup.review?.decision.state;
@@ -169,7 +180,7 @@ export function stepFor(setup: Setup) {
   if (!setup.review) return setup.step;
   const state = setup.review.decision.state;
   if (['submitted', 'expired'].includes(state)) return 6;
-  return ['ready', 'applying', 'live', 'held'].includes(state) ? 8 : 7;
+  return ['published', 'applying', 'live', 'held'].includes(state) ? 8 : 7;
 }
 // Incomplete drafts can omit names, but every nonempty identifier must be safe to save.
 export function nameProblem(fields: Fields, required = false) {

@@ -9,13 +9,9 @@ import sys
 os.umask(0o077)
 root = Path(sys.argv[1])
 lab = root.name == 'guided-lab'
-rehearsal = root.name == 'product-rehearsal'
 host = "accounts-lab.sankrav.test" if lab else "accounts.sankrav.test"
 tls, admin, binding, mail = (18443, 18543, 18643, 18125) if lab else (8443, 8543, 8643, 8125)
 prefix = "172.29" if lab else "172.28"
-if rehearsal:
-    # Products expect the usual issuer address. Only the ports on this computer differ.
-    admin, binding, mail, prefix = 28543, 28643, 28125, "10.213"
 count = 2 if lab else 1
 issuer = f"https://{host}:{tls}"
 (root / "admin").mkdir(exist_ok=True)
@@ -42,7 +38,7 @@ if not (root / "ca.pem").exists():
     run("x509", "-req", "-in", "tls.csr", "-CA", "ca.pem", "-CAkey", "ca-key.pem", "-CAcreateserial",
         "-days", "89", "-extfile", "tls.ext", "-out", "tls.pem")
     (root / "ca.pem").chmod(0o444)
-    for name in ("directory", "rehearsal"):
+    for name in ("directory",):
         run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.pem",
             "-days", "89", "-subj", f"/CN=platform-{name}", "-addext", "extendedKeyUsage=clientAuth")
     write("publisher-password", secrets.token_hex(32))
@@ -69,8 +65,7 @@ if not (root / "publisher.json").exists():
                                "Password=" + (root / "publisher-password").read_text().strip()},
         "Publishing": {"Enabled": True, "Zone": "sankrav.test", "Environment": "local",
                        "HostCount": count, "WorkerCount": count,
-                       "DirectoryCertificate": fingerprint("directory"), "RehearsalCertificate": fingerprint("rehearsal"),
-                       "RehearsalIssuer": "https://rehearsal.sankrav.test",
+                       "DirectoryCertificate": fingerprint("directory"),
                        "PublicNetwork": prefix + ".81.0/24", "ReceiverNetwork": prefix + ".82.0/24"}
     }
     write("publisher.json", json.dumps(config))

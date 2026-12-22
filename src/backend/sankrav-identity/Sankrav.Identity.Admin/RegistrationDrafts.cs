@@ -15,7 +15,6 @@ internal static class RegistrationDrafts
         ["cancel"] = "applications.manage",
         ["verify"] = "applications.validate",
         ["publish"] = "applications.publish",
-        ["test"] = "applications.validate",
         ["activate"] = "applications.publish",
         ["recover"] = "applications.emergency"
     };
@@ -24,6 +23,7 @@ internal static class RegistrationDrafts
     {
         var publishing = api.MapGroup("").AddEndpointFilter(AuditDeniedAsync);
         ApplicationSetups.Map(publishing);
+        ApplicationTests.Map(publishing);
         api.MapGet("/applications/{clientId}/revisions", RegistrationHistory.ListAsync).RequireGrant("applications.read", true);
         foreach (var (action, permission) in Permissions)
         {
@@ -52,7 +52,8 @@ internal static class RegistrationDrafts
             SubmitSetup => "submit",
             Decision => (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.Split('/').Last(),
             _ => null
-        }).FirstOrDefault(key => key is not null) ?? "request";
+        }).FirstOrDefault(key => key is not null)
+            ?? (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.Split('/').Last() ?? "request";
         await using var conn = await db.OpenConnectionAsync(http.RequestAborted);
         await OperatorAudit.WriteAsync(conn, actor.Name, $"applications.{action}", "Rejected", http.RequestAborted);
         return result;
@@ -196,11 +197,10 @@ internal static class RegistrationDrafts
         return action switch
         {
             "approve" => draft.State == "submitted",
-            "recover" => draft.Held && draft.State == "ready" && actor.Global,
+            "recover" => draft.Held && draft.State == "published" && actor.Global,
             "verify" => draft.State is "approved" or "verified",
             "publish" => draft.State == "verified",
-            "test" => draft.State == "published",
-            "activate" => draft.State == "ready",
+            "activate" => draft.State == "published",
             _ => false
         };
     }

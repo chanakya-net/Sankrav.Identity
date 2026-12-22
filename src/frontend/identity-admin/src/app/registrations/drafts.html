@@ -52,19 +52,15 @@
         @if (!s.closed && !d.fresh) {
           <p role="alert">{{ t('staleReview') }}</p>
         }
-        @if (['published', 'ready', 'applying', 'held', 'live'].includes(d.state)) {
+        @if (['published', 'applying', 'held', 'live'].includes(d.state)) {
           <h3>{{ t('releaseChecks') }}</h3>
           <dl>
             <dt>{{ t('lastAck') }}</dt>
             <dd>{{ d.acknowledgedAt ? (d.acknowledgedAt | date: 'medium') : t('pendingAck') }}</dd>
-            <dt>{{ t('rehearsal') }}</dt>
-            <dd>{{ d.rehearsalAt ? (d.rehearsalAt | date: 'medium') : t('waitRehearsal') }}</dd>
-            <dt>{{ t('smoke') }}</dt>
-            <dd>{{ d.smoke === null ? t('waitSmoke') : t(d.smoke ? 'passed' : 'failed') }}</dd>
           </dl>
-          @if (canTestSignIn(s)) {
-            <a [href]="s.fields.publicOrigin" target="_blank" rel="noopener noreferrer">{{ t('openSmoke') }}</a>
-          }
+        }
+        @if (review.test || canTestSignIn(s)) {
+          <identity-test-sign-in [setup]="s" />
         }
         @if (d.state === 'applying') {
           <p>{{ t('applying') }}</p>

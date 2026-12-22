@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -137,79 +138,157 @@ public sealed class IdentityRuntime(
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
+    // Shorter than the 240 seconds after which Azure's proxy ends a silent request.
+    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(200);
+    private static readonly TimeSpan RequestLimit = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IdentityRuntimeConnection[] _active = [];
     private RuntimeProfile[] _profiles = [];
     private string? _etag;
     private DateTimeOffset _lastReceipt;
+    private bool _empty;
+    private string? _rejected;
+    private DateTimeOffset _retryAt;
+    private int _rejections;
+    private int _outages;
 
     public IReadOnlyList<IdentityRuntimeConnection> Active => Array.AsReadOnly(Volatile.Read(ref _active));
 
+    /// <summary>Pause before the next refresh. It doubles while Publisher cannot be reached.</summary>
+    internal TimeSpan NextDelay => _outages > 0 ? Backoff(_outages) : TimeSpan.FromSeconds(_rejected is null ? 2 : 10);
+
+    private static TimeSpan Backoff(int failures) =>
+        TimeSpan.FromSeconds(Math.Min(1800, 2 * Math.Pow(2, Math.Min(failures, 12) - 1)));
+
+    /// <summary>Waits until Publisher has new settings, then applies them. The first call returns at once.</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
+        string? received = null;
         try
         {
             trust.Validate();
             using var client = factory.CreateClient("SankravBinding");
-            using var request = new HttpRequestMessage(HttpMethod.Get, trust.Publisher + "/binding");
-            if (_etag != null)
+            // Settings that failed are read again only after a pause. Changed settings are read at once.
+            var known = _rejected != null && clock.GetUtcNow() < _retryAt ? _rejected : _etag;
+            using var response = await AskAsync(client, known, ct);
+            if (response.StatusCode == HttpStatusCode.NotModified && known != null)
             {
-                request.Headers.IfNoneMatch.ParseAdd(_etag);
-            }
-            using var response = await client.SendAsync(request, ct);
-            if (response.StatusCode == HttpStatusCode.NotModified && _etag != null)
-            {
-                if (clock.GetUtcNow() - _lastReceipt >= TimeSpan.FromSeconds(10))
-                {
-                    await AcknowledgeAllAsync(client, _profiles, ct);
-                }
+                await KeepAsync(client, known, ct);
                 return;
             }
-            var profiles = response.StatusCode switch
+            if (response.StatusCode == HttpStatusCode.OK)
             {
-                HttpStatusCode.NoContent => [],
-                HttpStatusCode.OK => await response.Content.ReadFromJsonAsync<RuntimeProfile[]>(Strict, ct),
-                _ => throw new IdentityClientException("unavailable")
-            };
-            if (profiles is null || profiles.Any(p => p == null) || profiles.Select(p => p.Product).Distinct().Count() > 1)
-            {
-                throw new IdentityClientException("invalid_response");
+                received = response.Headers.ETag?.ToString();
             }
-            var prepared = new List<IdentityRuntimeConnection>();
-            // A revoked active key must not prevent the owner from preparing its reviewed replacement.
-            foreach (var pending in profiles.Where(p => !p.Active))
-            {
-                _ = pending.Validate(trust);
-                await ResolveAsync(client, pending, ct);
-                await AcknowledgeAsync(client, pending, null, ct);
-            }
-            foreach (var profile in profiles.Where(p => p.Active))
-            {
-                var settings = profile.Validate(trust);
-                var previous = _active.FirstOrDefault(c => c.ClientId == profile.ClientId);
-                if (previous != null && (previous.Generation > profile.Generation
-                    || previous.Generation == profile.Generation && !SameProfile(profile, previous.Profile)))
-                {
-                    throw new IdentityClientException("stale_evidence");
-                }
-                var secrets = await ResolveAsync(client, profile, ct);
-                prepared.Add(new IdentityRuntimeConnection(profile, settings, secrets, factory, policy, clock));
-            }
-            if (prepared.Select(p => p.ClientId).Distinct().Count() != prepared.Count)
-            {
-                throw new IdentityClientException("invalid_response");
-            }
-            Volatile.Write(ref _active, prepared.ToArray());
-            _etag = null;
-            await AcknowledgeAllAsync(client, profiles.Where(p => p.Active).ToArray(), ct);
-            _profiles = profiles;
-            _etag = response.Headers.ETag?.ToString();
+            await ApplyAsync(client, response, ct);
+            _outages = 0;
+            _rejections = 0;
+            _rejected = null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            Postpone(received);
+            throw;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private void Postpone(string? received)
+    {
+        if (received is null)
+        {
+            _outages++;
+            return;
+        }
+        _outages = 0;
+        _rejections = received == _rejected ? _rejections + 1 : 1;
+        _rejected = received;
+        _retryAt = clock.GetUtcNow() + Backoff(_rejections);
+    }
+
+    private async Task<HttpResponseMessage> AskAsync(HttpClient client, string? known, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, trust.Publisher + "/binding");
+        if (known != null)
+        {
+            request.Headers.IfNoneMatch.ParseAdd(known);
+        }
+        var wait = known == null && !_empty ? TimeSpan.Zero : LongestWait;
+        if (known != null && known == _rejected && _retryAt - clock.GetUtcNow() < wait)
+        {
+            wait = _retryAt - clock.GetUtcNow();
+        }
+        if (wait >= TimeSpan.FromSeconds(1))
+        {
+            request.Headers.Add("Prefer", "wait=" + ((int)wait.TotalSeconds).ToString(CultureInfo.InvariantCulture));
+        }
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(wait + RequestLimit);
+        return await client.SendAsync(request, limit.Token);
+    }
+
+    private async Task KeepAsync(HttpClient client, string known, CancellationToken ct)
+    {
+        if (known != _etag)
+        {
+            _outages = 0;
+            return;
+        }
+        if (clock.GetUtcNow() - _lastReceipt >= TimeSpan.FromSeconds(10))
+        {
+            await AcknowledgeAllAsync(client, _profiles, ct);
+        }
+        _outages = 0;
+        _rejections = 0;
+        _rejected = null;
+    }
+
+    private async Task ApplyAsync(HttpClient client, HttpResponseMessage response, CancellationToken ct)
+    {
+        var profiles = response.StatusCode switch
+        {
+            HttpStatusCode.NoContent => [],
+            HttpStatusCode.OK => await response.Content.ReadFromJsonAsync<RuntimeProfile[]>(Strict, ct),
+            _ => throw new IdentityClientException("unavailable")
+        };
+        if (profiles is null || profiles.Any(p => p == null) || profiles.Select(p => p.Product).Distinct().Count() > 1)
+        {
+            throw new IdentityClientException("invalid_response");
+        }
+        var prepared = new List<IdentityRuntimeConnection>();
+        // A revoked active key must not prevent the owner from preparing its reviewed replacement.
+        foreach (var pending in profiles.Where(p => !p.Active))
+        {
+            _ = pending.Validate(trust);
+            await ResolveAsync(client, pending, ct);
+            await AcknowledgeAsync(client, pending, null, ct);
+        }
+        foreach (var profile in profiles.Where(p => p.Active))
+        {
+            var settings = profile.Validate(trust);
+            var previous = _active.FirstOrDefault(c => c.ClientId == profile.ClientId);
+            if (previous != null && (previous.Generation > profile.Generation
+                || previous.Generation == profile.Generation && !SameProfile(profile, previous.Profile)))
+            {
+                throw new IdentityClientException("stale_evidence");
+            }
+            var secrets = await ResolveAsync(client, profile, ct);
+            prepared.Add(new IdentityRuntimeConnection(profile, settings, secrets, factory, policy, clock));
+        }
+        if (prepared.Select(p => p.ClientId).Distinct().Count() != prepared.Count)
+        {
+            throw new IdentityClientException("invalid_response");
+        }
+        Volatile.Write(ref _active, prepared.ToArray());
+        _etag = null;
+        await AcknowledgeAllAsync(client, profiles.Where(p => p.Active).ToArray(), ct);
+        _profiles = profiles;
+        _etag = response.Headers.ETag?.ToString();
+        _empty = profiles.Length == 0;
     }
 
     private static bool SameProfile(RuntimeProfile left, RuntimeProfile right) =>
@@ -223,8 +302,11 @@ public sealed class IdentityRuntime(
         var secrets = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, hash) in profile.Versions)
         {
-            using var response = await client.GetAsync($"{trust.Publisher}/binding/{profile.CandidateId}/secrets/{name}", ct);
-            var value = await response.Content.ReadAsStringAsync(ct);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(RequestLimit);
+            using var response = await client.GetAsync(
+                $"{trust.Publisher}/binding/{profile.CandidateId}/secrets/{name}", limit.Token);
+            var value = await response.Content.ReadAsStringAsync(limit.Token);
             if (response.StatusCode != HttpStatusCode.OK || value.Length is < 32 or > 512 || value.Any(char.IsControl)
                 || Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))) != hash)
             {
@@ -258,7 +340,10 @@ public sealed class IdentityRuntime(
     private async Task AcknowledgeAsync(HttpClient client, RuntimeProfile profile, bool? smoke, CancellationToken ct)
     {
         var receipt = new { profile.Generation, profile.Versions, smoke };
-        using var response = await client.PostAsJsonAsync($"{trust.Publisher}/binding/{profile.CandidateId}/ack", receipt, ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(RequestLimit);
+        using var response = await client.PostAsJsonAsync(
+            $"{trust.Publisher}/binding/{profile.CandidateId}/ack", receipt, limit.Token);
         if (response.StatusCode != HttpStatusCode.NoContent)
         {
             throw new IdentityClientException("unavailable");
