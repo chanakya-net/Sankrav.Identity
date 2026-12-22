@@ -25,7 +25,9 @@ public static class ConnectionStringPolicy
 
         builder.Pooling = true;
         builder.MaxPoolSize = maxPoolSize;
-        builder.MaxAutoPrepare = DefaultMaxAutoPrepare;
+        // Npgsql 11.0.0 can throw a plain Exception on a later read when the database refuses a query while it is
+        // being auto-prepared. That stops the Worker, which gains little from preparing its few background queries.
+        builder.MaxAutoPrepare = roleKind == DatabaseRoleKind.WorkerRuntime ? 0 : DefaultMaxAutoPrepare;
         builder.AutoPrepareMinUsages = DefaultAutoPrepareMinUsages;
         builder.KeepAlive = DefaultKeepaliveSeconds;
         builder.IncludeErrorDetail = false;
