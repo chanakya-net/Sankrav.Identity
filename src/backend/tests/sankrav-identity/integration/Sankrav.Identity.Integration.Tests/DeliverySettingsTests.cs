@@ -4,6 +4,9 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Sankrav.Identity.Admin;
+using Sankrav.Identity.Application.Common.Options;
+using Sankrav.Identity.Domain.Enums;
+using Sankrav.Identity.Infrastructure.Persistence;
 using Sankrav.Identity.Worker.Services;
 using static Sankrav.Identity.Integration.Tests.OperatorAdminTests;
 
@@ -120,6 +123,30 @@ public sealed class DeliverySettingsTests(SharedPostgresFixture fixture)
         await allow.ExecuteNonQueryAsync();
         await WaitForHealthAsync(client, "healthy");
         Assert.Equal(2, worker.SettingVersion);
+    }
+
+    [Fact]
+    public async Task WorkerConnectionReadsAgainAfterRepeatedRefusals()
+    {
+        var db = await fixture.CreateMigratedDatabaseAsync();
+        await using var owner = NpgsqlDataSource.Create(db.DeployerConnectionString);
+        await using var deny = owner.CreateCommand("REVOKE SELECT ON identity_delivery_setting FROM identity_worker_runtime");
+        await using var allow = owner.CreateCommand("GRANT SELECT ON identity_delivery_setting TO identity_worker_runtime");
+        // One connection, so every read reuses the session that was refused.
+        var options = new IdentityPlatformOptions { WorkerDbPoolMaxSize = 1, DatabaseSslMode = "Prefer" };
+        await using var worker = NpgsqlDataSource.Create(
+            ConnectionStringPolicy.ApplyRuntimeBounds(db.WorkerRuntimeConnectionString, DatabaseRoleKind.WorkerRuntime, options));
+        await using var read = worker.CreateCommand("SELECT max(version) FROM public.identity_delivery_setting");
+
+        await deny.ExecuteNonQueryAsync();
+        for (var refusal = 0; refusal < 6; refusal++)
+        {
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => read.ExecuteScalarAsync());
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refused.SqlState);
+        }
+
+        await allow.ExecuteNonQueryAsync();
+        Assert.Equal(1L, await read.ExecuteScalarAsync());
     }
 
     private static async Task WaitForHealthAsync(HttpClient client, string expected)

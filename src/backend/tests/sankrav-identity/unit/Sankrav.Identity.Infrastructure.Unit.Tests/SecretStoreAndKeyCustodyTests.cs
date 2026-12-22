@@ -439,6 +439,7 @@ public sealed class SecretStoreAndKeyCustodyTests : IDisposable
         Assert.Equal(4, workerBuilder.MaxPoolSize);
         Assert.Equal(Npgsql.SslMode.VerifyFull, hostBuilder.SslMode);
         Assert.Equal(ConnectionStringPolicy.DefaultMaxAutoPrepare, hostBuilder.MaxAutoPrepare);
+        Assert.Equal(0, workerBuilder.MaxAutoPrepare);
         Assert.Equal(ConnectionStringPolicy.DefaultAutoPrepareMinUsages, hostBuilder.AutoPrepareMinUsages);
         Assert.Equal(ConnectionStringPolicy.DefaultKeepaliveSeconds, hostBuilder.KeepAlive);
         Assert.False(hostBuilder.IncludeErrorDetail);
