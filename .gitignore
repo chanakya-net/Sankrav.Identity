@@ -17,6 +17,7 @@ coverage/
 .terraform/
 *.tfvars
 *.tfplan
+firewall-import.tf
 *.tfstate
 *.tfstate.*
 
