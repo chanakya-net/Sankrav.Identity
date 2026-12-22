@@ -1,0 +1,153 @@
+"""Move the Identity Dev apps in Azure to a set of tested images. Used by .github/workflows/deploy.yml.
+
+  azure_release.py check images.json     confirm the images and that Azure is ready for a release
+  azure_release.py migrate images.json   run the database migration job with the new image
+  azure_release.py apps images.json      switch the apps and jobs to the new images, then check them
+
+Workflow logs are public, so Azure's own messages are reduced to their error code.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+GROUP = 'Sankrav-dev-Identity'
+SERVER = 'psql-sankrav-identity-dev'
+APPS = {'host': 'ca-id-host-dev', 'worker': 'ca-id-worker-dev'}
+MIGRATE_JOB = 'caj-id-migrate-dev'
+SWITCHES_JOB = 'caj-id-switches-dev'
+IMAGE = r'ghcr\.io/chanakya-net/sankrav-identity-{}@sha256:[0-9a-f]{{64}}'
+PAGES = ('/health/ready', '/.well-known/openid-configuration', '/.well-known/jwks', '/.well-known/event-jwks')
+POLL_SECONDS = 10
+JOB_MINUTES = 35
+APP_MINUTES = 10
+
+
+class ReleaseError(Exception):
+    """A problem to show as one plain sentence."""
+
+
+def az(*arguments):
+    result = subprocess.run(
+        ['az', *arguments, '--only-show-errors', '--output', 'json'], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        code = re.search(r'\((\w+)\)', result.stderr)
+        command = ' '.join(part for part in arguments[:3] if not part.startswith('-'))
+        raise ReleaseError(f'"az {command}" failed ({code[1] if code else "no error code"}).')
+    return json.loads(result.stdout or 'null')
+
+
+def read_images(path):
+    images = json.loads(path.read_text())['initial_images']
+    if set(images) != {'host', 'worker', 'migrations'}:
+        raise ReleaseError('Expected exactly the host, worker and migrations images.')
+    for name, image in images.items():
+        if not re.fullmatch(IMAGE.format(name), image):
+            raise ReleaseError(f'The {name} image is not one of ours pinned by digest.')
+    return images
+
+
+def check(_):
+    state = az('postgres', 'flexible-server', 'show', '-g', GROUP, '-n', SERVER, '--query', 'state')
+    if state != 'Ready':
+        raise ReleaseError(f'PostgreSQL is "{state}". Start it, then run this again.')
+    existing = az('resource', 'list', '-g', GROUP, '--query', "[?starts_with(type, 'Microsoft.App/')].name")
+    missing = {*APPS.values(), MIGRATE_JOB, SWITCHES_JOB} - set(existing)
+    if missing:
+        raise ReleaseError(f'Not in Azure yet: {", ".join(sorted(missing))}. Finish the first deployment in infra/azure/README.md.')
+    print('Images are pinned, PostgreSQL is running, and the apps and jobs exist.')
+
+
+def migrate(images):
+    check(images)
+    set_job_image(MIGRATE_JOB, images)
+    execution = az('containerapp', 'job', 'start', '-g', GROUP, '-n', MIGRATE_JOB, '--query', 'name')
+    print(f'Started migration {execution}.', flush=True)
+
+    def finished():
+        status = az(
+            'containerapp', 'job', 'execution', 'show', '-g', GROUP, '-n', MIGRATE_JOB,
+            '--job-execution-name', execution, '--query', 'properties.status')
+        if status in ('Failed', 'Stopped', 'Degraded'):
+            raise ReleaseError(f'The migration ended as "{status}". The apps were not changed.')
+        return status == 'Succeeded'
+
+    wait_for(finished, JOB_MINUTES, 'The migration did not finish in time. The apps were not changed.')
+    print('The migration succeeded.')
+
+
+def set_job_image(job, images):
+    az('containerapp', 'job', 'update', '-g', GROUP, '-n', job, '--image', images['migrations'], '--query', 'name')
+
+
+def apps(images):
+    # An infrastructure change may have put the previous image back on the migration job.
+    for job in (MIGRATE_JOB, SWITCHES_JOB):
+        set_job_image(job, images)
+    for name, app in APPS.items():
+        before = revision(app)
+        az('containerapp', 'update', '-g', GROUP, '-n', app, '--image', images[name], '--query', 'name')
+        wait_for(
+            lambda app=app, image=images[name], before=before: runs(app, image, before), APP_MINUTES,
+            f'The new {name} did not become healthy. Azure keeps the previous version running if it still works.')
+        print(f'{name} is healthy on the new image.', flush=True)
+    check_pages()
+
+
+def revision(app):
+    return az(
+        'containerapp', 'show', '-g', GROUP, '-n', app, '--query',
+        'properties.{image:template.containers[0].image,latest:latestRevisionName,ready:latestReadyRevisionName}')
+
+
+def runs(app, image, before):
+    now = revision(app)
+    # Right after an update Azure can still name the old revision, which is healthy but is not the new image.
+    replaced = before['image'] == image or now['latest'] != before['latest']
+    return replaced and now['image'] == image and now['latest'] == now['ready']
+
+
+def check_pages():
+    address = az('containerapp', 'show', '-g', GROUP, '-n', APPS['host'], '--query', 'properties.configuration.ingress.fqdn')
+    for page in PAGES:
+        wait_for(lambda page=page: answers(f'https://{address}{page}'), 2, f'{page} does not answer.')
+    print('Host answers on its health, sign-in and key pages.')
+
+
+def answers(url):
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            return response.status == 200
+    except (urllib.error.URLError, TimeoutError):
+        return False
+
+
+def wait_for(condition, minutes, problem):
+    deadline = time.monotonic() + minutes * 60
+    while not condition():
+        if time.monotonic() >= deadline:
+            raise ReleaseError(problem)
+        time.sleep(POLL_SECONDS)
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('command', choices=('check', 'migrate', 'apps'))
+    parser.add_argument('images', type=Path)
+    options = parser.parse_args(arguments)
+    try:
+        images = read_images(options.images)
+        {'check': check, 'migrate': migrate, 'apps': apps}[options.command](images)
+    except ReleaseError as problem:
+        print(f'::error::{problem}')
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

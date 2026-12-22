@@ -41,6 +41,25 @@ These steps create billable resources and change access.
 7. **Event key.** Start the switches job with `register-event-key` and the key's public half, then with `promote-event-key`.
 8. **Apps.** Set the Host and Worker images and apply. Confirm the proxy ranges for `trusted_proxy_cidrs` on the live app.
 
+## Releases
+
+`.github/workflows/deploy.yml` prepares a release after every tested merge to `main`: it plans infrastructure changes and lists the
+new images in the run summary. Nothing changes until the `dev` environment's reviewer approves. After approval it runs the database
+migration, applies the plan, switches the apps to the new images, and checks them. A failed migration leaves the apps alone.
+
+**To go back,** start the workflow by hand with the number of an earlier `main` build from the last 90 days. That changes only the
+images, never the database.
+
+The workflow stays off until these exist in GitHub. Create them in this order:
+
+1. Environment `dev`, with a required reviewer and only the `main` branch allowed.
+2. Secret `AZURE_DEV_TFVARS`: the full text of `envs/dev/terraform.tfvars`. It holds no password, but it does hold personal details.
+   Update it whenever the file changes, or the next plan undoes that change.
+3. Variables `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_STATE_ACCOUNT` and `AZURE_DEPLOY_CLIENT_ID`.
+4. Variable `AZURE_PLAN_CLIENT_ID`, which switches the workflow on. Set it only after the first deployment is finished.
+
+Logs are public, so they show only counts and names. The full plan is in the `tfplans-dev` storage container for 30 days.
+
 ## Logs, traces and alerts
 
 Host and Worker send logs, traces and metrics over OTLP to the address in `otlp_endpoint`, which is New Relic's EU region by
