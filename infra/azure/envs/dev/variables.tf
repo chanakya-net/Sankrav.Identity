@@ -39,9 +39,15 @@ variable "database_administrator" {
 }
 
 variable "container_apps_outbound_ips" {
-  description = "Outbound IPv4 addresses that Azure reports for the jobs and apps. Only these can reach PostgreSQL."
+  description = "Outbound IPv4 addresses that Azure reports for the jobs and apps. They can always reach PostgreSQL."
   type        = set(string)
   default     = []
+}
+
+variable "allow_all_azure_to_database" {
+  description = "Temporary: lets every Azure address reach PostgreSQL until container_apps_outbound_ips is complete. Then set it to false."
+  type        = bool
+  default     = false
 }
 
 variable "initial_images" {
