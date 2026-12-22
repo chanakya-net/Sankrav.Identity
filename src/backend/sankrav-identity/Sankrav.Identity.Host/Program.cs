@@ -107,6 +107,7 @@ public sealed class Program
         OidcMetadataEndpoints.MapOidcMetadata(app);
 
         app.MapControllers();
+        app.MapGet("/", () => Results.LocalRedirect("/Account"));
         app.MapRazorPages().RequireRateLimiting("account-pages");
         _ = app.Services.GetRequiredService<PasswordPolicy>();
     }
