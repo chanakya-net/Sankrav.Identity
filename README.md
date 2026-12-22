@@ -21,7 +21,9 @@ Identity provides three .NET 11 packages for applications integrating with the s
 - **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
 - **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
 
-The package projects currently specify version `1.1.0-preview.9`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been published to a feed.
+The package projects currently specify version `1.1.0-preview.10`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been released.
+
+To release a version, raise it in the three projects and merge. After the build of `main` passes, start the "Release Identity Packages" workflow with the number of that build. It attaches the three packages and `SHA256SUMS` to a GitHub release named `packages-v<version>`. Products keep these files in their own repository, so no feed or login is needed. A released version is never replaced.
 
 ## Run locally
 
