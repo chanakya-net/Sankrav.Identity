@@ -75,6 +75,8 @@ locals {
     Delivery__SmtpSecurity           = "StartTls"
     IdentityPlatform__IssuerUri      = local.issuer
     SecretStore__KeyVaultUri         = module.key_vault.uri
+    # Dev has no private network, so products receive events and sign-out notices on approved public addresses.
+    SessionsEvents__AllowPublicReceivers = "true"
   })
 
   worker_secret_settings = merge(local.telemetry_secret_settings, {

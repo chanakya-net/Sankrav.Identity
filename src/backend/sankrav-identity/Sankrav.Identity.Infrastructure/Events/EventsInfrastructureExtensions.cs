@@ -88,7 +88,9 @@ public static class EventsInfrastructureExtensions
         {
             services.AddHttpClient(EventHttpDispatcher.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
                 .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(sp => new ReceiverTransport(sp.GetRequiredService<NpgsqlDataSource>()).Create());
+                .ConfigurePrimaryHttpMessageHandler(sp => new ReceiverTransport(
+                    sp.GetRequiredService<NpgsqlDataSource>(),
+                    sp.GetRequiredService<IOptions<SessionsEventsOptions>>().Value.AllowPublicReceivers).Create());
             services.AddSingleton<WorkerEventSigningKeyCache>();
             services.AddSingleton<ProductEndpointCache>();
             services.AddSingleton<EventHttpDispatcher>();

@@ -221,7 +221,9 @@ internal static class ServerReview
             {
                 OriginIps = origins.Length > 1 ? routes.ToArray() : []
             };
-            if (!WorkloadTrust.Valid(data, config) || data.ApprovedAddresses.Intersect(data.PublicAddresses).Any())
+            // Apps in one Azure environment share an address, so the host name alone separates a public receiver from the site.
+            if (!WorkloadTrust.Valid(data, config) || (!WorkloadTrust.AllowsPublicReceivers(config)
+                && data.ApprovedAddresses.Intersect(data.PublicAddresses).Any()))
             {
                 return (null, "network");
             }

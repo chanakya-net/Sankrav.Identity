@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Npgsql;
+using Sankrav.Identity.Application.Publishing;
 
 namespace Sankrav.Identity.Publisher;
 
@@ -88,10 +89,14 @@ internal static partial class WorkloadTrust
             && data.PublicOrigins is { Length: > 0 and <= 12 } && data.PublicOrigins.All(o => Origin(o, config))
             && data.PublicOrigins.Distinct(StringComparer.Ordinal).Count() == data.PublicOrigins.Length
             && Origin(data.ReceiverOrigin, config) && !data.PublicOrigins.Contains(data.ReceiverOrigin, StringComparer.Ordinal)
-            && Addresses(data.ApprovedAddresses, config["Publishing:ReceiverNetwork"], true)
-            && Addresses(data.PublicAddresses, config["Publishing:PublicNetwork"], false)
+            && Addresses(data.ApprovedAddresses, config["Publishing:ReceiverNetwork"])
+            && data.ApprovedAddresses.All(ip => ReceiverAddress.IsAllowed(IPAddress.Parse(ip), AllowsPublicReceivers(config)))
+            && Addresses(data.PublicAddresses, config["Publishing:PublicNetwork"])
             && ValidPins(data);
     }
+
+    /// <summary>Worker has the matching setting SessionsEvents:AllowPublicReceivers.</summary>
+    internal static bool AllowsPublicReceivers(IConfiguration config) => config.GetValue("Publishing:AllowPublicReceivers", false);
 
     private static bool ValidPins(Attestation data) =>
         data.OriginIps != null
@@ -104,15 +109,12 @@ internal static partial class WorkloadTrust
         && uri.UserInfo.Length == 0 && uri.IsDefaultPort && value == uri.GetLeftPart(UriPartial.Authority)
         && config["Publishing:Zone"] is { Length: > 2 } zone && uri.Host.EndsWith("." + zone, StringComparison.Ordinal);
 
-    private static bool Addresses(string[] values, string? range, bool receiver) =>
+    private static bool Addresses(string[] values, string? range) =>
         values is { Length: > 0 and <= 32 } && System.Net.IPNetwork.TryParse(range, out var network)
         && values.All(x => IPAddress.TryParse(x, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
-            && network.Contains(ip) && Safe(ip.GetAddressBytes(), receiver));
+            && network.Contains(ip) && Safe(ip.GetAddressBytes()));
 
-    private static bool Safe(byte[] ip, bool receiver)
-    {
-        var privateNetwork = ip[0] == 10 || (ip[0] == 172 && ip[1] is >= 16 and <= 31) || (ip[0] == 192 && ip[1] == 168);
-        return ip[0] is > 0 and < 224 and not 127 && !(ip[0] == 169 && ip[1] == 254)
-            && !(ip[0] == 168 && ip[1] == 63 && ip[2] == 129 && ip[3] == 16) && (!receiver || privateNetwork);
-    }
+    private static bool Safe(byte[] ip) =>
+        ip[0] is > 0 and < 224 and not 127 && !(ip[0] == 169 && ip[1] == 254)
+            && !(ip[0] == 168 && ip[1] == 63 && ip[2] == 129 && ip[3] == 16);
 }

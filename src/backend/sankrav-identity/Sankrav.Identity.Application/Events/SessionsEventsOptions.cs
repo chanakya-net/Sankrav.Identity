@@ -39,6 +39,12 @@ public sealed class SessionsEventsOptions
     public int EventJwksCacheSeconds { get; set; } = 30;
     public string ActiveEventSigningKeyId { get; set; } = "ekid-local-2026-01";
 
+    /// <summary>
+    /// Lets Worker deliver to approved public addresses as well as private ones. Leave it off unless products have no
+    /// private network. Publisher has the matching setting Publishing:AllowPublicReceivers.
+    /// </summary>
+    public bool AllowPublicReceivers { get; set; }
+
     public TimeSpan TombstoneRetention =>
         TimeSpan.FromDays(Math.Max(1, LongestProductRefreshDays) + Math.Max(1, TombstoneBufferDays));
 }
