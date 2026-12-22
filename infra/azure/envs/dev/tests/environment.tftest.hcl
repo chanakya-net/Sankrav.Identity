@@ -43,12 +43,6 @@ mock_provider "azurerm" {
     }
   }
 
-  mock_resource "azurerm_log_analytics_workspace" {
-    defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.OperationalInsights/workspaces/test"
-    }
-  }
-
   mock_resource "azurerm_monitor_action_group" {
     defaults = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.Insights/actionGroups/test"
@@ -128,6 +122,52 @@ run "apps_run_the_requested_images_with_the_public_address_as_issuer" {
       && local.worker_settings.Delivery__ForwardToExternalSinks == "true"
     )
     error_message = "Host and Worker must agree on the issuer, accept the public address and really send email."
+  }
+}
+
+run "telemetry_goes_only_to_the_configured_provider" {
+  command = plan
+
+  variables {
+    otlp_endpoint = "https://otlp.example.com:4318"
+  }
+
+  assert {
+    condition = alltrue([
+      for app in [azurerm_container_app.host[0], azurerm_container_app.worker[0]] : (
+        one([for env in app.template[0].container[0].env : env.value if env.name == "OTEL_EXPORTER_OTLP_ENDPOINT"]) == var.otlp_endpoint
+        && one([for env in app.template[0].container[0].env : env.secret_name if env.name == "OTEL_EXPORTER_OTLP_HEADERS"]) == "otlp-headers"
+        && contains([for secret in app.secret : secret.name], "otlp-headers")
+      )
+    ])
+    error_message = "Host and Worker must send telemetry to the chosen provider and read its key from the vault."
+  }
+
+  assert {
+    condition     = !can(regex("(?m)^\\s*(logs_destination|log_analytics_workspace_id)\\s*=", file("${path.root}/container-apps.tf")))
+    error_message = "Azure must not store app logs, because that is billed separately."
+  }
+}
+
+run "telemetry_address_must_be_a_secure_base_address" {
+  command = plan
+
+  variables {
+    otlp_endpoint = "http://otlp.example.com:4318"
+  }
+
+  expect_failures = [var.otlp_endpoint]
+}
+
+run "vault_access_log_goes_to_the_audit_storage" {
+  command = plan
+
+  assert {
+    condition = (
+      endswith(azurerm_monitor_diagnostic_setting.vault_audit.storage_account_id, "/storageAccounts/${var.audit_storage_account_name}")
+      && one(azurerm_monitor_diagnostic_setting.vault_audit.enabled_log).category == "AuditEvent"
+    )
+    error_message = "Use of the signing keys must stay on record."
   }
 }
 

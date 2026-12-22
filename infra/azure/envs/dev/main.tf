@@ -36,12 +36,13 @@ module "key_vault" {
         "identity--dp-master-key--${var.key_ids.data_protection}",
         "identity--encryption-key--${var.key_ids.encryption}",
         "identity--health-probe",
+        local.telemetry_secret_name,
       ]
     }
     worker = {
       principal_id = azurerm_user_assigned_identity.app["worker"].principal_id
       keys         = var.event_key_ids
-      secrets      = concat(["account-delivery-v1", "identity--health-probe"], local.smtp_secret_names)
+      secrets      = concat(["account-delivery-v1", "identity--health-probe", local.telemetry_secret_name], local.smtp_secret_names)
     }
   }
 }

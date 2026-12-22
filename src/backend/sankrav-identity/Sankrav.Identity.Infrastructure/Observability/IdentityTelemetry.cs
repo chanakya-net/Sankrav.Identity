@@ -128,7 +128,7 @@ public static class IdentityTelemetry
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(options);
 
-        Uri.TryCreate(options.OtlpEndpoint, UriKind.Absolute, out var configured);
+        var configured = ParseEndpoint(options.OtlpEndpoint);
         var shared = configured is not null || EnvironmentEndpoint("OTEL_EXPORTER_OTLP_ENDPOINT") is not null;
         var traces = EnvironmentEndpoint("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
         var metricsEndpoint = EnvironmentEndpoint("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT");
@@ -136,14 +136,9 @@ public static class IdentityTelemetry
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
                 .AddService(
-                    serviceName: $"{ServiceName}.{options.ComponentName}",
+                    serviceName: ServiceNameFor(options),
                     serviceVersion: options.ReleaseVersion)
-                .AddAttributes(
-                [
-                    new KeyValuePair<string, object>("deployment.environment", environment.EnvironmentName),
-                    new KeyValuePair<string, object>("identity.component", options.ComponentName),
-                    new KeyValuePair<string, object>("identity.release", options.ReleaseVersion),
-                ]))
+                .AddAttributes(ResourceAttributes(environment, options)))
             .WithTracing(tracing =>
             {
                 tracing
@@ -177,8 +172,23 @@ public static class IdentityTelemetry
         return services;
     }
 
-    private static Uri? EnvironmentEndpoint(string key) =>
-        Uri.TryCreate(Environment.GetEnvironmentVariable(key), UriKind.Absolute, out var endpoint) ? endpoint : null;
+    internal static string ServiceNameFor(IdentityPlatformOptions options) => $"{ServiceName}.{options.ComponentName}";
+
+    internal static KeyValuePair<string, object>[] ResourceAttributes(IHostEnvironment environment, IdentityPlatformOptions options) =>
+    [
+        new("deployment.environment", DeploymentName(environment, options)),
+        new("identity.component", options.ComponentName),
+        new("identity.release", options.ReleaseVersion),
+    ];
+
+    internal static Uri? EnvironmentEndpoint(string key) => ParseEndpoint(Environment.GetEnvironmentVariable(key));
+
+    internal static Uri? ParseEndpoint(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var endpoint) ? endpoint : null;
+
+    // Azure Dev runs with production settings, so the ASP.NET Core environment alone would label its telemetry "Production".
+    private static string DeploymentName(IHostEnvironment environment, IdentityPlatformOptions options) =>
+        string.IsNullOrWhiteSpace(options.DeploymentName) ? environment.EnvironmentName : options.DeploymentName;
 
     private static void ConfigureEndpoint(OtlpExporterOptions exporter, Uri? configured, Uri? specific, string signal)
     {

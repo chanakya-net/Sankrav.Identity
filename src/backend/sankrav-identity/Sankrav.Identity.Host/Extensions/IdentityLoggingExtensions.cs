@@ -10,7 +10,7 @@ public static class IdentityLoggingExtensions
     public static WebApplicationBuilder AddIdentityLogging(this WebApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Host.UseSerilog((_, services, loggerConfig) =>
+        builder.Host.UseSerilog((context, services, loggerConfig) =>
         {
             var redactor = services.GetService<LogEventRedactor>() ?? new LogEventRedactor(maskPersonalData: true);
             loggerConfig
@@ -18,7 +18,8 @@ public static class IdentityLoggingExtensions
                 .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                 .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
                 .Enrich.FromLogContext()
-                .WriteBounded(CreateConsoleSink(), redactor, 1024);
+                .WriteBounded(CreateConsoleSink(), redactor, 1024)
+                .WriteToOtlp(context.Configuration, context.HostingEnvironment, redactor, 1024);
         });
         return builder;
     }

@@ -6,6 +6,7 @@ public sealed class IdentityPlatformOptions
 
     public string IssuerUri { get; set; } = string.Empty;
     public string ComponentName { get; set; } = "host";
+    public string DeploymentName { get; set; } = string.Empty;
     public string ReleaseVersion { get; set; } = "0.1.0";
     public string ExpectedMigrationId { get; set; } = string.Empty;
     public int ReadinessCacheSeconds { get; set; } = 5;

@@ -10,7 +10,7 @@ public static class WorkerLoggingExtensions
     public static WebApplicationBuilder AddWorkerLogging(this WebApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Host.UseSerilog((_, services, loggerConfig) =>
+        builder.Host.UseSerilog((context, services, loggerConfig) =>
         {
             var redactor = services.GetService<LogEventRedactor>() ?? new LogEventRedactor(maskPersonalData: true);
             var consoleSink = new LoggerConfiguration()
@@ -24,7 +24,8 @@ public static class WorkerLoggingExtensions
                 .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                 .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
                 .Enrich.FromLogContext()
-                .WriteBounded(consoleSink, redactor, 512);
+                .WriteBounded(consoleSink, redactor, 512)
+                .WriteToOtlp(context.Configuration, context.HostingEnvironment, redactor, 512);
         });
 
         return builder;

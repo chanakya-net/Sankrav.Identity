@@ -37,7 +37,6 @@ resource "azurerm_role_definition" "deployer" {
       "Microsoft.Insights/*",
       "Microsoft.KeyVault/vaults/*",
       "Microsoft.ManagedIdentity/userAssignedIdentities/*",
-      "Microsoft.OperationalInsights/workspaces/*",
       "Microsoft.Resources/deployments/*",
       "Microsoft.Resources/subscriptions/resourceGroups/read",
     ]

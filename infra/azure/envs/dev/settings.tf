@@ -15,6 +15,15 @@ locals {
   smtp_secret_names = values(local.smtp_secrets)
   smtp_mount_path   = "/mnt/smtp"
 
+  # Works with any provider that accepts OTLP. To change provider, replace the address and the secret, then restart the apps.
+  telemetry_settings = {
+    IdentityPlatform__DeploymentName = "dev"
+    OTEL_EXPORTER_OTLP_ENDPOINT      = var.otlp_endpoint
+    OTEL_EXPORTER_OTLP_PROTOCOL      = "http/protobuf"
+  }
+  telemetry_secret_name     = "otlp-headers"
+  telemetry_secret_settings = { OTEL_EXPORTER_OTLP_HEADERS = local.telemetry_secret_name }
+
   # Each PostgreSQL role is linked to the Azure identity that uses it, so none has a password.
   database_logins = {
     host     = "identity_host_runtime"
@@ -41,6 +50,7 @@ locals {
 
   host_settings = merge(
     local.common_settings.host,
+    local.telemetry_settings,
     {
       AllowedHosts                           = local.host_name
       Accounts__BreachFile                   = var.blocked_password_file
@@ -55,7 +65,7 @@ locals {
     { for index, cidr in var.trusted_proxy_cidrs : "IdentityPlatform__TrustedProxyCidrs__${index}" => cidr },
   )
 
-  worker_settings = merge(local.common_settings.worker, {
+  worker_settings = merge(local.common_settings.worker, local.telemetry_settings, {
     ConnectionStrings__IdentityDb = local.database_connections.worker
     # The built-in default marks messages as sent without sending them.
     Delivery__ForwardToExternalSinks = "true"
@@ -66,11 +76,11 @@ locals {
     SecretStore__KeyVaultUri         = module.key_vault.uri
   })
 
-  worker_secret_settings = {
+  worker_secret_settings = merge(local.telemetry_secret_settings, {
     Delivery__FromAddress  = local.smtp_secrets.from
     Delivery__SmtpHost     = local.smtp_secrets.host
     Delivery__SmtpUsername = local.smtp_secrets.username
-  }
+  })
 
   job_settings = merge(local.common_settings.migrator, {
     IDENTITY_MIGRATIONS_CONNECTION  = local.database_connections.migrator

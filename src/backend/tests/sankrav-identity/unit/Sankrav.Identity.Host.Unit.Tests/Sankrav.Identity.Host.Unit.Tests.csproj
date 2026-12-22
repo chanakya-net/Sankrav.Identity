@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Sankrav.Identity.Infrastructure.Unit.Tests/OtlpCollector.cs" Link="OtlpCollector.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

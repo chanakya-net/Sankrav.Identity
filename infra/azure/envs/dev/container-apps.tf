@@ -1,9 +1,8 @@
 resource "azurerm_container_app_environment" "identity" {
-  name                       = "cae-sankrav-identity-dev"
-  resource_group_name        = data.azurerm_resource_group.identity.name
-  location                   = var.location
-  logs_destination           = "log-analytics"
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.identity.id
+  # Without a logs destination Azure only streams console output live. The apps send their logs to the OTLP provider.
+  name                = "cae-sankrav-identity-dev"
+  resource_group_name = data.azurerm_resource_group.identity.name
+  location            = var.location
 
   workload_profile {
     name                  = "Consumption"
@@ -28,6 +27,12 @@ resource "azurerm_container_app" "host" {
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.app["host"].id]
+  }
+
+  secret {
+    name                = local.telemetry_secret_name
+    identity            = azurerm_user_assigned_identity.app["host"].id
+    key_vault_secret_id = "${module.key_vault.uri}secrets/${local.telemetry_secret_name}"
   }
 
   ingress {
@@ -58,6 +63,15 @@ resource "azurerm_container_app" "host" {
         content {
           name  = env.key
           value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.telemetry_secret_settings
+
+        content {
+          name        = env.key
+          secret_name = env.value
         }
       }
 
@@ -124,7 +138,7 @@ resource "azurerm_container_app" "worker" {
   }
 
   dynamic "secret" {
-    for_each = toset(local.smtp_secret_names)
+    for_each = toset(concat(local.smtp_secret_names, [local.telemetry_secret_name]))
 
     content {
       name                = secret.value

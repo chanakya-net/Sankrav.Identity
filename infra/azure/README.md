@@ -5,7 +5,7 @@ PostgreSQL runs in Hyderabad (India South Central), because Container Apps is no
 
 | Folder | Contents | Applied by |
 | --- | --- | --- |
-| `bootstrap/` | Resource group, state storage, the two GitHub identities and their permissions | The owner, by hand |
+| `bootstrap/` | Resource group, state and audit storage, the two GitHub identities and their permissions | The owner, by hand |
 | `envs/dev/` | Database, vault, app identities, apps, jobs, alerts and budget | The deployment workflow, after approval |
 | `modules/` | Database and vault building blocks used by `envs/dev` | – |
 
@@ -14,7 +14,8 @@ PostgreSQL runs in Hyderabad (India South Central), because Container Apps is no
 - Each app signs in to PostgreSQL and Key Vault with its own managed identity. Password login is off on the server.
 - GitHub signs in to Azure with short-lived tokens. Only `main` can plan, and only the `dev` environment can deploy.
 - Signing keys are created inside Key Vault and never leave it. The apps ask the vault for each signature.
-- The one remaining password is the SMTP provider's. It is stored only in Key Vault.
+- Two credentials remain, because outside providers need them: the SMTP login and the telemetry key. Both are stored only in
+  Key Vault.
 
 OpenTofu knows the names of vault items but never their values.
 
@@ -28,15 +29,40 @@ These steps create billable resources and change access.
    minutes to activate the owner's access to the state storage.
 2. **Database first.** In `envs/dev/`, apply with `-target=module.database`. This shows early whether Azure has
    capacity for the server size in Hyderabad.
-3. **Everything except the apps.** Apply with `initial_images` left empty.
+3. **Everything except the apps.** Apply with `initial_images` left empty. The owner runs this step, because the deploy
+   identity has no access to the audit storage that the vault's access log is connected to.
 4. **Vault contents.** Create the signing keys as 2048-bit RSA keys and the other items as secrets. The `access` list in
-   `envs/dev/main.tf` names all of them.
+   `envs/dev/main.tf` names all of them. `otlp-headers` holds the provider's header, such as `api-key=<New Relic license key>`.
 5. **Database roles.** Run `scripts/db/link-azure-identities.sql` as the database administrator, with the object IDs from
    the `database_logins` output. The administrator's own address needs a temporary firewall rule.
 6. **Jobs.** Set only `initial_images.migrations` and apply. Add the outbound addresses Azure reports to
    `container_apps_outbound_ips`, apply again, then start the migration job.
 7. **Event key.** Start the switches job with `register-event-key` and the key's public half, then with `promote-event-key`.
 8. **Apps.** Set the Host and Worker images and apply. Confirm the proxy ranges for `trusted_proxy_cidrs` on the live app.
+
+## Logs, traces and alerts
+
+Host and Worker send logs, traces and metrics over OTLP to the address in `otlp_endpoint`, which is New Relic's EU region by
+default. Personal data and credentials are masked before anything leaves the app. Azure stores no app logs.
+
+**To change provider,** set `otlp_endpoint`, replace the `otlp-headers` secret and restart the apps. No code or image changes are
+needed if the provider accepts OTLP over HTTP. Dashboards and alerts must be recreated there.
+
+Azure keeps only what it alone can see:
+
+- Restart and budget alerts, sent to `alert_email`.
+- The Key Vault access log, kept for 90 days in the bootstrap's audit storage account. After the first deployment, confirm that
+  the `insights-logs-auditevent` container appears there.
+
+Job output, and errors from an app that stops before it can send logs, appear only in the live log stream. To see them, run
+`az containerapp logs show --follow` or `az containerapp job logs show --follow` while the app or job runs.
+
+Create these alerts in the provider once logs arrive:
+
+| Service | Alert when a log message contains |
+| --- | --- |
+| `Sankrav.Identity.host` | `Signing key unavailable:`, `retaining non-denied`, `Skipping unreadable non-active signing key`, `retaining verified JWKS set` or `serving partial JWKS set` |
+| `Sankrav.Identity.worker` | `Delivery setting refresh failed`, `Event outbox lag alert`, `Event outbox quarantine alert`, `Event delivery escalated`, `signing_key_unavailable` or `issuer_unconfigured` |
 
 ## Checks without Azure
 
