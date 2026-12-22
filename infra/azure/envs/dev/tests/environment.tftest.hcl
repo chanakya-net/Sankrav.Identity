@@ -169,6 +169,7 @@ run "publisher_adds_nothing_until_it_is_enabled" {
       && !contains(keys(local.host_settings), "SecretStore__ProductVaultUri")
       && !contains(keys(local.worker_settings), "SecretStore__ProductVaultUri")
       && !contains(keys(local.admin_settings), "Publishing__Zone")
+      && !contains(keys(local.admin_settings), "IdentityPlatform__IssuerUri")
       && !contains(keys(local.job_settings), "IDENTITY_DEPLOY_PUBLISHER")
       && length(local.publisher_settings) == 0
     )
@@ -195,6 +196,7 @@ run "publisher_requires_certificates_and_keeps_product_secrets_apart" {
       && local.publisher_settings.IdentityPlatform__UseEntraDatabaseAuth == "true"
       && strcontains(local.publisher_settings.ConnectionStrings__Publisher, "Username=identity_publisher")
       && local.publisher_settings.Publishing__Zone == local.admin_settings.Publishing__Zone
+      && local.publisher_settings.IdentityPlatform__IssuerUri == local.admin_settings.IdentityPlatform__IssuerUri
       && local.job_settings.IDENTITY_DEPLOY_PUBLISHER == "true"
     )
     error_message = "Publisher must ask for certificates, always run, and use its own database login."
