@@ -28,6 +28,10 @@ locals {
     Publishing__AllowPublicReceivers = "true"
     Publishing__PublicNetwork        = "0.0.0.0/0"
     Publishing__ReceiverNetwork      = "0.0.0.0/0"
+    }, var.rehearsal_certificate == null ? {} : {
+    Publishing__RehearsalCertificate = var.rehearsal_certificate
+    # Address of the test copy that scripts/rehearsal starts. It exists only on the machine that runs the tests.
+    Publishing__RehearsalIssuer = "https://accounts.sankrav.test:8443"
   }) : {}
 }
 

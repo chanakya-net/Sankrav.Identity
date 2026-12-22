@@ -140,6 +140,17 @@ variable "product_zone" {
   default     = "sankrav.com"
 }
 
+variable "rehearsal_certificate" {
+  description = "SHA-256 fingerprint of the test service's certificate. Without it, no product can pass its final checks."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.rehearsal_certificate == null ? true : can(regex("^[0-9A-F]{64}$", var.rehearsal_certificate))
+    error_message = "Use the 64 hexadecimal digits in upper case, without colons."
+  }
+}
+
 variable "trusted_proxy_cidrs" {
   description = "Azure proxy ranges in front of Host, Admin and Publisher. Confirm them on the live environment."
   type        = list(string)
