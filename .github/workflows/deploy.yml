@@ -1,0 +1,247 @@
+name: Deploy Identity Dev
+
+# Prepares a release after every tested merge to main, then waits for approval on the "dev" environment.
+# Start it by hand to put the images of an earlier main build back. That never touches the database or the infrastructure.
+on:
+  workflow_run:
+    workflows: [Build and Verify Identity]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Number of the earlier main build whose images should run again (from the build's web address)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  BUILD_RUN: ${{ inputs.build_run_id || github.event.workflow_run.id }}
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  STATE_ACCOUNT: ${{ vars.AZURE_STATE_ACCOUNT }}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  prepare:
+    name: Prepare the release
+    # Stays off until the owner has set the variables, which happens after the approval gate exists.
+    if: >-
+      vars.AZURE_PLAN_CLIENT_ID != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+      images: ${{ steps.images.outputs.images }}
+      plan: ${{ steps.plan.outputs.plan }}
+      plan_sha256: ${{ steps.plan.outputs.sha256 }}
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Confirm the approval gate and the tested build
+        id: build
+        run: |
+          set -euo pipefail
+          # GitHub silently creates a missing environment without any protection, so check before relying on it.
+          gate=$(gh api "repos/$GITHUB_REPOSITORY/environments/dev" --jq 'any(.protection_rules[]; .type == "required_reviewers")')
+          [[ "$gate" == true ]] || {
+            echo "::error::The dev environment has no required reviewer. Nothing will be deployed."; exit 1; }
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]] || { echo "::error::The build number must contain digits only."; exit 1; }
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq '
+            select(.path == ".github/workflows/build.yml" and .event == "push" and .head_branch == "main" and .conclusion == "success")
+            | .head_sha')
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::That is not a successful main build."; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || steps.build.outputs.commit }}
+          persist-credentials: false
+
+      - name: Get the digests of the tested images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: image-digests-${{ steps.build.outputs.commit }}
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+          path: release
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check the images and Azure
+        id: images
+        run: |
+          set -euo pipefail
+          python3 scripts/ops/azure_release.py check release/images.tfvars.json
+          # No registry login here: this fails if Azure could not download an image either.
+          for image in $(jq -r '.initial_images[]' release/images.tfvars.json); do
+            docker buildx imagetools inspect "$image" > /dev/null || { echo "::error::$image is not public."; exit 1; }
+          done
+          echo "images=$(jq -c . release/images.tfvars.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        if: github.event_name == 'workflow_run'
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+
+      - name: Plan infrastructure changes
+        id: plan
+        if: github.event_name == 'workflow_run'
+        working-directory: infra/azure/envs/dev
+        env:
+          DEV_TFVARS: ${{ secrets.AZURE_DEV_TFVARS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEV_TFVARS" > terraform.tfvars
+          tofu init -lockfile=readonly -backend-config="resource_group_name=Sankrav-dev-Identity" \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" > /dev/null
+          # The plan identity can only read, so it takes no lock and skips the refresh, which would need the apps' secret list.
+          # Every release ends by recording the live state, so the stored state is current.
+          status=0
+          tofu plan -lock=false -refresh=false -detailed-exitcode -out=dev.tfplan > "$RUNNER_TEMP/plan.txt" 2>&1 || status=$?
+          name="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          save() {
+            az storage blob upload --only-show-errors --auth-mode login --account-name "$STATE_ACCOUNT" \
+              --container-name tfplans-dev --name "$name.$1" --file "$2" --output none
+          }
+          # Logs are public. The full text stays in private storage.
+          save txt "$RUNNER_TEMP/plan.txt"
+          case "$status" in
+            0) echo "No infrastructure changes." | tee "$RUNNER_TEMP/changes.txt" ;;
+            2)
+              save tfplan dev.tfplan
+              tofu show -json dev.tfplan | jq -r '[.resource_changes[].change.actions] |
+                "Infrastructure: \(map(select(. == ["create"])) | length) to add, " +
+                "\(map(select(. == ["update"])) | length) to change, " +
+                "**\(map(select(index("delete"))) | length) to delete or replace**. Details: tfplans-dev/'"$name"'.txt"' \
+                | tee "$RUNNER_TEMP/changes.txt"
+              { echo "plan=$name.tfplan"; echo "sha256=$(sha256sum dev.tfplan | cut -d' ' -f1)"; } >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::The plan failed. See tfplans-dev/$name.txt in the state storage account."; exit 1 ;;
+          esac
+
+      - name: Describe the release for the approver
+        env:
+          COMMIT: ${{ steps.build.outputs.commit }}
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          {
+            if [[ "$ROLLBACK" == true ]]; then
+              echo "### Put back the images of commit \`$COMMIT\`"
+              echo "The database and infrastructure stay as they are."
+            else
+              echo "### Release commit \`$COMMIT\`"
+              echo "Latest database migration: \`$(jq -r .IdentityPlatform.ExpectedMigrationId \
+                src/backend/sankrav-identity/Sankrav.Identity.Host/appsettings.json)\`"
+              echo
+              cat "$RUNNER_TEMP/changes.txt"
+            fi
+            echo
+            jq -r '.initial_images[] | "- \`\(.)\`"' release/images.tfvars.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to Dev after approval
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: dev
+    concurrency:
+      group: identity-deploy-dev
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+      IMAGES: ${{ needs.prepare.outputs.images }}
+      PLAN: ${{ needs.prepare.outputs.plan }}
+    steps:
+      - name: Refuse a release that is no longer the newest
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id')
+          [[ "$newest" == "$BUILD_RUN" ]] || { echo "::error::A newer main build exists. Approve that release instead."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+
+      - name: Connect to the stored state and fetch the approved plan
+        working-directory: infra/azure/envs/dev
+        env:
+          PLAN_SHA256: ${{ needs.prepare.outputs.plan_sha256 }}
+        run: |
+          set -euo pipefail
+          tofu init -lockfile=readonly -backend-config="resource_group_name=Sankrav-dev-Identity" \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" > /dev/null
+          [[ -n "$PLAN" ]] || exit 0
+          az storage blob download --only-show-errors --auth-mode login --account-name "$STATE_ACCOUNT" \
+            --container-name tfplans-dev --name "$PLAN" --file dev.tfplan --output none
+          echo "$PLAN_SHA256  dev.tfplan" | sha256sum --check --quiet
+
+      - name: Migrate the database
+        if: github.event_name == 'workflow_run'
+        run: |
+          printf '%s' "$IMAGES" > "$RUNNER_TEMP/images.json"
+          python3 scripts/ops/azure_release.py migrate "$RUNNER_TEMP/images.json"
+
+      - name: Apply the approved infrastructure plan
+        if: needs.prepare.outputs.plan != ''
+        working-directory: infra/azure/envs/dev
+        run: |
+          set -euo pipefail
+          # Logs are public, so only resource names and results are shown.
+          tofu apply -json dev.tfplan | jq -r '
+            select(.type == "apply_complete" or .type == "apply_errored") | "\(.type): \(.hook.resource.resource_type)"' || {
+            echo "::error::The infrastructure change failed. Run tofu plan locally for details."; exit 1; }
+
+      - name: Switch the apps to the new images and check them
+        run: |
+          printf '%s' "$IMAGES" > "$RUNNER_TEMP/images.json"
+          python3 scripts/ops/azure_release.py apps "$RUNNER_TEMP/images.json"
+
+      - name: Record the live state for the next plan
+        working-directory: infra/azure/envs/dev
+        env:
+          DEV_TFVARS: ${{ secrets.AZURE_DEV_TFVARS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEV_TFVARS" > terraform.tfvars
+          tofu apply -refresh-only -auto-approve > /dev/null 2>&1 || {
+            echo "::error::The release is live, but recording its state failed. Run tofu apply -refresh-only locally."; exit 1; }
