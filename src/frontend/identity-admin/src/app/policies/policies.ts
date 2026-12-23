@@ -55,6 +55,7 @@ export class SessionPolicy implements OnInit {
   }
 
   openReview(id: string) {
+    if (this.store.busy()) return;
     this.review.set(id);
     this.focus(this.approval);
   }
@@ -71,8 +72,8 @@ export class SessionPolicy implements OnInit {
     const reason = String(data.get('reason') ?? '');
     const password = String(data.get('password') ?? '');
     const code = String(data.get('code') ?? '');
-    form.reset();
+    for (const input of form.querySelectorAll<HTMLInputElement>('[name="password"], [name="code"]')) input.value = '';
     await this.store.approve(id, reason, password, code);
-    this.closeReview();
+    if (!this.store.error()) this.closeReview();
   }
 }

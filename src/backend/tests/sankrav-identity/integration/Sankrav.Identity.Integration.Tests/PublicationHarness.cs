@@ -28,6 +28,10 @@ internal sealed class PublicationHarness(
         await using var db = await source.OpenConnectionAsync();
         var digest = await DigestAsync(draft);
         await DecideAsync(draft, digest, "approve", "applications.approve");
+        if (alreadyChecked)
+        {
+            await RecordEarlierCheckAsync(draft);
+        }
         await DecideAsync(draft, digest, "publish", "applications.publish");
         await ProtectRetryAsync(db);
         await RunAsync(db, "queued");
@@ -67,7 +71,8 @@ internal sealed class PublicationHarness(
     // The state left by a separate check that finished before checks became part of publishing.
     private Task RecordEarlierCheckAsync(Guid draft) => host.SqlAsync($"""
         INSERT INTO identity_registration_verifications(draft_id,candidate_digest,verified_at,verified_by,evidence_ref)
-          SELECT id,digest,now()-interval '1 minute','identity_publisher',digest FROM identity_registration_drafts WHERE id='{draft:D}';
+          SELECT id,digest,now()-interval '1 minute','identity_publisher',digest FROM identity_registration_drafts WHERE id='{draft:D}'
+          ON CONFLICT DO NOTHING;
         UPDATE identity_registration_drafts SET state='verified',evidence_expires=now()+interval '1 hour' WHERE id='{draft:D}';
         """);
 

@@ -33,8 +33,9 @@ export class EventDelivery {
   private readonly focus = focusAfterRender();
   private readonly opener = viewChild('opener', { read: ElementRef<HTMLElement> });
   private readonly retryButton = viewChild('again', { read: ElementRef<HTMLElement> });
-  // An unconfirmed save offers only a retry. Otherwise the form can be opened again.
-  private readonly next = computed(() => this.retryButton() ?? this.opener());
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  // An unconfirmed save offers only a retry, and an unavailable service offers neither button.
+  private readonly next = computed(() => this.retryButton() ?? this.opener() ?? this.heading());
   private readonly field = viewChild<ElementRef<HTMLElement>>('minutes');
   private readonly proof = viewChild<ElementRef<HTMLElement>>('proof');
   readonly draft = signal<{ version: number; value: string } | null>(null);
@@ -97,6 +98,11 @@ export class EventDelivery {
       reason: this.reason().trim(),
     });
     this.focus(this.proof);
+  }
+
+  reload() {
+    this.cancel();
+    this.focus(this.field);
   }
 
   back() {
