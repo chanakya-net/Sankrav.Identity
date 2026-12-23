@@ -173,7 +173,31 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
     public async Task<XElement> DecryptAsync(XElement encryptedElement, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(encryptedElement);
-        var store = services.GetRequiredService<ISecretStore>();
+        using var keys = new MasterKeys(services.GetRequiredService<ISecretStore>());
+        return await DecryptAsync(encryptedElement, keys, token).ConfigureAwait(false);
+    }
+
+    public async Task VerifyKeyRingAsync(IEnumerable<XElement> encryptedKeys, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(encryptedKeys);
+        using var keys = new MasterKeys(services.GetRequiredService<ISecretStore>());
+        foreach (var encrypted in encryptedKeys)
+        {
+            _ = await DecryptAsync(encrypted, keys, token).ConfigureAwait(false);
+        }
+
+        // The active key may not protect a persisted entry yet, especially just after rotation.
+        var id = services.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>().CurrentValue.ActiveDataProtectionKeyId;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new CryptographicException("Active data protection key ID is required.");
+        }
+
+        _ = await keys.GetAsync(id.Trim(), token).ConfigureAwait(false);
+    }
+
+    private async Task<XElement> DecryptAsync(XElement encryptedElement, MasterKeys keys, CancellationToken token)
+    {
         var healthProbe = services.GetRequiredService<KeyRingHealthProbe>();
 
         try
@@ -197,7 +221,7 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
             var plaintext = new byte[ciphertext.Length];
             var aad = Encoding.UTF8.GetBytes($"v1:{keyId.Trim()}");
 
-            var keyBytes = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, keyId.Trim(), token).ConfigureAwait(false);
+            var keyBytes = await keys.GetAsync(keyId.Trim(), token).ConfigureAwait(false);
             try
             {
                 using var aes = new AesGcm(keyBytes, TagBytes);
@@ -206,7 +230,6 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(keyBytes);
                 CryptographicOperations.ZeroMemory(plaintext);
             }
         }
@@ -219,6 +242,34 @@ public sealed class SecretStoreXmlDecryptor(IServiceProvider services) : IXmlDec
         {
             healthProbe.RecordDecryptionFailure();
             throw;
+        }
+    }
+
+    // Each verification owns its buffers, including when a registry notification overlaps the periodic refresh.
+    private sealed class MasterKeys(ISecretStore store) : IDisposable
+    {
+        private readonly Dictionary<string, byte[]> _loaded = [];
+
+        public async ValueTask<byte[]> GetAsync(string id, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!_loaded.TryGetValue(id, out var bytes))
+            {
+                bytes = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, id, token).ConfigureAwait(false);
+                _loaded.Add(id, bytes);
+            }
+
+            return bytes;
+        }
+
+        public void Dispose()
+        {
+            foreach (var bytes in _loaded.Values)
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+
+            _loaded.Clear();
         }
     }
 }

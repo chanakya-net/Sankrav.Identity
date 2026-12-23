@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Azure.Core;
 using Azure.Identity;
 using Azure.Security.KeyVault.Keys;
+using Azure.Security.KeyVault.Keys.Cryptography;
 using ErrorOr;
 using Sankrav.Identity.Domain.Common.Errors;
 
@@ -11,6 +12,9 @@ namespace Sankrav.Identity.Infrastructure.Secrets;
 public sealed class KeyVaultSigningKeys(KeyClient client)
 {
     private const int MinimumKeyBits = 2048;
+    private const int MaxPinnedClients = 16;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<(string Name, string Version), CryptographyClient> _pinned = [];
 
     public static KeyVaultSigningKeys Create(string vaultUri) =>
         new(new KeyClient(new Uri(vaultUri, UriKind.Absolute), new DefaultAzureCredential(), CreateClientOptions()));
@@ -32,9 +36,38 @@ public sealed class KeyVaultSigningKeys(KeyClient client)
                 return Errors.KeyCustody.KeyMaterialInvalid;
             }
 
-            // Pinning the version keeps the published public key and later signatures on the same key pair.
+            // Always validate the latest key above. Only reuse the SDK client for that exact vault, key and version.
+            if (string.IsNullOrWhiteSpace(key.Properties.Version))
+            {
+                return Errors.KeyCustody.KeyMaterialInvalid;
+            }
+
+            var identity = (key.Name, key.Properties.Version);
+            CryptographyClient? pinned;
+            lock (_gate)
+            {
+                _pinned.TryGetValue(identity, out pinned);
+            }
+
+            if (pinned is not null)
+            {
+                return await pinned.CreateRSAAsync(cancellationToken);
+            }
+
+            // CreateRSAAsync fetches public material on first use. Share initialized clients, never disposable RSA handles.
             var cryptography = client.GetCryptographyClient(key.Name, key.Properties.Version);
-            return await cryptography.CreateRSAAsync(cancellationToken);
+            var rsa = await cryptography.CreateRSAAsync(cancellationToken);
+            lock (_gate)
+            {
+                if (_pinned.Count >= MaxPinnedClients)
+                {
+                    _pinned.Clear();
+                }
+
+                _pinned[identity] = cryptography;
+            }
+
+            return rsa;
         }
         catch (Exception ex) when (SecretTransport.IsUnavailable(ex, cancellationToken))
         {
