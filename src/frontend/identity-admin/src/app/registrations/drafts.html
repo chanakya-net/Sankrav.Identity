@@ -1,4 +1,8 @@
-<section *transloco="let t; read: 'publishing'" class="workspace publishing">
+<section
+  *transloco="let t; read: 'publishing'"
+  class="workspace publishing"
+  [class.quiet]="store.index() && !store.setup() && !store.error()"
+>
   <ng-template #failure>
     @if (store.error(); as error) {
       <p role="alert" tabindex="-1" data-publishing-focus>{{ t('error.' + error) }}</p>
@@ -118,6 +122,9 @@
             <summary>
               {{ t('action.' + op.action) }} · {{ t(op.status) }} · {{ op.requestedAt | date: 'medium' }}
             </summary>
+            @if (op.status === 'completed') {
+              <p>{{ t('result.' + op.action) }}</p>
+            }
             <small>{{ t('reference') }} · {{ op.id }}</small>
             <p>{{ op.reason }}</p>
             @if (op.failure) {
@@ -146,17 +153,19 @@
               }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
             /></label>
             <label class="confirm"><input type="checkbox" required />{{ t('confirm') }}</label>
-            <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
-              {{ t('action.' + action) }}
-            </button>
-            <button ibButton type="button" (click)="choice.set(null)">{{ t('back') }}</button>
+            <div class="buttons">
+              <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
+                {{ t('action.' + action) }}
+              </button>
+              <button ibButton type="button" (click)="choice.set(null)">{{ t('back') }}</button>
+            </div>
           </form>
         } @else {
           <div class="buttons">
             @for (action of options(); track action) {
               <button
                 ibButton
-                [variant]="$first ? 'primary' : 'outline'"
+                [variant]="$first && action !== 'return' ? 'primary' : 'outline'"
                 [disabled]="store.busy() || !!store.pending()"
                 (click)="choice.set(action)"
               >
@@ -178,7 +187,9 @@
                 {{ t(current.revision === s.baseRevision + 1 ? 'edit' : 'rollback') }}
               </button>
             }
-            <button ibButton variant="ghost" [disabled]="store.busy()" (click)="store.load()">{{ t('close') }}</button>
+            <button ibButton variant="outline" [disabled]="store.busy()" (click)="store.load()">
+              {{ t('close') }}
+            </button>
           </div>
         }
       } @else {
@@ -191,58 +202,9 @@
           <ng-container *ngTemplateOutlet="failure" />
         }
       }
-    } @else {
-      @if (!index.products.length && !index.items.length) {
-        <h2>{{ t('empty') }}</h2>
-        <p>{{ t('intro') }}</p>
-        <ul>
-          <li>{{ t('preparation') }}</li>
-          <li>{{ t('addresses') }}</li>
-          <li>{{ t('reviewHelp') }}</li>
-        </ul>
-      }
-      @if (session.can('applications.manage')) {
-        @if (index.global) {
-          <button ibButton variant="primary" [disabled]="store.busy() || !!store.pending()" (click)="store.start()">
-            {{ t(index.products.length || index.items.length ? 'create' : 'first') }}
-          </button>
-        }
-        @if (index.products.length) {
-          <details>
-            <summary>{{ t('existing') }}</summary>
-            @for (p of index.products; track p.product) {
-              <button ibButton [disabled]="store.busy()" (click)="store.start(p.product)">{{ p.product }}</button>
-            }
-          </details>
-        }
-      }
-      @if (index.items.length) {
-        <h3>{{ t('continue') }} · {{ t('requests') }}</h3>
-        @for (item of index.items; track item.id) {
-          @if (!item.closed) {
-            <div class="row">
-              <button ibButton variant="outline" [disabled]="store.busy()" (click)="store.load(item.id)">
-                {{ item.displayName || item.clientId || t('untitled') }}
-              </button>
-              <span>{{ t('state.' + item.state) }} · {{ t('revision') }} {{ item.revision }}</span>
-              <small>{{ item.updatedAt | date: 'medium' }}</small>
-            </div>
-          }
-        }
-        @if (index.products.length) {
-          <details>
-            <summary>{{ t('active') }}</summary>
-            @for (item of index.items; track item.id) {
-              @if (item.closed) {
-                <button ibButton [disabled]="store.busy()" (click)="store.load(item.id)">
-                  {{ item.clientId }} · {{ t('revision') }} {{ item.revision }} · {{ t('state.' + item.state) }}
-                </button>
-              }
-            }
-          </details>
-        }
-      }
-      <button ibButton variant="ghost" [disabled]="store.busy()" (click)="store.load()">{{ t('refresh') }}</button>
     }
   }
 </section>
+@if (store.index() && !store.setup()) {
+  <identity-applications-overview />
+}

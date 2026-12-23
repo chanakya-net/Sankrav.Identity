@@ -96,6 +96,9 @@ section {
 section h2 {
   margin: 0;
 }
+section h2 + button.ib-btn {
+  margin-block-start: 12px;
+}
 .hint {
   color: var(--ib-muted);
   font-size: var(--sm);

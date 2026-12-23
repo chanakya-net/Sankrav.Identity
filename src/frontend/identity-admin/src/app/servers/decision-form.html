@@ -78,17 +78,18 @@
         >{{ 'operators.code' | transloco
         }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
       /></label>
-      @if (!store.retry() && !store.terminal()) {
-        <button ibButton type="submit" variant="primary">
+    </fieldset>
+    <div class="buttons">
+      @if (store.retry()) {
+        <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="retry()">
+          {{ t(store.polling() ? 'checkAgain' : 'retryDecision') }}
+        </button>
+      } @else if (!store.terminal()) {
+        <button ibButton type="submit" variant="primary" [disabled]="store.busy()">
           {{ t(approve ? 'confirmApproval' : 'confirmRejection') }}
         </button>
       }
-    </fieldset>
-    @if (store.retry()) {
-      <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="retry()">
-        {{ t(store.polling() ? 'checkAgain' : 'retryDecision') }}
-      </button>
-    }
-    <button ibButton type="button" [disabled]="store.busy()" (click)="done.emit('')">{{ t('back') }}</button>
+      <button ibButton type="button" [disabled]="store.busy()" (click)="done.emit('')">{{ t('back') }}</button>
+    </div>
   </form>
 </ng-container>

@@ -206,9 +206,11 @@
       >{{ 'operators.code' | transloco
       }}<input #code required pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code"
     /></label>
-    <button ibButton [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
-    <button ibButton type="button" variant="outline" (click)="selected.set(null); proposal.set(null)">
-      {{ 'operators.cancel' | transloco }}
-    </button>
+    <div class="buttons">
+      <button ibButton variant="primary" [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
+      <button ibButton type="button" variant="outline" (click)="selected.set(null); proposal.set(null)">
+        {{ 'operators.cancel' | transloco }}
+      </button>
+    </div>
   </form>
 }

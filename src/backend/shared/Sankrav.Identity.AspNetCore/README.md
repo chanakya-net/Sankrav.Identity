@@ -50,3 +50,7 @@ per-event application receipts. Check IdentityRuntimeConnection.EventConfirmatio
 IProductIdentityClient.ApplyReceiptAsync with the original durable receipt after the product commits
 the business change. Retry the same receipt on transient failure, including while the provider is
 still recording delivery. A transport response alone does not prove application.
+
+Set IdentityBindingTrust.RequireEventConfirmation as well when the product cannot work without those
+receipts. The server then refuses a proposed registration whose confirmation is off, so **Check and publish**
+fails in Admin before anything is activated. A registration that is already active stays loaded.

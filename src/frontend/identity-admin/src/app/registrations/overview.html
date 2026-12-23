@@ -1,0 +1,87 @@
+<section *transloco="let t; read: 'publishing'" class="panel">
+  <ng-template #entry let-item>
+    <li class="list-row">
+      <div class="row-main">
+        <button
+          type="button"
+          class="row-open"
+          [disabled]="store.busy()"
+          [attr.aria-describedby]="'entry-' + item.id"
+          (click)="store.load(item.id)"
+        >
+          {{ item.displayName || item.clientId || t('untitled') }}
+        </button>
+        <span class="muted">
+          @if (item.displayName && item.clientId) {
+            {{ item.clientId }} ·
+          }
+          {{ t('revision') }} {{ item.revision }}
+        </span>
+      </div>
+      <div class="row-side" [id]="'entry-' + item.id">
+        <span [class]="'badge ' + item.tone">{{ t('state.' + item.state) }}</span>
+        <time class="muted" [attr.datetime]="item.updatedAt">{{ item.updatedAt | date: 'medium' }}</time>
+      </div>
+      <svg lucideChevronRight [size]="17" aria-hidden="true" />
+    </li>
+  </ng-template>
+  @if (store.index(); as index) {
+    <div class="panel-head">
+      <h2>{{ t(empty() ? 'empty' : 'overview') }}</h2>
+      <div class="buttons">
+        <button ibButton variant="outline" [disabled]="store.busy()" (click)="store.load()">{{ t('refresh') }}</button>
+        @if (index.global && session.can('applications.manage')) {
+          <button ibButton variant="primary" [disabled]="store.busy() || !!store.pending()" (click)="store.start()">
+            {{ t(empty() ? 'first' : 'create') }}
+          </button>
+        }
+      </div>
+    </div>
+    @if (empty()) {
+      <div class="panel-body">
+        <p>{{ t('intro') }}</p>
+        <ul class="points">
+          <li>{{ t('preparation') }}</li>
+          <li>{{ t('addresses') }}</li>
+          <li>{{ t('reviewHelp') }}</li>
+        </ul>
+      </div>
+    } @else {
+      <ul class="list-rows">
+        @for (item of open(); track item.id) {
+          <ng-container *ngTemplateOutlet="entry; context: { $implicit: item }" />
+        } @empty {
+          <li class="list-row muted">{{ t('nothingOpen') }}</li>
+        }
+      </ul>
+      @if (index.products.length) {
+        @if (released().length) {
+          <details>
+            <summary>
+              {{ t('active') }} <span class="muted">{{ released().length }}</span>
+            </summary>
+            <ul class="list-rows">
+              @for (item of released(); track item.id) {
+                <ng-container *ngTemplateOutlet="entry; context: { $implicit: item }" />
+              }
+            </ul>
+          </details>
+        }
+        @if (session.can('applications.manage')) {
+          <details>
+            <summary>
+              {{ t('existing') }}
+            </summary>
+            <div class="panel-body buttons">
+              @for (p of index.products; track p.product) {
+                <button ibButton variant="outline" [disabled]="store.busy()" (click)="store.start(p.product)">
+                  {{ p.product }}
+                </button>
+              }
+            </div>
+          </details>
+        }
+      }
+    }
+  }
+</section>

@@ -18,6 +18,13 @@ public sealed record IdentityBindingTrust(
     public string EventPath { get; init; } = "/internal/identity/events";
     public string BackchannelPath { get; init; } = "/internal/identity/backchannel-logout";
     public bool AllowEventConfirmation { get; init; }
+
+    /// <summary>
+    /// Refuses a proposed registration whose event confirmation is off, so its release stops before activation.
+    /// Requires <see cref="AllowEventConfirmation"/>.
+    /// </summary>
+    public bool RequireEventConfirmation { get; init; }
+
     public bool AllowInvitations { get; init; }
     public string[] RequiredMethods { get; init; } = ["mfa"];
 
@@ -27,7 +34,8 @@ public sealed record IdentityBindingTrust(
             || PublicOrigins.Any(o => !Origin(o) || o == ReceiverOrigin) || string.IsNullOrWhiteSpace(Workload)
             || !IdentityClientOptions.ValidPath(CallbackPath) || !IdentityClientOptions.ValidPath(LogoutReturnPath)
             || !IdentityClientOptions.ValidPath(EventPath) || !IdentityClientOptions.ValidPath(BackchannelPath)
-            || CallbackPath == LogoutReturnPath || EventPath == BackchannelPath)
+            || CallbackPath == LogoutReturnPath || EventPath == BackchannelPath
+            || RequireEventConfirmation && !AllowEventConfirmation)
         {
             throw new ArgumentException("Invalid binding trust or web routes.");
         }
@@ -74,6 +82,8 @@ internal sealed record RuntimeProfile(
             || EventEndpoint != trust.ReceiverOrigin + trust.EventPath
             || BackchannelLogoutUri != trust.ReceiverOrigin + trust.BackchannelPath
             || EventConfirmation && !trust.AllowEventConfirmation
+            // An active registration stays readable. Refusing it would also delay its corrected replacement.
+            || !Active && !EventConfirmation && trust.RequireEventConfirmation
             || Invitations && !trust.AllowInvitations || Versions.Count != (Invitations ? 5 : 4)
             || required.OfType<string>().Any(name => !Versions.ContainsKey(name))
             || Versions.Values.Distinct(StringComparer.Ordinal).Count() != Versions.Count)

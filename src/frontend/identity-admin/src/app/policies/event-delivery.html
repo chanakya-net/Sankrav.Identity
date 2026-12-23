@@ -1,98 +1,107 @@
-<section class="workspace" aria-labelledby="delivery-setting-title">
-  <h2 id="delivery-setting-title">{{ 'eventDelivery.title' | transloco }} · {{ session.current()?.environment }}</h2>
-  <p>{{ 'eventDelivery.effect' | transloco }}</p>
-  @if (store.notice()) {
-    <p role="status">{{ 'eventDelivery.' + store.notice() | transloco }}</p>
-  }
-  @if (store.unavailable()) {
-    <p role="alert">{{ 'eventDelivery.unavailable' | transloco }}</p>
-    <button ibButton (click)="store.refresh()">{{ 'delivery.refresh' | transloco }}</button>
-  } @else if (store.current(); as state) {
-    <p>
-      {{ 'eventDelivery.current' | transloco }}
-      <strong>{{ state.idleFallbackMinutes }} {{ 'eventDelivery.unit' | transloco }}</strong> ·
-      {{ 'eventDelivery.default' | transloco }} {{ state.defaultMinutes }} {{ 'eventDelivery.unit' | transloco }} ·
-      {{ 'eventDelivery.updated' | transloco }} {{ state.changedAt | date: 'medium' }}
-    </p>
-    <p role="status">
-      {{ (state.applied === state.expected ? 'eventDelivery.applied' : 'eventDelivery.applying') | transloco }}
-      {{ 'eventDelivery.count' | transloco: { applied: state.applied, expected: state.expected } }}
-    </p>
-    @for (worker of state.workers; track worker.instance) {
-      @if (!worker.current) {
-        <p>
-          {{ worker.instance }} ·
-          {{ (worker.observedAt ? 'eventDelivery.delayed' : 'eventDelivery.unseen') | transloco }}
-          {{ worker.observedAt | date: 'medium' }}
-        </p>
-      }
+<section class="panel" aria-labelledby="delivery-setting-title">
+  <div class="panel-head">
+    <h2 id="delivery-setting-title">{{ 'eventDelivery.title' | transloco }}</h2>
+    @if (store.current() && !store.unavailable() && !store.pending() && session.can('settings.manage')) {
+      <button #opener ibButton variant="outline" size="sm" [attr.aria-expanded]="open()" (click)="toggle()">
+        {{ (open() ? 'eventDelivery.cancel' : 'eventDelivery.change') | transloco }}
+      </button>
     }
-    @if (session.can('settings.manage') && !store.pending()) {
-      @if (stale()) {
-        <p role="alert">{{ 'eventDelivery.stale' | transloco }}</p>
-        <button ibButton (click)="cancel()">{{ 'eventDelivery.reload' | transloco }}</button>
-      } @else if (review(); as change) {
-        <form (submit)="confirm($event, change)">
-          <h3>{{ 'eventDelivery.review' | transloco }} · {{ state.environment }}</h3>
+  </div>
+  <div class="panel-body">
+    @if (store.notice()) {
+      <p role="status">{{ 'eventDelivery.' + store.notice() | transloco }}</p>
+    }
+    @if (store.unavailable()) {
+      <p role="alert">{{ 'eventDelivery.unavailable' | transloco }}</p>
+      <button ibButton (click)="store.refresh()">{{ 'delivery.refresh' | transloco }}</button>
+    } @else if (store.current(); as state) {
+      <p class="figure">{{ state.idleFallbackMinutes }} {{ 'eventDelivery.unit' | transloco }}</p>
+      <p class="muted">
+        {{ 'eventDelivery.default' | transloco }} {{ state.defaultMinutes }} {{ 'eventDelivery.unit' | transloco }} ·
+        {{ 'eventDelivery.updated' | transloco }} {{ state.changedAt | date: 'medium' }}
+      </p>
+      <p>{{ 'eventDelivery.effect' | transloco }}</p>
+      <p role="status" class="muted">
+        {{ (state.applied === state.expected ? 'eventDelivery.applied' : 'eventDelivery.applying') | transloco }}
+        {{ 'eventDelivery.count' | transloco: { applied: state.applied, expected: state.expected } }}
+      </p>
+      @for (worker of state.workers; track worker.instance) {
+        @if (!worker.current) {
           <p>
-            {{ state.idleFallbackMinutes }} → {{ change.idleFallbackMinutes }} {{ 'eventDelivery.unit' | transloco }}
+            {{ worker.instance }} ·
+            {{ (worker.observedAt ? 'eventDelivery.delayed' : 'eventDelivery.unseen') | transloco }}
+            {{ worker.observedAt | date: 'medium' }}
           </p>
-          <p>{{ 'eventDelivery.reason' | transloco }} · {{ change.reason }}</p>
-          <p>{{ 'eventDelivery.effect' | transloco }}</p>
-          <label
-            >{{ 'operators.password' | transloco
-            }}<input name="password" type="password" required autocomplete="current-password"
-          /></label>
-          <label
-            >{{ 'operators.code' | transloco
-            }}<input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
-          /></label>
-          <div class="buttons">
-            <button ibButton type="button" [disabled]="store.busy()" (click)="cancel()">
-              {{ 'eventDelivery.cancel' | transloco }}
-            </button>
-            <button ibButton variant="primary" type="submit" [disabled]="!ready()">
-              {{ 'eventDelivery.confirm' | transloco }}
+        }
+      }
+      @if (open() && session.can('settings.manage') && !store.pending()) {
+        @if (stale()) {
+          <p role="alert">{{ 'eventDelivery.stale' | transloco }}</p>
+          <button ibButton (click)="cancel()">{{ 'eventDelivery.reload' | transloco }}</button>
+        } @else if (review(); as change) {
+          <form (submit)="confirm($event, change)">
+            <h3>{{ 'eventDelivery.review' | transloco }} · {{ state.environment }}</h3>
+            <p>
+              {{ state.idleFallbackMinutes }} → {{ change.idleFallbackMinutes }} {{ 'eventDelivery.unit' | transloco }}
+            </p>
+            <p>{{ 'eventDelivery.reason' | transloco }} · {{ change.reason }}</p>
+            <p>{{ 'eventDelivery.effect' | transloco }}</p>
+            <label
+              >{{ 'operators.password' | transloco
+              }}<input name="password" type="password" required autocomplete="current-password"
+            /></label>
+            <label
+              >{{ 'operators.code' | transloco
+              }}<input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+            /></label>
+            <div class="buttons">
+              <button ibButton variant="outline" type="button" [disabled]="store.busy()" (click)="review.set(null)">
+                {{ 'eventDelivery.back' | transloco }}
+              </button>
+              <button ibButton variant="primary" type="submit" [disabled]="!ready()">
+                {{ 'eventDelivery.confirm' | transloco }}
+              </button>
+            </div>
+          </form>
+        } @else {
+          <div class="field-row">
+            <label>
+              {{ 'eventDelivery.field' | transloco }} ({{ 'eventDelivery.unit' | transloco }})
+              <input
+                #minutes
+                inputmode="numeric"
+                required
+                aria-describedby="interval-help"
+                [attr.aria-invalid]="!valid()"
+                [value]="value()"
+                (input)="edit(minutes.value)"
+              />
+            </label>
+            <button ibButton variant="outline" (click)="edit(state.defaultMinutes.toString())">
+              {{ 'eventDelivery.restore' | transloco }}
             </button>
           </div>
-        </form>
-      } @else {
-        <label>
-          {{ 'eventDelivery.field' | transloco }} ({{ 'eventDelivery.unit' | transloco }})
-          <input
-            #minutes
-            inputmode="numeric"
-            required
-            aria-describedby="interval-help"
-            [attr.aria-invalid]="!valid()"
-            [value]="value()"
-            (input)="edit(minutes.value)"
-          />
-        </label>
-        <small id="interval-help">{{ 'eventDelivery.range' | transloco }}</small>
-        @if (!valid()) {
-          <p role="alert">{{ 'eventDelivery.invalid' | transloco }}</p>
+          <small id="interval-help" class="muted">{{ 'eventDelivery.range' | transloco }}</small>
+          @if (!valid()) {
+            <p role="alert">{{ 'eventDelivery.invalid' | transloco }}</p>
+          }
+          <label>
+            {{ 'eventDelivery.reason' | transloco }}
+            <input #why maxlength="120" [value]="reason()" (input)="reason.set(why.value)" autocomplete="off" />
+          </label>
+          <small class="muted">{{ 'eventDelivery.reasonHelp' | transloco }}</small>
+          <div class="buttons">
+            <button ibButton variant="primary" [disabled]="!ready()" (click)="prepare()">
+              {{ 'eventDelivery.review' | transloco }}
+            </button>
+          </div>
         }
-        <button ibButton (click)="edit(state.defaultMinutes.toString())">
-          {{ 'eventDelivery.restore' | transloco }}
-        </button>
-        <label>
-          {{ 'eventDelivery.reason' | transloco }}
-          <input #why maxlength="120" [value]="reason()" (input)="reason.set(why.value)" autocomplete="off" />
-        </label>
-        <small>{{ 'eventDelivery.reasonHelp' | transloco }}</small>
-        <div class="buttons">
-          <button ibButton (click)="cancel()">{{ 'eventDelivery.cancel' | transloco }}</button>
-          <button ibButton variant="primary" [disabled]="!ready()" (click)="prepare()">
-            {{ 'eventDelivery.review' | transloco }}
-          </button>
-        </div>
       }
     }
-  }
-  @if (store.pending(); as pending) {
-    <button ibButton [disabled]="store.busy()" (click)="store.save(pending)">
-      {{ 'eventDelivery.retry' | transloco }}
-    </button>
-  }
+    @if (store.pending(); as pending) {
+      <button ibButton [disabled]="store.busy()" (click)="store.save(pending)">
+        {{ 'eventDelivery.retry' | transloco }}
+      </button>
+    }
+  </div>
 </section>

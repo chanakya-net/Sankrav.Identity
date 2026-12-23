@@ -21,7 +21,7 @@ Identity provides three .NET 11 packages for applications integrating with the s
 - **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
 - **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
 
-The package projects currently specify version `1.1.0-preview.10`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been released.
+The package projects currently specify version `1.1.0-preview.11`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been released.
 
 To release a version, raise it in the three projects and merge. After the build of `main` passes, start the "Release Identity Packages" workflow with the number of that build. It attaches the three packages and `SHA256SUMS` to a GitHub release named `packages-v<version>`. Products keep these files in their own repository, so no feed or login is needed. A released version is never replaced.
 
@@ -50,7 +50,7 @@ bash scripts/dev/start-publishing.sh local stop
 
 Customers sign in through a connected application and can manage their account at the Identity host's `/Account` page. Operators sign in to the private console to manage accounts and review application integrations.
 
-To connect an application, open **Applications** in the console and create a draft. The product team must prepare its application adapter, domain and certificate evidence, and receiver endpoints. If its server is not listed, propose it under **Servers** for independent approval. A different operator reviews the application; the authorized operator can then run checks, publish it for testing and activate it after the required checks pass. A fresh local installation contains no connected product or preapproved server.
+To connect an application, open **Applications** in the console and create a draft. The product team must prepare its application adapter, domain and certificate evidence, and receiver endpoints. If its server is not listed, propose it under **Servers** for independent approval. A different operator reviews the application; the authorized operator can then check and publish it in one step, and activate it for testing. A fresh local installation contains no connected product or preapproved server.
 
 After activation, Admin offers a one-time test sign-in with a temporary account. See [Test a new application](infra/azure/README.md#test-a-new-application).
 

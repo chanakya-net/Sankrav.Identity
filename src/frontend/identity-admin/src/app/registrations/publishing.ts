@@ -36,6 +36,11 @@ export interface Product {
   backchannels: string[];
   workload: string;
 }
+export function stateTone(state: string) {
+  if (state === 'live') return 'good';
+  if (['held', 'failed', 'expired'].includes(state)) return 'bad';
+  return state === 'editing' ? '' : 'waiting';
+}
 export interface Item {
   id: string;
   closed: boolean;
@@ -119,7 +124,6 @@ export const grants = {
   approve: 'applications.approve',
   return: 'applications.approve',
   cancel: 'applications.manage',
-  verify: 'applications.validate',
   publish: 'applications.publish',
   activate: 'applications.publish',
   recover: 'applications.emergency',
@@ -138,7 +142,6 @@ export function actionOptions(setup: Setup): Action[] {
     case 'submitted':
       return ['approve', 'return'];
     case 'approved':
-      return ['verify', 'return'];
     case 'verified':
       return ['publish', 'return'];
     case 'published':

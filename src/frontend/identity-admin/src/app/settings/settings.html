@@ -1,0 +1,82 @@
+<section class="panel" aria-labelledby="features-title">
+  <div class="panel-head">
+    <div>
+      <h2 id="features-title">{{ 'featureSettings.title' | transloco }}</h2>
+      <p class="muted">{{ 'rollout.guidance' | transloco }}</p>
+    </div>
+    <button ibButton variant="outline" (click)="refresh.emit()">{{ 'featureSettings.refresh' | transloco }}</button>
+  </div>
+  @for (group of groups(); track group.key) {
+    <h3 class="group" [id]="'group-' + group.key">{{ 'featureSettings.group.' + group.key | transloco }}</h3>
+    <ul class="list-rows" [attr.aria-labelledby]="'group-' + group.key">
+      @for (item of group.items; track item.row.id) {
+        <li class="list-row setting">
+          <div>
+            <h4 [id]="'setting-' + item.row.id">{{ item.row.title }}</h4>
+            <p>{{ item.help ? (item.help | transloco) : item.description }}</p>
+            <p class="muted">
+              {{ 'featureSettings.changedBy' | transloco }} {{ item.row.value }}
+              @if (item.updated) {
+                · {{ item.updated }}
+              }
+            </p>
+          </div>
+          <span [class]="'badge ' + item.tone">
+            {{ (item.on ? 'featureSettings.on' : 'featureSettings.off') | transloco }}
+          </span>
+          <div class="buttons">
+            @if (!item.row.actions?.length) {
+              <span class="muted">{{ 'featureSettings.fixed' | transloco }}</span>
+            } @else if (editable() && !item.row.rollout) {
+              @for (action of item.row.actions; track action) {
+                <button
+                  ibButton
+                  variant="outline"
+                  size="sm"
+                  [attr.aria-describedby]="'setting-' + item.row.id"
+                  (click)="chosen.emit({ action, row: item.row })"
+                >
+                  {{ 'action.' + action | transloco }}
+                </button>
+              }
+            }
+          </div>
+          @if (item.row.rollout; as proposal) {
+            <div class="wide request">
+              <p>
+                <strong>
+                  {{ (proposal.enable ? 'featureSettings.requestOn' : 'featureSettings.requestOff') | transloco }}
+                </strong>
+                <span class="badge waiting">{{ 'rollout.pending' | transloco }}</span>
+              </p>
+              <p>{{ proposal.reason }} · {{ proposal.evidence }}</p>
+              <p class="muted">
+                {{ 'rollout.requested' | transloco }} {{ proposal.proposer }} · {{ proposal.created | date: 'medium' }}
+              </p>
+              @if (item.row.actions?.length === 1 && item.row.actions?.[0] === 'reject') {
+                <p role="status">{{ 'rollout.unavailable' | transloco }}</p>
+              }
+              @if (editable()) {
+                <div class="buttons">
+                  @for (action of item.row.actions; track action) {
+                    <button
+                      ibButton
+                      [variant]="action === 'approve' ? 'primary' : 'outline'"
+                      size="sm"
+                      [attr.aria-describedby]="'setting-' + item.row.id"
+                      (click)="chosen.emit({ action, row: item.row })"
+                    >
+                      {{ 'action.' + action | transloco }}
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  } @empty {
+    <p class="panel-body" role="status">{{ 'featureSettings.empty' | transloco }}</p>
+  }
+</section>

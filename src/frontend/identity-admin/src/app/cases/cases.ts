@@ -1,14 +1,16 @@
 import { CustodyPanel } from './custody-panel';
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
+import { LucideChevronRight } from '@lucide/angular';
 import { Session } from '../core/session';
 import { CasesStore } from './cases.store';
 
 @Component({
   selector: 'identity-cases',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CustodyPanel, TranslocoPipe, IbButtonDirective],
+  imports: [CustodyPanel, DatePipe, TranslocoPipe, IbButtonDirective, LucideChevronRight],
   providers: [CasesStore],
   templateUrl: './cases.html',
 })

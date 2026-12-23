@@ -90,14 +90,16 @@
           } @else {
             <small id="server-hint">{{ t('workloadHelp') }}</small>
           }
-          @if (store.index()?.global) {
-            <button ibButton type="button" variant="outline" [disabled]="!!unsavable()" (click)="openServers()">
-              {{ t('openServers') }}
+          <div class="buttons">
+            @if (store.index()?.global) {
+              <button ibButton type="button" variant="outline" [disabled]="!!unsavable()" (click)="openServers()">
+                {{ t('openServers') }}
+              </button>
+            }
+            <button ibButton variant="outline" [disabled]="!!unsavable()" (click)="refresh()">
+              {{ t('refreshHelp') }}
             </button>
-          }
-          <button ibButton size="sm" variant="ghost" [disabled]="!!unsavable()" (click)="refresh()">
-            {{ t('refreshHelp') }}
-          </button>
+          </div>
         }
         @case (2) {
           <label
@@ -239,11 +241,10 @@
           }
           <h3>{{ t('after') }}</h3>
           <identity-publishing-summary [fields]="f" />
-          <form (submit)="submit($event, why.value)">
+          <form id="review-submission" (submit)="submit($event, why.value)">
             <label>{{ t('change') }}<input #why required maxlength="120" minlength="4" autocomplete="off" /></label>
             <small>{{ t('reasonHelp') }}</small>
             <label class="confirm"><input type="checkbox" required />{{ t('confirm') }}</label>
-            <button ibButton variant="primary" type="submit" [disabled]="!target()">{{ t('submit') }}</button>
           </form>
         }
       }
@@ -261,15 +262,22 @@
           <button ibButton variant="primary" [disabled]="s.step === 1 && !directory()?.length" (click)="move(1)">
             {{ t('next.' + s.step) }}
           </button>
+        } @else {
+          <button ibButton variant="primary" type="submit" form="review-submission" [disabled]="!target()">
+            {{ t('submit') }}
+          </button>
         }
-        <button ibButton variant="ghost" [disabled]="!!unsavable()" (click)="store.exit()">{{ t('exit') }}</button>
+        <button ibButton variant="outline" [disabled]="!!unsavable()" (click)="store.exit()">{{ t('exit') }}</button>
+        @if (!discard()) {
+          <button ibButton variant="ghost" (click)="discard.set(true)">{{ t('discard') }}</button>
+        }
       </div>
       @if (discard()) {
         <p role="alert">{{ t('discardConfirm') }}</p>
-        <button ibButton (click)="store.discard()">{{ t('yesDiscard') }}</button>
-        <button ibButton variant="ghost" (click)="discard.set(false)">{{ t('cancel') }}</button>
-      } @else {
-        <button ibButton size="sm" variant="ghost" (click)="discard.set(true)">{{ t('discard') }}</button>
+        <div class="buttons">
+          <button ibButton (click)="store.discard()">{{ t('yesDiscard') }}</button>
+          <button ibButton variant="ghost" (click)="discard.set(false)">{{ t('cancel') }}</button>
+        </div>
       }
     </fieldset>
   }

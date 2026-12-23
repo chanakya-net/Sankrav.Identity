@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { IbButtonDirective } from '@identity/ui';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { Session } from '../core/session';
@@ -7,7 +8,7 @@ import { AuditStore, type AuditFilter, validFilter } from './audit.store';
 @Component({
   selector: 'identity-audit',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IbButtonDirective, TranslocoPipe],
+  imports: [DatePipe, IbButtonDirective, TranslocoPipe],
   providers: [AuditStore],
   templateUrl: './audit.html',
 })

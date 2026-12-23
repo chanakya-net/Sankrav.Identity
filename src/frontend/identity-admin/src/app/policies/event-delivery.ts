@@ -1,4 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
@@ -19,6 +30,9 @@ export function validMinutes(value: string) {
 export class EventDelivery {
   readonly store = inject(DeliverySettingStore);
   readonly session = inject(Session);
+  readonly open = signal(false);
+  private readonly injector = inject(Injector);
+  private readonly opener = viewChild('opener', { read: ElementRef<HTMLButtonElement> });
   readonly draft = signal<{ version: number; value: string } | null>(null);
   readonly reason = signal('');
   readonly review = signal<ChangeInterval | null>(null);
@@ -57,6 +71,12 @@ export class EventDelivery {
     if (current) this.draft.set({ version: this.draft()?.version ?? current.version, value });
   }
 
+  toggle() {
+    if (this.store.busy()) return;
+    this.cancel();
+    this.open.update((open) => !open);
+  }
+
   cancel() {
     this.review.set(null);
     this.reason.set('');
@@ -81,6 +101,10 @@ export class EventDelivery {
     const data = new FormData(form);
     form.reset();
     await this.store.save(change, { password: String(data.get('password')), code: String(data.get('code')) });
-    if (this.store.notice() === 'saved' || this.store.pending()) this.cancel();
+    if (this.store.notice() !== 'saved' && !this.store.pending()) return;
+    this.cancel();
+    this.open.set(false);
+    // The button is absent while a save is pending, so wait until it is back.
+    afterNextRender(() => this.opener()?.nativeElement.focus(), { injector: this.injector });
   }
 }

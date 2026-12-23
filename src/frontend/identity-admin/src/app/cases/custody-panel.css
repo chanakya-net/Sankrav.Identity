@@ -10,11 +10,6 @@ article {
   border-block-start: var(--line);
   padding-block-start: 12px;
 }
-fieldset {
-  min-width: 0;
-  padding: 0;
-  border: none;
-}
 label:not(.confirm),
 select {
   display: block;

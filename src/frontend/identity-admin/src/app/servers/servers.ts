@@ -54,7 +54,7 @@ export class Servers {
     void this.store.load();
   }
   readonly backToDraft = history.back.bind(history);
-  private focus(selector = 'identity-servers h2') {
+  private focus(selector = 'identity-servers h2[tabindex]') {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
   }
   edit(fields: Fields = empty, server: Server | null = null) {

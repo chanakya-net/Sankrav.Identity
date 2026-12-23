@@ -13,7 +13,6 @@ internal static class RegistrationDrafts
         ["approve"] = "applications.approve",
         ["return"] = "applications.approve",
         ["cancel"] = "applications.manage",
-        ["verify"] = "applications.validate",
         ["publish"] = "applications.publish",
         ["activate"] = "applications.publish",
         ["recover"] = "applications.emergency"
@@ -198,8 +197,7 @@ internal static class RegistrationDrafts
         {
             "approve" => draft.State == "submitted",
             "recover" => draft.Held && draft.State == "published" && actor.Global,
-            "verify" => draft.State is "approved" or "verified",
-            "publish" => draft.State == "verified",
+            "publish" => draft.State is "approved" or "verified",
             "activate" => draft.State == "published",
             _ => false
         };

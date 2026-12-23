@@ -33,24 +33,28 @@ public sealed class RuntimeAdapterTests
         ["identity--status-query--demo"] = new string('q', 44),
     };
 
-    private object Binding(long generation, string issuer = Issuer, string workload = Workload, string? callback = null) => new
+    private object Binding(
+        long generation, string issuer = Issuer, string workload = Workload, string? callback = null, bool confirmation = true)
     {
-        candidateId = _candidate,
-        workload,
-        generation,
-        active = generation > 0,
-        issuer,
-        product = "demo",
-        clientId = "demo-web",
-        redirectUri = callback ?? Public + Trust.CallbackPath,
-        logoutUri = Public + Trust.LogoutReturnPath,
-        eventEndpoint = Receiver + Trust.EventPath,
-        backchannelLogoutUri = Receiver + Trust.BackchannelPath,
-        scopes = new[] { "openid" },
-        invitations = false,
-        eventConfirmation = true,
-        versions = _secrets.ToDictionary(p => p.Key, p => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p.Value))))
-    };
+        return new
+        {
+            candidateId = _candidate,
+            workload,
+            generation,
+            active = generation > 0,
+            issuer,
+            product = "demo",
+            clientId = "demo-web",
+            redirectUri = callback ?? Public + Trust.CallbackPath,
+            logoutUri = Public + Trust.LogoutReturnPath,
+            eventEndpoint = Receiver + Trust.EventPath,
+            backchannelLogoutUri = Receiver + Trust.BackchannelPath,
+            scopes = new[] { "openid" },
+            invitations = false,
+            eventConfirmation = confirmation,
+            versions = _secrets.ToDictionary(p => p.Key, p => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p.Value))))
+        };
+    }
 
     [Fact]
     public async Task UnboundAndPendingStayClosedThenActivateWithoutRestart()
@@ -103,6 +107,38 @@ public sealed class RuntimeAdapterTests
         handler.Corrupt = true;
         await Assert.ThrowsAsync<IdentityClientException>(() => runtime.RefreshAsync(default));
         Assert.Equal(4, Assert.Single(runtime.Active).Generation);
+    }
+
+    [Fact]
+    public async Task RequiredEventConfirmation_RefusesAProposalWithoutItButKeepsAnActiveRegistration()
+    {
+        using var handler = new BindingEndpoint(_secrets) { Profile = Binding(0, confirmation: false) };
+        using var certificate = Certificate();
+        using var optional = CreateRuntime(handler, certificate, new Clock());
+        await optional.RefreshAsync(default);
+        Assert.NotNull(handler.LastAck);
+
+        handler.LastAck = null;
+        using var required = CreateRuntime(handler, certificate, new Clock(), Trust with { RequireEventConfirmation = true });
+        var refused = await Assert.ThrowsAsync<IdentityClientException>(() => required.RefreshAsync(default));
+        Assert.Equal("invalid_response", refused.Code);
+        Assert.Null(handler.LastAck);
+
+        handler.Profile = Binding(0);
+        await required.RefreshAsync(default);
+        Assert.NotNull(handler.LastAck);
+        handler.Profile = Binding(3, confirmation: false);
+        await required.RefreshAsync(default);
+        Assert.False(Assert.Single(required.Active).EventConfirmation);
+    }
+
+    [Fact]
+    public void RequiredEventConfirmation_NeedsSupportForIt()
+    {
+        using var certificate = Certificate();
+        var trust = Trust with { AllowEventConfirmation = false, RequireEventConfirmation = true };
+        Assert.Throws<ArgumentException>(
+            () => new ServiceCollection().AddRuntimeSankravIdentity(trust, certificate, new(["/"], "/", "/")));
     }
 
     [Fact]
@@ -171,11 +207,12 @@ public sealed class RuntimeAdapterTests
     }
 
     // Without the hosted poller, so only the test asks for settings.
-    private static IdentityRuntime CreateRuntime(BindingEndpoint handler, X509Certificate2 certificate, TimeProvider clock)
+    private static IdentityRuntime CreateRuntime(
+        BindingEndpoint handler, X509Certificate2 certificate, TimeProvider clock, IdentityBindingTrust? trust = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(clock);
-        services.AddRuntimeSankravIdentity(Trust, certificate, new(["/"], "/", "/"));
+        services.AddRuntimeSankravIdentity(trust ?? Trust, certificate, new(["/"], "/", "/"));
         services.AddHttpClient("SankravBinding").ConfigurePrimaryHttpMessageHandler(() => handler);
         return services.BuildServiceProvider().GetRequiredService<IdentityRuntime>();
     }
@@ -209,7 +246,7 @@ public sealed class RuntimeAdapterTests
         public bool Down { get; set; }
         public int SecretReads { get; private set; }
         public string? Wait { get; private set; }
-        public string? LastAck { get; private set; }
+        public string? LastAck { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

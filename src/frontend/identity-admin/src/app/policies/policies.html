@@ -1,62 +1,98 @@
 @if (visible()) {
-  <section class="workspace" aria-label="Customer session lifetime policy">
-    <h2>Customer session lifetime policy</h2>
-    @if (store.error()) {
-      <p role="alert">{{ store.error() }}</p>
-    }
-    @if (store.notice()) {
-      <p role="status">{{ store.notice() }}</p>
-    }
-    <button ibButton [disabled]="store.busy()" (click)="store.load()">Refresh effective policy</button>
-    @if (store.effective(); as model) {
-      <p>
-        Maximum absolute customer session lifetime: {{ model.maxAgeHours }} hours · generation {{ model.generation }}
-      </p>
-      <p>
-        Shorter browser, remembered-session and idle deadlines still apply. A previous stricter generation remains
-        binding for existing sessions.
-      </p>
-      @if (session.can('policies.propose')) {
-        <form (submit)="$event.preventDefault(); store.propose(hours.valueAsNumber, reason.value)">
-          <label
-            >Maximum lifetime in hours<input
-              #hours
-              type="number"
-              [min]="model.min"
-              [max]="model.max"
-              [value]="model.maxAgeHours"
-              required
-          /></label>
-          <label>Reason<input #reason minlength="4" maxlength="120" required /></label>
-          <button ibButton variant="primary" type="submit" [disabled]="store.busy()">Propose policy</button>
-        </form>
+  <section *transloco="let t; read: 'sessionPolicy'" class="panel" aria-labelledby="session-policy-title">
+    <div class="panel-head">
+      <h2 id="session-policy-title">{{ t('title') }}</h2>
+      <div class="buttons">
+        <button ibButton size="sm" (click)="store.load()">{{ t('refresh') }}</button>
+        @if (store.effective() && session.can('policies.propose')) {
+          <button
+            #opener
+            ibButton
+            variant="outline"
+            size="sm"
+            [attr.aria-expanded]="open()"
+            (click)="open.set(!open())"
+          >
+            {{ t(open() ? 'cancel' : 'change') }}
+          </button>
+        }
+      </div>
+    </div>
+    <div class="panel-body">
+      @if (store.error()) {
+        <p role="alert">{{ store.error() }}</p>
       }
-      @for (draft of model.items; track draft.id) {
-        <details>
-          <summary>
-            {{ draft.maxAgeHours }} hours · base generation {{ draft.baseGeneration }} ·
-            {{ draft.published ? 'Published' : 'Pending review' }}
-          </summary>
-          <p>{{ draft.reason }}</p>
-          @if (!draft.published && draft.baseGeneration === model.generation && session.can('policies.approve')) {
-            <button ibButton (click)="review.set(draft.id)">Review and approve</button>
-            @if (review() === draft.id) {
-              <form (submit)="approve($event, draft.id)">
-                <p>Tighter limits apply to existing customer sessions at their next authorization or status check.</p>
-                <label>Approval reason<input name="reason" minlength="4" maxlength="120" required /></label>
-                <label
-                  >Password<input name="password" type="password" autocomplete="current-password" required
-                /></label>
-                <label
-                  >Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" required
-                /></label>
-                <label><input type="checkbox" required /> I reviewed the affected population.</label>
-                <button ibButton variant="primary" type="submit" [disabled]="store.busy()">Approve policy</button>
-              </form>
-            }
+      @if (store.notice()) {
+        <p role="status">{{ store.notice() }}</p>
+      }
+      @if (store.effective(); as model) {
+        <p class="figure">
+          @if (model.maxAgeHours % 24 === 0) {
+            {{ t('days', { days: model.maxAgeHours / 24 }) }}
+          } @else {
+            {{ t('hours', { hours: model.maxAgeHours }) }}
           }
-        </details>
+        </p>
+        <p class="muted">
+          {{ t('hours', { hours: model.maxAgeHours }) }} · {{ t('generation') }} {{ model.generation }}
+        </p>
+        <p>{{ t('help') }}</p>
+        @if (open() && session.can('policies.propose')) {
+          <form (submit)="propose($event, hours.valueAsNumber, reason.value)">
+            <label
+              >{{ t('field')
+              }}<input
+                #hours
+                type="number"
+                aria-describedby="hours-help"
+                [min]="model.min"
+                [max]="model.max"
+                [value]="model.maxAgeHours"
+                required
+            /></label>
+            <small id="hours-help" class="muted">{{ t('range', { min: model.min, max: model.max }) }}</small>
+            <label>{{ t('reason') }}<input #reason minlength="4" maxlength="120" required /></label>
+            <div class="buttons">
+              <button ibButton variant="primary" type="submit" [disabled]="store.busy()">{{ t('propose') }}</button>
+            </div>
+          </form>
+        }
+        @for (draft of model.items; track draft.id) {
+          <details>
+            <summary>
+              {{ t('proposal', { hours: draft.maxAgeHours, version: draft.baseGeneration }) }}
+              <span [class]="'badge ' + (draft.published ? 'good' : 'waiting')">
+                {{ t(draft.published ? 'published' : 'pending') }}
+              </span>
+            </summary>
+            <p>{{ draft.reason }}</p>
+            @if (!draft.published && draft.baseGeneration === model.generation && session.can('policies.approve')) {
+              @if (review() === draft.id) {
+                <form (submit)="approve($event, draft.id)">
+                  <p>{{ t('impact') }}</p>
+                  <label>{{ t('approvalReason') }}<input name="reason" minlength="4" maxlength="120" required /></label>
+                  <label
+                    >{{ 'operators.password' | transloco
+                    }}<input name="password" type="password" autocomplete="current-password" required
+                  /></label>
+                  <label
+                    >{{ 'operators.code' | transloco
+                    }}<input name="code" inputmode="numeric" autocomplete="one-time-code" required
+                  /></label>
+                  <label class="confirm"><input type="checkbox" required /> {{ t('affirm') }}</label>
+                  <div class="buttons">
+                    <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
+                      {{ t('approve') }}
+                    </button>
+                  </div>
+                </form>
+              } @else {
+                <button ibButton variant="outline" (click)="review.set(draft.id)">{{ t('review') }}</button>
+              }
+            }
+          </details>
+        }
       }
-    }
+    </div>
   </section>
 }

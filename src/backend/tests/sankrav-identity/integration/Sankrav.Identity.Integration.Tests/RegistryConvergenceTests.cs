@@ -57,7 +57,7 @@ public sealed class RegistryConvergenceTests(SharedPostgresFixture fixture) : ID
         statement.CommandText = """
             INSERT INTO identity_application_operations(
               id,draft_id,action,actor,actor_version,reason,intent_hash,requested_at,expires_at)
-            SELECT gen_random_uuid(),candidate_id,'verify',gen_random_uuid(),gen_random_uuid(),'test','hash',now(),
+            SELECT gen_random_uuid(),candidate_id,'publish',gen_random_uuid(),gen_random_uuid(),'test','hash',now(),
               now()+interval '5 minutes'
             FROM identity_bindings;
             SELECT pg_notify('identity_client_registry_changed','*')

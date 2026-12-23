@@ -1,0 +1,28 @@
+export const featureSettings = {
+  title: 'Features',
+  refresh: 'Refresh',
+  on: 'On',
+  off: 'Off',
+  changedBy: 'Changed by',
+  fixed: 'Can’t be changed here',
+  requestOn: 'Requested change to On',
+  requestOff: 'Requested change to Off',
+  empty: 'No settings are available for your permissions.',
+  group: {
+    signin: 'Customer sign-in',
+    delivery: 'Messages and events',
+    cases: 'Account recovery and closure',
+    emergency: 'Emergency',
+    other: 'Other',
+  },
+  help: {
+    passkeys: 'Lets customers add a passkey and sign in with it.',
+    mfa_enrollment_available: 'Lets customers add an authenticator app to their account.',
+    mfa_customer_mandatory: 'Requires every customer to use an authenticator when signing in.',
+    event_delivery: 'Sends sign-out and account changes to connected products.',
+    sms_delivery: 'Sends verification codes by text message.',
+    recovery_activation: 'Lets approved cases reset a lost authenticator.',
+    closure_processing: 'Lets approved cases close accounts permanently.',
+    client_emergency_disable: 'Blocks sign-in to every connected application while it is on.',
+  },
+};

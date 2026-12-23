@@ -16,11 +16,11 @@ namespace Sankrav.Identity.Integration.Tests;
 public sealed class PublishingBrowserTests(SharedPostgresFixture fixture)
 {
     [Fact(Explicit = true)]
-    public async Task RegistrationResumesAndIndependentOperatorCanQueueVerification()
+    public async Task RegistrationResumesAndIndependentOperatorCanQueueRelease()
     {
         await using var app = await new OperatorAdminTests(fixture).CreateSutAsync();
         await app.SqlAsync("""
-            UPDATE admin.operator_account SET grants=grants || ARRAY['applications.approve','applications.validate']
+            UPDATE admin.operator_account SET grants=grants || ARRAY['applications.approve','applications.publish']
               WHERE name='operator';
             WITH reviewer AS (
               INSERT INTO admin.operator_account(id,name,version,state,grants,product_scopes)

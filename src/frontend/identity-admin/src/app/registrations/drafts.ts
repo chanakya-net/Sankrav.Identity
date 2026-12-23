@@ -13,6 +13,7 @@ import { TranslocoDirective, TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
 import { Session } from '../core/session';
 import { DraftsStore } from './drafts.store';
+import { ApplicationsOverview } from './overview';
 import { ReceiverImpact } from './receiver-impact';
 import { SetupEditor } from './editor';
 import { PublishingSummary } from './summary';
@@ -27,6 +28,7 @@ import { actionOptions, canTestSignIn, stepFor, editableRevision, grants, type A
     TranslocoPipe,
     TranslocoDirective,
     SetupEditor,
+    ApplicationsOverview,
     PublishingSummary,
     ReceiverImpact,
     TestSignIn,

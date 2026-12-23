@@ -68,7 +68,7 @@ internal sealed class ReleaseQueue(IConfiguration config)
         JOIN admin.operator_account b ON b.id=d.approver AND b.version=d.approver_version
           AND b.state='active' AND 'applications.approve'=ANY(b.grants)
         JOIN admin.operator_account c ON c.id=j.actor AND c.version=j.actor_version AND c.state='active'
-          AND (CASE WHEN j.action='verify' THEN 'applications.validate' ELSE 'applications.publish' END)=ANY(c.grants)
+          AND 'applications.publish'=ANY(c.grants)
         LEFT JOIN admin.operator_account e ON e.id=d.release_by AND e.version=d.release_version AND e.state='active'
           AND 'applications.emergency'=ANY(e.grants) AND ('*'=ANY(e.product_scopes) OR d.product=ANY(e.product_scopes))
         LEFT JOIN identity_products p ON p.product=d.product
@@ -86,8 +86,8 @@ internal sealed class ReleaseQueue(IConfiguration config)
           AND ((d.base_revision=0 AND r.client_id IS NULL) OR
             (r.active_revision=d.base_revision AND r.product=d.product AND NOT r.disabled
              AND r.application_id=d.candidate->'Registration'->>'ApplicationId'))
-          AND (j.action='verify' OR d.evidence_expires>clock_timestamp())
-          AND (j.action<>'verify' OR NOT EXISTS(SELECT FROM identity_publication_stage s WHERE s.draft_id=d.id))
+          AND (j.action='publish' OR d.evidence_expires>clock_timestamp())
+          AND (j.action<>'publish' OR NOT EXISTS(SELECT FROM identity_publication_stage s WHERE s.draft_id=d.id))
         FOR UPDATE OF j,w
         """;
 
@@ -161,8 +161,7 @@ internal sealed class ReleaseQueue(IConfiguration config)
             SELECT j.action,j.reason,o.intent_hash FROM identity_application_operations j
             JOIN admin.operator_proof o ON o.operation_id=j.id AND o.consumed IS NOT NULL AND o.expires=j.expires_at
             JOIN admin.session s ON s.id=o.session_id AND s.operator_id=j.actor AND s.version=j.actor_version
-            WHERE j.id=$1 AND o.grant_name=CASE WHEN j.action='verify' THEN 'applications.validate'
-              ELSE 'applications.publish' END
+            WHERE j.id=$1 AND o.grant_name='applications.publish'
             UNION ALL
             SELECT 'approve',d.approval_reason,o.intent_hash FROM identity_registration_drafts d
             JOIN admin.operator_proof o ON o.operation_id=d.approval_operation AND o.consumed IS NOT NULL
@@ -209,7 +208,7 @@ internal sealed class ReleaseQueue(IConfiguration config)
 
     internal static bool Transition(string action, string state) => (action, state) switch
     {
-        ("verify", "submitted" or "verified") or ("publish", "verified") or ("activate", "published") => true,
+        ("publish", "submitted" or "verified") or ("activate", "published") => true,
         _ => false
     };
 

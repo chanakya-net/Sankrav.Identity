@@ -32,7 +32,7 @@ public sealed class PublisherTests(SharedPostgresFixture fixture)
         using var proposer = app.CreateClient(options);
         using var reviewer = app.CreateClient(options);
         await host.SqlAsync("""
-            UPDATE admin.operator_account SET grants=grants||ARRAY['applications.validate','applications.publish'];
+            UPDATE admin.operator_account SET grants=grants||ARRAY['applications.publish'];
             """);
         await RegistryAdminPolicyTests.LoginAsync(proposer, host.Credentials());
         await RegistryAdminPolicyTests.LoginAsync(reviewer, host.Credentials() with { Name = "reviewer" });
@@ -56,7 +56,8 @@ public sealed class PublisherTests(SharedPostgresFixture fixture)
             var harness = new PublicationHarness(host, reviewer, config, source);
             var first = await SubmitAsync(proposer, "one", true, policy);
             await harness.PublishAsync(first);
-            Assert.False(ReleaseQueue.Transition("verify", "published"));
+            Assert.False(ReleaseQueue.Transition("publish", "published"));
+            Assert.False(ReleaseQueue.Transition("verify", "submitted"));
             Assert.False(ReleaseQueue.Transition("activate", "verified"));
             var second = await SubmitAsync(proposer, "two", false, policy);
             await harness.PublishAsync(second);

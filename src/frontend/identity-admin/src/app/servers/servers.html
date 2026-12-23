@@ -44,18 +44,24 @@
             >{{ 'operators.code' | transloco
             }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
           /></label>
-          <button ibButton type="submit" variant="primary">{{ t('action.' + command.action) }}</button>
         </fieldset>
-        @if (store.retry()) {
-          <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="retry(command)">
-            {{ t('retry') }}
-          </button>
-        } @else if (editing()) {
-          <button ibButton type="button" [disabled]="store.busy()" (click)="edit(fields(), changing())">
-            {{ t('edit') }}
-          </button>
-        }
-        <button ibButton type="button" [disabled]="store.busy()" (click)="close()">{{ t('cancel') }}</button>
+        <div class="buttons">
+          @if (store.retry()) {
+            <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="retry(command)">
+              {{ t('retry') }}
+            </button>
+          } @else {
+            <button ibButton type="submit" variant="primary" [disabled]="store.busy()">
+              {{ t('action.' + command.action) }}
+            </button>
+            @if (editing()) {
+              <button ibButton type="button" [disabled]="store.busy()" (click)="edit(fields(), changing())">
+                {{ t('edit') }}
+              </button>
+            }
+          }
+          <button ibButton type="button" [disabled]="store.busy()" (click)="close()">{{ t('cancel') }}</button>
+        </div>
       </form>
     } @else if (editing()) {
       <form
@@ -171,122 +177,134 @@
         </div>
       </form>
     } @else {
-      <h2 tabindex="-1">{{ t(inventory.servers.length ? 'directory' : 'empty') }}</h2>
-      <p>{{ t('intro') }}</p>
-      @if (draft) {
-        <p>{{ t('saved') }}</p>
-      }
-      <div class="buttons">
-        @if (manage && inventory.zone) {
-          <button ibButton variant="primary" [disabled]="store.busy()" (click)="edit()">{{ t('add') }}</button>
-        }
-        <button ibButton variant="outline" [disabled]="store.busy()" (click)="refresh()">{{ t('refresh') }}</button>
-        @if (draft) {
-          <button ibButton (click)="backToDraft()">{{ t('return') }}</button>
-        } @else {
-          <a href="#/applications">{{ t('apps') }}</a>
-        }
-      </div>
-      @if (!inventory.zone) {
-        <p role="alert">{{ t('missingZone') }}</p>
-      }
-      @if (!manage) {
-        <p>{{ t('limited') }}</p>
-      }
       @if (pending().length) {
-        <h3>{{ t('pending') }}</h3>
-        <p>{{ t('timing') }}</p>
-        <p>{{ t('reviewGuide') }}</p>
-        @for (r of pending(); track r.id) {
-          <article>
-            <strong>{{ r.workload }}</strong> · {{ r.owner }}
-            @if (r.change) {
-              <h3>{{ t('change') }}</h3>
-              <p>{{ t('changeImpact') }}</p>
-            } @else if (r.priorVersion) {
-              <h3>{{ t('renew') }}</h3>
-            }
-            <p>{{ t('requestedBy') }} {{ r.requestedBy }} · {{ r.requestedAt | date: 'medium' }}</p>
-            @if (r.seen) {
-              <p>{{ t('seen') }}</p>
-            } @else if (r.check === 'waiting') {
-              <p>{{ t('waiting') }}</p>
-            }
-            @if (r.seen || r.check !== 'waiting') {
-              <p>{{ t('check.' + r.check) }} {{ r.checkedAt | date: 'medium' }}</p>
-            }
-            <dl>
-              <dt>{{ t('publicOrigin') }}</dt>
-              <dd>{{ r.publicOrigin }}</dd>
-              @for (url of r.extraOrigins; track url) {
-                <dd>{{ url }}</dd>
-              }
-              @if (r.publicAddresses.length) {
-                <dd>{{ r.publicAddresses.join(', ') }}</dd>
-              }
-              <dt>{{ t('receiverOrigin') }}</dt>
-              <dd>{{ r.receiverOrigin }}</dd>
-              @if (r.approvedAddresses.length) {
-                <dd>{{ r.approvedAddresses.join(', ') }}</dd>
-              }
-              <dt>{{ t('certificate') }}</dt>
-              <dd>{{ r.certificate }}</dd>
-            </dl>
-            @if (r.reviewing) {
-              <p>{{ t('reviewing') }}</p>
-            } @else {
-              <div class="buttons">
-                @if (reviewer(session.current(), r)) {
-                  <button
-                    ibButton
-                    variant="primary"
-                    [disabled]="!ready(r) || store.busy() || !!store.error()"
-                    (click)="decision.set({ request: r, action: 'approve' })"
-                  >
-                    {{ t('approve') }}
-                  </button>
-                  <button
-                    ibButton
-                    variant="outline"
-                    [disabled]="store.busy() || !!store.error()"
-                    (click)="decision.set({ request: r, action: 'reject' })"
-                  >
-                    {{ t('reject') }}
-                  </button>
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>{{ t('pending') }}</h2>
+              <p class="muted">{{ t('reviewGuide') }} {{ t('timing') }}</p>
+            </div>
+          </div>
+          @for (r of pending(); track r.id) {
+            <article class="list-row">
+              <div class="row-main">
+                <h3>{{ r.workload }}</h3>
+                <p class="muted">{{ r.owner }}</p>
+              </div>
+              <div class="row-side">
+                <span class="badge waiting">{{ t(r.change ? 'change' : r.priorVersion ? 'renew' : 'add') }}</span>
+                <span class="muted"
+                  >{{ t('requestedBy') }} {{ r.requestedBy }} · {{ r.requestedAt | date: 'medium' }}</span
+                >
+              </div>
+              <div class="wide">
+                @if (r.change) {
+                  <p>{{ t('changeImpact') }}</p>
                 }
-                @if (manage) {
-                  <button ibButton size="sm" [disabled]="store.busy()" (click)="withdraw(r)">
-                    {{ t('withdraw') }}
-                  </button>
+                @if (r.seen) {
+                  <p>{{ t('seen') }}</p>
+                } @else if (r.check === 'waiting') {
+                  <p>{{ t('waiting') }}</p>
+                }
+                @if (r.seen || r.check !== 'waiting') {
+                  <p>{{ t('check.' + r.check) }} {{ r.checkedAt | date: 'medium' }}</p>
+                }
+                <dl class="stats pairs">
+                  <div>
+                    <dt>{{ t('publicOrigin') }}</dt>
+                    <dd>{{ r.publicOrigin }}</dd>
+                    @for (url of r.extraOrigins; track url) {
+                      <dd>{{ url }}</dd>
+                    }
+                    @if (r.publicAddresses.length) {
+                      <dd>{{ r.publicAddresses.join(', ') }}</dd>
+                    }
+                  </div>
+                  <div>
+                    <dt>{{ t('receiverOrigin') }}</dt>
+                    <dd>{{ r.receiverOrigin }}</dd>
+                    @if (r.approvedAddresses.length) {
+                      <dd>{{ r.approvedAddresses.join(', ') }}</dd>
+                    }
+                  </div>
+                  <div class="wide">
+                    <dt>{{ t('certificate') }}</dt>
+                    <dd>{{ r.certificate }}</dd>
+                  </div>
+                </dl>
+                @if (r.reviewing) {
+                  <p>{{ t('reviewing') }}</p>
+                } @else {
+                  <div class="buttons">
+                    @if (reviewer(session.current(), r)) {
+                      <button
+                        ibButton
+                        variant="primary"
+                        [disabled]="!ready(r) || store.busy() || !!store.error()"
+                        (click)="decision.set({ request: r, action: 'approve' })"
+                      >
+                        {{ t('approve') }}
+                      </button>
+                      <button
+                        ibButton
+                        variant="outline"
+                        [disabled]="store.busy() || !!store.error()"
+                        (click)="decision.set({ request: r, action: 'reject' })"
+                      >
+                        {{ t('reject') }}
+                      </button>
+                    }
+                    @if (manage) {
+                      <button ibButton variant="outline" [disabled]="store.busy()" (click)="withdraw(r)">
+                        {{ t('withdraw') }}
+                      </button>
+                    }
+                  </div>
                 }
               </div>
-            }
-          </article>
-        }
+            </article>
+          }
+        </section>
       }
-      @if (inventory.servers.length) {
-        <p>{{ t('select') }}</p>
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 tabindex="-1">{{ t(inventory.servers.length ? 'directory' : 'empty') }}</h2>
+            <p class="muted">{{ t('intro') }}</p>
+          </div>
+          <div class="buttons">
+            <button ibButton variant="outline" [disabled]="store.busy()" (click)="refresh()">{{ t('refresh') }}</button>
+            @if (draft) {
+              <button ibButton variant="outline" (click)="backToDraft()">{{ t('return') }}</button>
+            }
+            @if (manage && inventory.zone) {
+              <button ibButton variant="primary" [disabled]="store.busy()" (click)="edit()">{{ t('add') }}</button>
+            }
+          </div>
+        </div>
+        @if (draft || !inventory.zone || !manage) {
+          <div class="panel-body">
+            @if (draft) {
+              <p>{{ t('saved') }}</p>
+            }
+            @if (!inventory.zone) {
+              <p role="alert">{{ t('missingZone') }}</p>
+            }
+            @if (!manage) {
+              <p>{{ t('limited') }}</p>
+            }
+          </div>
+        }
         @for (s of servers(); track s.workload) {
-          <article>
-            <div class="line">
+          <article class="list-row">
+            <div class="row-main">
               <h3>{{ s.workload }}</h3>
-              <strong [class.expired]="s.expired">{{ t(s.expired ? 'expired' : 'approved') }}</strong>
+              <p class="muted">{{ s.owner }} · {{ s.product ? t('assigned') + ' ' + s.product : t('unassigned') }}</p>
             </div>
-            <p>{{ s.owner }} · {{ s.product ? t('assigned') + ' ' + s.product : t('unassigned') }}</p>
-            <p>{{ t(s.expired ? 'expired' : 'expires') }} {{ s.expiresAt | date: 'medium' }}</p>
-            <details>
-              <summary>{{ t('details') }}</summary>
-              <dl>
-                <dt>{{ t('publicOrigin') }}</dt>
-                @for (url of s.origins; track $index) {
-                  <dd>{{ url }}</dd>
-                }
-                <dt>{{ t('receiverOrigin') }}</dt>
-                <dd>{{ s.receiverOrigin }}</dd>
-                <dt>{{ t('certificate') }}</dt>
-                <dd>{{ s.certificate }}</dd>
-              </dl>
-            </details>
+            <div class="row-side">
+              <span [class]="'badge ' + (s.expired ? 'bad' : 'good')">{{ t(s.expired ? 'expired' : 'approved') }}</span>
+              <span class="muted">{{ t(s.expired ? 'expired' : 'expires') }} {{ s.expiresAt | date: 'medium' }}</span>
+            </div>
             @if (manage && inventory.zone && !s.renewing) {
               <div class="buttons">
                 <button ibButton variant="outline" size="sm" [disabled]="store.busy()" (click)="existing(s, 'change')">
@@ -297,34 +315,70 @@
                 </button>
               </div>
             }
+            <details class="wide">
+              <summary>{{ t('details') }}</summary>
+              <dl class="stats pairs">
+                <div>
+                  <dt>{{ t('publicOrigin') }}</dt>
+                  @for (url of s.origins; track $index) {
+                    <dd>{{ url }}</dd>
+                  }
+                </div>
+                <div>
+                  <dt>{{ t('receiverOrigin') }}</dt>
+                  <dd>{{ s.receiverOrigin }}</dd>
+                </div>
+                <div class="wide">
+                  <dt>{{ t('certificate') }}</dt>
+                  <dd>{{ s.certificate }}</dd>
+                </div>
+              </dl>
+            </details>
           </article>
         }
-      } @else if (!pending().length) {
-        <div class="workspace">
-          <h3>{{ t('before') }}</h3>
-          <ol>
-            <li>{{ t('adapter') }}</li>
-            <li>{{ t('routes') }}</li>
-            <li>{{ t('process') }}</li>
-          </ol>
-        </div>
-      }
-      @if (history().length) {
-        <details>
-          <summary>{{ t('history') }}</summary>
-          @for (r of history(); track r.id) {
-            <div class="line">
-              <strong>{{ r.workload }}</strong>
-              <span
-                >{{ t('state.' + r.state) }} · {{ t('requestedBy') }} {{ r.requestedBy }} ·
-                {{ r.requestedAt | date: 'medium' }}</span
-              >
-              @if (r.reviewer) {
-                <span>{{ t('reviewedBy') }} {{ r.reviewer }}</span>
+        @if (!inventory.servers.length && !pending().length) {
+          <div class="panel-body">
+            <h3>{{ t('before') }}</h3>
+            <ol>
+              <li>{{ t('adapter') }}</li>
+              <li>{{ t('routes') }}</li>
+              <li>{{ t('process') }}</li>
+            </ol>
+          </div>
+        }
+        @if (history().length) {
+          <details>
+            <summary>
+              {{ t('history') }} <span class="muted">{{ history().length }}</span>
+            </summary>
+            <ul class="list-rows">
+              @for (r of history(); track r.id) {
+                <li class="list-row">
+                  <div class="row-main">
+                    <strong>{{ r.workload }}</strong>
+                    <p class="muted">
+                      {{ t('requestedBy') }} {{ r.requestedBy }} · {{ r.requestedAt | date: 'medium' }}
+                    </p>
+                  </div>
+                  <div class="row-side">
+                    <span [class]="'badge ' + (r.state === 'approved' ? 'good' : '')">{{ t('state.' + r.state) }}</span>
+                    @if (r.reviewer) {
+                      <span class="muted">{{ t('reviewedBy') }} {{ r.reviewer }}</span>
+                    }
+                  </div>
+                </li>
               }
-            </div>
+            </ul>
+          </details>
+        }
+      </section>
+      @if (!draft) {
+        <p>
+          @if (inventory.servers.length) {
+            {{ t('select') }}
           }
-        </details>
+          <a href="#/applications">{{ t('apps') }}</a>
+        </p>
       }
     }
   } @else if (store.busy()) {
