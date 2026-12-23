@@ -73,7 +73,7 @@ internal sealed partial class PublishingService(
                 await tx.CommitAsync(ct);
             }
             await checks.ProbeAsync(request, evidence, ct);
-            var values = await broker.PrepareAsync(db, request.Candidate, job.Action == "verify", ct);
+            var values = await broker.PrepareAsync(db, request.Candidate, job.Action == "publish", ct);
             var versions = JsonSerializer.Serialize(values);
             await using var transaction = await db.BeginTransactionAsync(ct);
             var current = await queue.LockAndValidateAsync(db, job, ct);
@@ -111,7 +111,7 @@ internal sealed partial class PublishingService(
         cmd.Parameters.AddWithValue(job.Draft);
         cmd.Parameters.AddWithValue(versions);
         cmd.Parameters.AddWithValue(request.Digest);
-        if (job.Action == "verify")
+        if (job.Action == "publish")
         {
             cmd.CommandText = """
                 INSERT INTO identity_bindings(candidate_id,client_id,workload,versions)
@@ -133,7 +133,8 @@ internal sealed partial class PublishingService(
         }
         if (!await checks.ReadersAsync(db, request, versions, ct))
         {
-            return "Waiting for the workload and Identity readers. Check adapter connectivity and credential access.";
+            return "Waiting for the server and Identity to confirm the credentials. "
+                + "Check that the server is running and accepts the reviewed sign-in options.";
         }
         evidence.Add(new("Credentials", true, "Workload and Identity readers confirmed the reviewed credentials."));
         if (job.Action == "activate")
@@ -148,15 +149,14 @@ internal sealed partial class PublishingService(
             await Activation.ApplyAsync(db, request, versions, ct);
             return null;
         }
-        cmd.CommandText = job.Action switch
+        // Record the passed checks and lock the version together, so neither can exist without the other.
+        foreach (var sql in new[] { VerifySql, StageSql })
         {
-            "verify" => VerifySql,
-            "publish" => StageSql,
-            _ => throw new Blocked("Unknown action.")
-        };
-        if (await cmd.ExecuteNonQueryAsync(ct) < 1)
-        {
-            throw new Blocked("Staged credential versions changed. Submit a new revision.");
+            cmd.CommandText = sql;
+            if (await cmd.ExecuteNonQueryAsync(ct) < 1)
+            {
+                throw new Blocked("Staged credential versions changed. Submit a new revision.");
+            }
         }
         return null;
     }
@@ -238,7 +238,7 @@ internal sealed partial class PublishingService(
             SELECT p.name FROM identity_provisioning p WHERE p.recorded_at < now()-interval '2 minutes'
               AND NOT EXISTS (
                 SELECT FROM identity_application_operations j JOIN identity_registration_drafts d ON j.draft_id=d.id
-                WHERE j.action='verify' AND j.status IN ('queued','running') AND j.expires_at>clock_timestamp()
+                WHERE j.action='publish' AND j.status IN ('queued','running') AND j.expires_at>clock_timestamp()
                   AND d.candidate->>'Workload'=p.workload AND d.cancelled_at IS NULL)
               AND NOT EXISTS (SELECT FROM identity_effective_credentials e WHERE e.name=p.name)
               AND NOT EXISTS (SELECT FROM identity_bindings b WHERE b.versions ? p.name) LIMIT 64

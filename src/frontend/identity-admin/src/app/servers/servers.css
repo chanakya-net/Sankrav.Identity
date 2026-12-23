@@ -1,43 +1,21 @@
 :host {
   display: block;
-  max-width: 760px;
   overflow-wrap: anywhere;
 }
-article,
 .workspace {
-  max-width: none;
-  border: var(--line);
-  border-radius: var(--ib-radius-md);
   padding: clamp(14px, 3vw, 24px);
   margin-block: 16px;
 }
-.line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-.line strong {
-  color: var(--ib-primary-ink);
-}
-p,
-li,
-details,
-.line {
+form p,
+ol li {
   margin-block: 8px;
 }
 ol {
   padding-inline-start: 20px;
   list-style: decimal;
 }
-fieldset {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-label:not(.confirm),
-dt {
+form label:not(.confirm),
+form dt {
   display: block;
   font-weight: 600;
   margin-block-start: 16px;
@@ -49,17 +27,13 @@ small {
   display: block;
   margin-block-end: 18px;
 }
-summary,
 a {
   color: var(--ib-primary-ink);
   font-weight: 600;
   cursor: pointer;
   padding-block: 8px;
-}
-a {
   text-decoration: underline;
 }
-.line .expired,
 label:has([aria-invalid='true']) + small {
   color: var(--ib-danger-fg);
 }

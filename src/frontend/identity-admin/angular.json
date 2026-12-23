@@ -35,7 +35,8 @@
               "../shared/ui/styles/ib-controls.css",
               "../shared/ui/styles/ib-segmented.css",
               "src/admin.css",
-              "src/responsive.css"
+              "src/responsive.css",
+              "src/panel.css"
             ],
             "sourceMap": false,
             "extractLicenses": true,

@@ -28,7 +28,7 @@ internal sealed class PublicationHarness(
         await using var db = await source.OpenConnectionAsync();
         var digest = await DigestAsync(draft);
         await DecideAsync(draft, digest, "approve", "applications.approve");
-        await DecideAsync(draft, digest, "verify", "applications.validate");
+        await DecideAsync(draft, digest, "publish", "applications.publish");
         await ProtectRetryAsync(db);
         await RunAsync(db, "queued");
         var http = new DefaultHttpContext();
@@ -48,8 +48,7 @@ internal sealed class PublicationHarness(
             UPDATE identity_application_operations SET retry_at=now() WHERE draft_id='{draft:D}';
             """);
         await RunAsync(db, "completed");
-        await DecideAsync(draft, digest, "publish", "applications.publish");
-        await RunAsync(db, "completed");
+        await CheckLockedVersionAsync(db, draft);
         cmd.CommandText = """
             SELECT count(*) FROM identity_client_registrations r JOIN identity_registration_drafts d ON d.client_id=r.client_id
             WHERE d.id=$1
@@ -59,6 +58,17 @@ internal sealed class PublicationHarness(
         await ActivateWhileServerWaitsAsync(db, draft, versions);
         await CheckActivationAsync(db, draft, versions);
         await CheckTestOpensApplicationAsync(db, draft);
+    }
+
+    private static async Task CheckLockedVersionAsync(NpgsqlConnection db, Guid draft)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT d.state||'|'||(d.evidence_expires>now())::text||'|'||(v.candidate_digest=s.digest)::text
+            FROM identity_registration_drafts d JOIN identity_registration_verifications v ON v.draft_id=d.id
+            JOIN identity_publication_stage s ON s.draft_id=d.id WHERE d.id=$1
+            """, db);
+        cmd.Parameters.AddWithValue(draft);
+        Assert.Equal("published|true|true", await cmd.ExecuteScalarAsync());
     }
 
     private async Task CheckActivationAsync(NpgsqlConnection db, Guid draft, Dictionary<string, string> versions)
@@ -209,7 +219,7 @@ internal sealed class PublicationHarness(
     {
         var digest = await DigestAsync(draft);
         await DecideAsync(draft, digest, "approve", "applications.approve");
-        await DecideAsync(draft, digest, "verify", "applications.validate");
+        await DecideAsync(draft, digest, "publish", "applications.publish");
         await host.SqlAsync("UPDATE admin.operator_account SET version=gen_random_uuid() WHERE name='reviewer'");
         await using var db = await source.OpenConnectionAsync();
         await RunAsync(db, "failed");

@@ -1,4 +1,4 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { EventDelivery } from '../policies/event-delivery';
 import { Audit } from '../operations/audit';
 import { Delivery } from '../operations/delivery';
@@ -22,17 +22,18 @@ import { Session } from '../core/session';
 import { RecordsStore } from './records.store';
 import { RegistrationDrafts } from '../registrations/drafts';
 import { SessionPolicy } from '../policies/policies';
+import { Settings } from '../settings/settings';
 
 @Component({
   selector: 'identity-records',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe,
-    NgTemplateOutlet,
     IbButtonDirective,
     TranslocoPipe,
     RegistrationDrafts,
     SessionPolicy,
+    Settings,
     EventDelivery,
     Audit,
     Delivery,

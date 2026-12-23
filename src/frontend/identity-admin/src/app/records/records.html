@@ -1,18 +1,3 @@
-<ng-template #rollout let-row>
-  @if (row.rollout; as proposal) {
-    <p>
-      <strong>{{ (proposal.enable ? 'rollout.enable' : 'rollout.disable') | transloco }}</strong>
-    </p>
-    <p>{{ 'rollout.requested' | transloco }} {{ proposal.proposer }} · {{ proposal.created | date: 'medium' }}</p>
-    <p>{{ proposal.reason }} · {{ proposal.evidence }}</p>
-    @if (row.actions.length === 1 && row.actions[0] === 'reject') {
-      <p role="status">{{ 'rollout.unavailable' | transloco }}</p>
-    }
-  }
-</ng-template>
-@if (area().key === 'settings' && global() && !edit()) {
-  <identity-event-delivery />
-}
 @if (area().key === 'audit') {
   <identity-audit />
 }
@@ -32,32 +17,10 @@
   <button ibButton (click)="load()">Retry</button>
 } @else {
   @switch (area().key) {
-    @case ('keys') {
-      <p>
-        Store the private key in the secure key store before registering it. Wait at least 24 hours before activating a
-        new key. The sign-in service must verify it first. Never paste private key material here.
-      </p>
-      @if (allowed()) {
-        <div class="buttons">
-          <button ibButton (click)="prepare('register-next')">Register sign-in key</button>
-          <button ibButton (click)="prepare('register-next', undefined, 'event')">Register event key</button>
-        </div>
-      }
-    }
     @case ('applications') {
       @if (!edit()) {
         <identity-registration-drafts />
       }
-    }
-    @case ('settings') {
-      <p>{{ 'rollout.guidance' | transloco }}</p>
-      <p>Select a setting to see what it controls and whether you can change it.</p>
-    }
-    @case ('events') {
-      <p>
-        Pause or resume delivery by product or logout client. Replay up to 500 consecutive delivered or quarantined
-        events.
-      </p>
     }
   }
   @if (edit(); as cmd) {
@@ -69,7 +32,16 @@
       @if (row(); as target) {
         <p>{{ target.value }} · {{ target.status }}</p>
         <p>{{ target.detail }}</p>
-        <ng-container *ngTemplateOutlet="rollout; context: { $implicit: target }" />
+        @if (target.rollout; as proposal) {
+          <p>
+            <strong>{{ (proposal.enable ? 'rollout.enable' : 'rollout.disable') | transloco }}</strong>
+          </p>
+          <p>{{ 'rollout.requested' | transloco }} {{ proposal.proposer }} · {{ proposal.created | date: 'medium' }}</p>
+          <p>{{ proposal.reason }} · {{ proposal.evidence }}</p>
+          @if (target.actions?.length === 1 && target.actions?.[0] === 'reject') {
+            <p role="status">{{ 'rollout.unavailable' | transloco }}</p>
+          }
+        }
         @if (target.id === 'mfa_customer_mandatory' && (cmd.action === 'request-on' || target.rollout?.enable)) {
           <p>{{ 'rollout.mfa' | transloco }}</p>
         }
@@ -172,8 +144,34 @@
         </button>
       </div>
     </section>
+  } @else if (area().key === 'settings') {
+    <identity-settings
+      [rows]="store.page.items()"
+      [editable]="allowed() && !store.pending()"
+      (chosen)="prepare($event.action, $event.row)"
+      (refresh)="load()"
+    />
   } @else if (area().key !== 'applications' || store.page.items().length) {
-    <section class="other">
+    <section class="other" aria-labelledby="records-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="records-title">{{ 'records.title.' + area().key | transloco }}</h2>
+          @if (area().key === 'keys' || area().key === 'events') {
+            <p class="muted">{{ 'records.help.' + area().key | transloco }}</p>
+          }
+        </div>
+        <div class="buttons">
+          <button ibButton variant="outline" (click)="load()">{{ 'records.refresh' | transloco }}</button>
+          @if (area().key === 'keys' && allowed()) {
+            <button ibButton variant="outline" (click)="prepare('register-next', undefined, 'event')">
+              {{ 'records.registerEvent' | transloco }}
+            </button>
+            <button ibButton variant="primary" (click)="prepare('register-next')">
+              {{ 'records.registerSignIn' | transloco }}
+            </button>
+          }
+        </div>
+      </div>
       <div class="titles">
         @for (head of area().headers; track head) {
           <strong>{{ head }}</strong>
@@ -184,15 +182,9 @@
           <summary>
             <span>{{ row.title }}</span
             ><span>{{ row.value }}</span
-            ><span
-              >{{ row.status }}
-              @if (row.rollout) {
-                · {{ 'rollout.pending' | transloco }}
-              }
-            </span>
+            ><span>{{ row.status }} </span>
           </summary>
           <p>{{ row.detail }}</p>
-          <ng-container *ngTemplateOutlet="rollout; context: { $implicit: row }" />
           @if (row.invitationDays) {
             <p>{{ 'invitationLimit.current' | transloco }} · {{ row.invitationDays }}</p>
             @if (row.invitationHistory?.length) {
@@ -203,9 +195,6 @@
                 }
               </ul>
             }
-          }
-          @if (area().key === 'settings' && !row.actions?.length) {
-            <p>This setting can’t be changed in the console.</p>
           }
           @if (allowed() && !store.pending()) {
             <div class="buttons">
@@ -228,11 +217,15 @@
       @if (store.page().next; as cursor) {
         <button ibButton (click)="next(cursor)">Next</button>
       }
-      <button ibButton variant="ghost" (click)="load()">Refresh</button>
     </div>
   }
 }
 
-@if (area().key === 'settings') {
-  <identity-session-policy />
+@if (area().key === 'settings' && !edit()) {
+  <div class="panels">
+    @if (global()) {
+      <identity-event-delivery />
+    }
+    <identity-session-policy />
+  </div>
 }

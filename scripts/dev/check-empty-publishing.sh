@@ -50,7 +50,7 @@ DO $$ BEGIN RAISE EXCEPTION 'Registry is not pristine. No data was changed.'; EN
 \endif
 SELECT count(*) AS independent_operators FROM admin.operator_account o JOIN admin.operator_factor f ON o.id=f.operator_id
 WHERE o.state='active' AND '*'=ANY(o.product_scopes) AND ARRAY['applications.manage','applications.approve',
-    'applications.validate','applications.publish']::text[] <@ o.grants;
+    'applications.publish']::text[] <@ o.grants;
 SELECT count(*) AS audit_entries FROM admin.audit;
 SELECT kind,count(*) AS serving FROM identity_registry_observations WHERE observed_at>now()-interval '30 seconds' GROUP BY kind;
 SELECT idle_fallback_minutes FROM identity_delivery_setting ORDER BY version DESC LIMIT 1;

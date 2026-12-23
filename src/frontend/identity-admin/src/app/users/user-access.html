@@ -168,16 +168,16 @@
                   <input #confirm [value]="confirmation()" (input)="confirmation.set(confirm.value)" autocomplete="off"
                 /></label>
               }
+              <label
+                >{{ 'operators.password' | transloco }}
+                <input #proofPassword type="password" autocomplete="current-password" required />
+              </label>
+              <label
+                >{{ 'operators.code' | transloco }}
+                <input #proofCode inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required />
+              </label>
               <div class="buttons">
                 <button ibButton (click)="clear()">Cancel</button>
-                <label
-                  >{{ 'operators.password' | transloco }}
-                  <input #proofPassword type="password" autocomplete="current-password" required />
-                </label>
-                <label
-                  >{{ 'operators.code' | transloco }}
-                  <input #proofCode inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required />
-                </label>
                 <button
                   ibButton
                   [disabled]="!valid()"

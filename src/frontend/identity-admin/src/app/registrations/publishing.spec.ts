@@ -121,6 +121,10 @@ describe('Publishing actions', () => {
     expect(actionOptions(proposed)).toEqual(['cancel']);
     const review = { ...proposed, mine: false };
     expect(actionOptions(review)).toEqual(['approve', 'return']);
+    for (const state of ['approved', 'verified']) {
+      const checked = { ...review, review: { decision: { ...decision, state }, operations: [] } };
+      expect(actionOptions(checked)).toEqual(['publish', 'return']);
+    }
     const ready = { ...review, review: { decision: { ...decision, state: 'published' }, operations: [] } };
     expect(actionOptions(ready)).toEqual(['activate', 'return']);
     expect(stepFor(ready)).toBe(8);

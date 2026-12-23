@@ -1,118 +1,224 @@
-<section class="workspace">
-  <h2>{{ 'delivery.overview' | transloco }}</h2>
-  <button ibButton type="button" [disabled]="store.busy()" (click)="store.loadSummary()">
-    {{ 'delivery.refresh' | transloco }}
-  </button>
-  @if (store.problem()) {
-    <p role="alert">{{ 'delivery.unavailable' | transloco }}</p>
-  }
-  @if (store.summary(); as summary) {
-    @if (stale()) {
-      <p role="status">{{ 'delivery.stale' | transloco }}</p>
-    }
-    <dl>
-      <dt>{{ 'delivery.pending' | transloco }}</dt>
-      <dd>{{ summary.pending }}</dd>
-      <dt>{{ 'delivery.quarantined' | transloco }}</dt>
-      <dd>{{ summary.quarantined }}</dd>
-      <dt>{{ 'delivery.oldestPending' | transloco }}</dt>
-      <dd>{{ summary.oldestPending || '—' }}</dd>
-      <dt>{{ 'delivery.oldestCase' | transloco }}</dt>
-      <dd>{{ summary.oldestCase || '—' }}</dd>
-      <dt>{{ 'delivery.observed' | transloco }}</dt>
-      <dd>{{ summary.observed }} · {{ summary.source }} · {{ summary.environment }}</dd>
-    </dl>
-    <h3>{{ 'delivery.telemetry' | transloco }}</h3>
-    @if (sample(); as snapshot) {
-      <p>{{ snapshot.observed }} · {{ snapshot.windowSeconds }} s</p>
-      <dl>
-        @for (metric of metrics; track metric) {
-          <dt>{{ 'delivery.' + metric | transloco }}</dt>
-          <dd>{{ snapshot[metric] ?? ('delivery.unknown' | transloco) }}</dd>
-        }
-      </dl>
-    } @else {
-      <p>{{ 'delivery.unknown' | transloco }}</p>
-    }
-  }
-  <h3>{{ 'delivery.history' | transloco }}</h3>
-  <form (submit)="search($event, product)">
-    <label>{{ 'delivery.product' | transloco }} <input #product required maxlength="128" /></label>
-    <button ibButton type="submit" [disabled]="store.busy()">{{ 'delivery.search' | transloco }}</button>
-  </form>
-  @if (store.product()) {
-    <h4>{{ store.product() }}</h4>
-    <table>
-      <thead>
-        <tr>
-          <th>{{ 'delivery.position' | transloco }}</th>
-          <th>{{ 'delivery.event' | transloco }}</th>
-          <th>{{ 'delivery.state' | transloco }}</th>
-          <th>{{ 'delivery.attempts' | transloco }}</th>
-          <th>{{ 'delivery.received' | transloco }}</th>
-          <th>{{ 'delivery.applied' | transloco }}</th>
-          <th>{{ 'delivery.completed' | transloco }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (item of store.page().items; track item.id) {
-          <tr>
-            <td>{{ item.position }}</td>
-            <td>{{ item.type }}<br />{{ item.occurred }}</td>
-            <td>{{ item.state }}</td>
-            <td>{{ item.attempts }}</td>
-            <td>{{ item.received || '—' }}</td>
-            <td>{{ item.applied || '—' }}</td>
-            <td>{{ item.completed || '—' }}</td>
-          </tr>
-        } @empty {
-          <tr>
-            <td colspan="7">{{ 'delivery.empty' | transloco }}</td>
-          </tr>
-        }
-      </tbody>
-    </table>
-    @if (store.page().next; as next) {
-      <button ibButton type="button" [disabled]="store.busy()" (click)="store.history(store.product(), next)">
-        {{ 'delivery.next' | transloco }}
-      </button>
-    }
-    @if (session.can('events.manage')) {
-      <h3>{{ 'delivery.replayReview' | transloco }}</h3>
-      <form (submit)="review($event)">
-        <label
-          >{{ 'delivery.from' | transloco }}
-          <input
-            type="number"
-            #first
-            min="1"
-            required
-            [disabled]="store.busy()"
-            (input)="from.set(first.valueAsNumber); store.clearReview()"
-          />
-        </label>
-        <label
-          >{{ 'delivery.to' | transloco }}
-          <input
-            type="number"
-            #last
-            min="1"
-            required
-            [disabled]="store.busy()"
-            (input)="to.set(last.valueAsNumber); store.clearReview()"
-          />
-        </label>
-        <button ibButton type="submit" [disabled]="!canReview() || store.busy()">
-          {{ 'delivery.preview' | transloco }}
-        </button>
-      </form>
-      @if (store.preview(); as preview) {
-        <p role="status">
-          {{ preview.product }} · {{ preview.from }}–{{ preview.to }} · {{ 'delivery.eligible' | transloco }}
-          {{ preview.eligible }} ·
-          {{ (preview.complete ? 'delivery.complete' : 'delivery.incomplete') | transloco }}
+<section class="panel" aria-labelledby="delivery-status">
+  <div class="panel-head">
+    <div>
+      <h2 id="delivery-status">{{ 'delivery.overview' | transloco }}</h2>
+      @if (store.summary(); as summary) {
+        <p class="muted">
+          {{ 'delivery.observed' | transloco }} {{ summary.observed | date: 'medium' : 'UTC' }}
+          {{ 'delivery.utc' | transloco }} · {{ summary.source }} · {{ summary.environment }}
         </p>
       }
-    }
+    </div>
+    <button ibButton variant="outline" type="button" [disabled]="store.busy()" (click)="store.loadSummary()">
+      {{ 'delivery.refresh' | transloco }}
+    </button>
+  </div>
+  @if (store.problem() || (store.summary() && stale())) {
+    <div class="panel-body">
+      @if (store.problem()) {
+        <p role="alert">{{ 'delivery.unavailable' | transloco }}</p>
+      }
+      @if (store.summary() && stale()) {
+        <p role="status">{{ 'delivery.stale' | transloco }}</p>
+      }
+    </div>
   }
+  @if (store.summary(); as summary) {
+    <dl class="tiles">
+      <div>
+        <dt>{{ 'delivery.pending' | transloco }}</dt>
+        <dd class="figure">{{ summary.pending }}</dd>
+        <dd class="muted">
+          @if (summary.oldestPending) {
+            {{ 'delivery.oldestPending' | transloco }} {{ summary.oldestPending | date: 'medium' : 'UTC' }}
+            {{ 'delivery.utc' | transloco }}
+          } @else {
+            {{ 'delivery.pendingNone' | transloco }}
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>{{ 'delivery.quarantined' | transloco }}</dt>
+        <dd class="figure" [class.attention]="summary.quarantined > 0">{{ summary.quarantined }}</dd>
+        <dd class="muted">
+          {{ (summary.quarantined > 0 ? 'delivery.quarantinedHelp' : 'delivery.quarantinedNone') | transloco }}
+        </dd>
+      </div>
+      <div>
+        <dt>{{ 'delivery.oldestCase' | transloco }}</dt>
+        @if (summary.oldestCase; as opened) {
+          <dd class="figure">{{ opened | date: 'mediumDate' : 'UTC' }}</dd>
+          <dd class="muted">{{ opened | date: 'mediumTime' : 'UTC' }} {{ 'delivery.utc' | transloco }}</dd>
+        } @else {
+          <dd class="figure">{{ 'delivery.noCase' | transloco }}</dd>
+          <dd class="muted">{{ 'delivery.noCaseHelp' | transloco }}</dd>
+        }
+      </div>
+    </dl>
+  }
+</section>
+@if (store.summary()) {
+  <section class="panel" aria-labelledby="service-health">
+    <div class="panel-head">
+      <div>
+        <h2 id="service-health">{{ 'delivery.telemetry' | transloco }}</h2>
+        <p class="muted">
+          @if (sample(); as snapshot) {
+            {{ 'delivery.window' | transloco: { minutes: minutes() } }}
+            {{ snapshot.observed | date: 'medium' : 'UTC' }} {{ 'delivery.utc' | transloco }}
+          } @else {
+            {{ 'delivery.noSample' | transloco }}
+          }
+        </p>
+      </div>
+    </div>
+    @if (sample(); as snapshot) {
+      <div class="panel-body measures">
+        <div>
+          <h3>{{ 'delivery.checks' | transloco }}</h3>
+          <dl>
+            @for (metric of checks; track metric) {
+              <div>
+                <dt>{{ 'delivery.' + metric | transloco }}</dt>
+                <dd>
+                  @if (snapshot[metric] === true) {
+                    <span class="badge good">{{ 'delivery.passed' | transloco }}</span>
+                  } @else if (snapshot[metric] === false) {
+                    <span class="badge bad">{{ 'delivery.failed' | transloco }}</span>
+                  } @else {
+                    <span class="badge">{{ 'delivery.unknown' | transloco }}</span>
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+        </div>
+        <div>
+          <h3>{{ 'delivery.activity' | transloco }}</h3>
+          <dl>
+            @for (metric of activity; track metric) {
+              <div>
+                <dt>{{ 'delivery.' + metric | transloco }}</dt>
+                <dd>{{ snapshot[metric] ?? ('delivery.unknown' | transloco) }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+        <div>
+          <h3>{{ 'delivery.timings' | transloco }}</h3>
+          <dl>
+            @for (metric of timings; track metric) {
+              <div>
+                <dt>{{ 'delivery.' + metric | transloco }}</dt>
+                <dd>
+                  @if (snapshot[metric] === null || snapshot[metric] === undefined) {
+                    {{ 'delivery.unknown' | transloco }}
+                  } @else {
+                    {{ snapshot[metric] }} {{ 'delivery.ms' | transloco }}
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+        </div>
+      </div>
+    }
+  </section>
+}
+<section class="panel" aria-labelledby="delivery-history">
+  <div class="panel-head">
+    <div>
+      <h2 id="delivery-history">{{ 'delivery.history' | transloco }}</h2>
+      <p class="muted">{{ 'delivery.historyHelp' | transloco }}</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    <form class="field-row narrow" (submit)="search($event, product)">
+      <label>{{ 'delivery.product' | transloco }} <input #product required maxlength="128" /></label>
+      <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
+        {{ 'delivery.search' | transloco }}
+      </button>
+    </form>
+    @if (store.product()) {
+      <h3>{{ store.product() }}</h3>
+      <div class="panel-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ 'delivery.position' | transloco }}</th>
+              <th>{{ 'delivery.event' | transloco }}</th>
+              <th>{{ 'delivery.state' | transloco }}</th>
+              <th>{{ 'delivery.attempts' | transloco }}</th>
+              <th>{{ 'delivery.received' | transloco }}</th>
+              <th>{{ 'delivery.applied' | transloco }}</th>
+              <th>{{ 'delivery.completed' | transloco }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of store.page().items; track item.id) {
+              <tr>
+                <td>{{ item.position }}</td>
+                <td>
+                  {{ item.type }}<br /><span class="muted">{{ item.occurred | date: 'medium' : 'UTC' }}</span>
+                </td>
+                <td>
+                  <span [class]="'badge ' + tone(item.state)">{{ 'delivery.states.' + item.state | transloco }}</span>
+                </td>
+                <td>{{ item.attempts }}</td>
+                <td>{{ (item.received | date: 'medium' : 'UTC') || '—' }}</td>
+                <td>{{ (item.applied | date: 'medium' : 'UTC') || '—' }}</td>
+                <td>{{ (item.completed | date: 'medium' : 'UTC') || '—' }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="7">{{ 'delivery.empty' | transloco }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (store.page().next; as next) {
+        <button ibButton type="button" [disabled]="store.busy()" (click)="store.history(store.product(), next)">
+          {{ 'delivery.next' | transloco }}
+        </button>
+      }
+      @if (session.can('events.manage')) {
+        <h3>{{ 'delivery.replayReview' | transloco }}</h3>
+        <form class="field-row narrow" (submit)="review($event)">
+          <label
+            >{{ 'delivery.from' | transloco }}
+            <input
+              type="number"
+              #first
+              min="1"
+              required
+              [disabled]="store.busy()"
+              (input)="from.set(first.valueAsNumber); store.clearReview()"
+            />
+          </label>
+          <label
+            >{{ 'delivery.to' | transloco }}
+            <input
+              type="number"
+              #last
+              min="1"
+              required
+              [disabled]="store.busy()"
+              (input)="to.set(last.valueAsNumber); store.clearReview()"
+            />
+          </label>
+          <button ibButton variant="outline" type="submit" [disabled]="!canReview() || store.busy()">
+            {{ 'delivery.preview' | transloco }}
+          </button>
+        </form>
+        @if (store.preview(); as preview) {
+          <p role="status">
+            {{ preview.product }} · {{ preview.from }}–{{ preview.to }} · {{ 'delivery.eligible' | transloco }}
+            {{ preview.eligible }} ·
+            {{ (preview.complete ? 'delivery.complete' : 'delivery.incomplete') | transloco }}
+          </p>
+        }
+      }
+    }
+  </div>
 </section>

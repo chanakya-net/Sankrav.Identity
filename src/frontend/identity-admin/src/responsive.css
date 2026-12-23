@@ -186,6 +186,7 @@ textarea {
   margin: 4px 0 12px;
   color: var(--ib-ink);
   font: inherit;
+  font-weight: 400;
 }
 [role='alert'] {
   color: var(--ib-danger-fg);
@@ -221,17 +222,28 @@ details p {
   margin-block: 12px;
 }
 .other > div.titles {
+  gap: 12px;
+  padding-inline-end: 32px;
   margin-bottom: 4px;
 }
 .workspace {
-  max-width: 600px;
+  max-width: 760px;
   padding: 20px;
+  border: var(--line);
   background: var(--ib-bg);
   border-radius: var(--ib-radius-md);
   margin-block: 10px;
 }
 .workspace button {
-  margin: 5px;
+  margin-block: 5px;
+}
+.buttons > .ib-btn {
+  margin: 0;
+}
+form .buttons,
+.workspace .buttons,
+fieldset .buttons {
+  margin-block: 20px 0;
 }
 @media (max-width: 1079px) {
   .brand img {
@@ -249,11 +261,16 @@ details p {
 .confirm {
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: flex-start;
+  margin-block: 12px;
 }
+.confirm input,
 .workspace .confirm input {
-  width: auto;
-  margin: 12px 0;
+  --box: 1.125em;
+  flex: none;
+  width: var(--box);
+  height: var(--box);
+  margin: calc((1lh - var(--box)) / 2) 0 0;
 }
 .other summary {
   position: relative;

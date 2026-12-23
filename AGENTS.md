@@ -12,7 +12,7 @@ The .NET backend follows Domain → Application ← Infrastructure boundaries: b
 - **`Sankrav.Identity.Client`:** relying-party and product-service client for sign-in, validation, status, invitations and lifecycle messages; depends on Contracts.
 - **`Sankrav.Identity.AspNetCore`:** browser and receiver endpoints and adapters for ASP.NET Core products; depends on Client and transitively on Contracts.
 
-All three target .NET 11 and currently specify `1.1.0-preview.10` in their project files. Their package READMEs and `src/samples/IdentityConsumer` describe consumption; a project version alone does not establish feed availability. Preserve compatibility and verify the package chain when changing public APIs.
+All three target .NET 11 and currently specify `1.1.0-preview.11` in their project files. Their package READMEs and `src/samples/IdentityConsumer` describe consumption; a project version alone does not establish feed availability. Preserve compatibility and verify the package chain when changing public APIs.
 
 The backend uses OpenIddict and ASP.NET Core Identity for authentication, EF Core/Npgsql for persistence, WolverineFx for handlers, FluentValidation and ErrorOr for validation and results, and Serilog/OpenTelemetry for observability. Azure libraries access cloud credentials and secrets. Central third-party package versions are in `src/backend/Directory.Packages.props`.
 

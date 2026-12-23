@@ -82,14 +82,14 @@ public sealed class ApplicationSetupLifecycleTests(SharedPostgresFixture fixture
         (await test.Proposer.PostAsJsonAsync(Path, start)).EnsureSuccessStatusCode();
         var first = await test.SubmitAsync(url, Fields, 1);
         await test.DecideAsync(first, "approve");
-        var operation = await test.DecideAsync(first, "verify", HttpStatusCode.Accepted);
+        var operation = await test.DecideAsync(first, "publish", HttpStatusCode.Accepted);
         var operationUrl = $"application-operations/{operation:D}";
         var status = await test.ReadAsync(operationUrl);
         Assert.Equal("queued", status.GetProperty("status").GetString());
-        Assert.Equal("verify", status.GetProperty("action").GetString());
+        Assert.Equal("publish", status.GetProperty("action").GetString());
         var detail = await test.ReadAsync(url);
         Assert.Single(detail.GetProperty("review").GetProperty("operations").EnumerateArray());
-        await test.DecideAsync(first, "verify", HttpStatusCode.Conflict);
+        await test.DecideAsync(first, "publish", HttpStatusCode.Conflict);
         await test.DecideAsync(first, "return");
         var editable = await test.ReadAsync(url);
         Assert.Equal(JsonValueKind.Null, editable.GetProperty("review").ValueKind);
@@ -144,7 +144,7 @@ public sealed class ApplicationSetupLifecycleTests(SharedPostgresFixture fixture
             UPDATE identity_registration_drafts SET state='published',evidence_expires=now()+interval '30 minutes'
             WHERE id='{draft.Id:D}';
             """);
-        await test.DecideAsync(draft, "verify", HttpStatusCode.Conflict);
+        await test.DecideAsync(draft, "publish", HttpStatusCode.Conflict);
         await test.DecideAsync(draft, "recover");
         var ready = await test.ReadAsync(url);
         Assert.True(ready.GetProperty("current").GetProperty("held").GetBoolean());
@@ -260,7 +260,7 @@ public sealed class ApplicationSetupLifecycleTests(SharedPostgresFixture fixture
         var options = new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost/admin/v1/") };
         var test = new Scenario(host, site.CreateClient(options), site.CreateClient(options));
         await host.SqlAsync("""
-            UPDATE admin.operator_account SET grants=grants||ARRAY['applications.validate','applications.publish','applications.emergency'];
+            UPDATE admin.operator_account SET grants=grants||ARRAY['applications.publish','applications.emergency'];
             """);
         await RegistryAdminPolicyTests.LoginAsync(test.Proposer, host.Credentials());
         await RegistryAdminPolicyTests.LoginAsync(test.Reviewer, host.Credentials() with { Name = "reviewer" });
@@ -303,7 +303,6 @@ public sealed class ApplicationSetupLifecycleTests(SharedPostgresFixture fixture
                 "approve" or "return" => "applications.approve",
                 "cancel" => "applications.manage",
                 "recover" => "applications.emergency",
-                "verify" => "applications.validate",
                 _ => "applications.publish"
             };
             var input = new Decision(Guid.NewGuid(), draft.Digest, "Review server ownership");

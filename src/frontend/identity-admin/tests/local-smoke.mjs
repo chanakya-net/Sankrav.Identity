@@ -38,7 +38,8 @@ try {
       .first()
       .click();
     assert.equal((await loaded).status(), 200);
-    await page.locator('.other summary').first().click();
+    if (area === 'settings') await page.locator('.setting').first().waitFor();
+    else await page.locator('.other summary').first().click();
   }
   for (const area of ['operators', 'roles']) {
     const loaded = page.waitForResponse((response) => response.url().endsWith('/admin/v1/' + area));

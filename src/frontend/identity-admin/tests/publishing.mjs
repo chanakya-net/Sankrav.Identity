@@ -77,8 +77,31 @@ async function button(page, name) {
   await target.click();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
+// The buttons of a form share the left edge of its fields, never touch, and stay in one row while there is room.
+async function checkLayout(page, name) {
+  const form = page.locator('form', { has: page.getByLabel('Authenticator code', { exact: true }) });
+  await expect(form).toBeVisible();
+  const { field, buttons, width } = await form.evaluate((el) => {
+    const edges = (item) => item.getBoundingClientRect().toJSON();
+    return {
+      field: edges(el.querySelector('input[type=password]')),
+      buttons: [...el.querySelectorAll('button')].map(edges),
+      width: innerWidth,
+    };
+  });
+  assert(Math.abs(buttons[0].left - field.left) < 1, name + ': buttons do not line up with the fields');
+  for (const [i, next] of buttons.slice(1).entries()) {
+    const gap = next.top > buttons[i].top ? next.top - buttons[i].bottom : next.left - buttons[i].right;
+    assert(gap >= 8, name + ': buttons touch');
+    if (width > 1000) assert.equal(next.top, buttons[i].top, name + ': buttons are not in one row');
+  }
+  if (process.env.SIGNIN_SCREENSHOTS) {
+    await page.screenshot({ path: process.env.SIGNIN_SCREENSHOTS + '/form-' + name + '.png', fullPage: true });
+  }
+}
 async function confirm(page, action) {
   await button(page, action);
+  await checkLayout(page, action.toLowerCase().replaceAll(' ', '-'));
   await page.getByLabel('Reason for this action').fill('Reviewed server details');
   const user = await credentials('reviewer');
   await page.getByLabel('Password', { exact: true }).fill(user.Password);
@@ -154,6 +177,7 @@ async function decideServer(page, approve) {
     await expect(form.getByText('https://second.sankrav.test', { exact: true })).toBeVisible();
     await expect(form.getByText('192.0.2.2', { exact: true })).toBeVisible();
   }
+  await checkLayout(page, approve ? 'approve-server' : 'reject-server');
   const evidence = form.getByLabel('Evidence reference');
   await evidence.fill('https://example.test');
   assert.equal(await evidence.evaluate((input) => input.validity.valid), false);
@@ -198,6 +222,7 @@ async function checkServers(page) {
   await expect(receiver).toHaveValue('https://events.sankrav.test');
   await expect(extra).toHaveValue('https://second.sankrav.test');
   await button(page, 'Review details');
+  await checkLayout(page, 'request-server');
   const user = await credentials('operator');
   await page.getByLabel('Password', { exact: true }).fill(user.Password);
   await page.getByLabel('Authenticator code', { exact: true }).fill(user.Code);
@@ -316,7 +341,7 @@ try {
   const reviewer = await login('reviewer', 1440, 'light');
   await button(reviewer, 'Test Inventory');
   await confirm(reviewer, 'Approve submission');
-  await confirm(reviewer, 'Run checks');
+  await confirm(reviewer, 'Check and publish');
   await reviewer.getByText(/Waiting for a worker/).waitFor();
   assert.deepEqual(errors, []);
 } finally {

@@ -32,6 +32,15 @@ svg {
 strong {
   font-weight: 600;
 }
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+dd {
+  margin: 0;
+}
 h2,
 h3 {
   font-weight: 700;
@@ -385,6 +394,13 @@ small {
 }
 .review p {
   margin: 8px 0 12px;
+}
+.review label {
+  display: block;
+  margin-block-start: 14px;
+}
+.review .buttons {
+  margin-block: 20px 0;
 }
 select {
   display: block;

@@ -135,7 +135,7 @@ public sealed class BrokerPublisherTests(SharedPostgresFixture fixture)
     [Fact]
     public async Task Verification_DeniesMixedAnswersUnownedRoutesAndUnreachableEndpoints()
     {
-        var job = new Job(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "verify", Guid.NewGuid(), 1);
+        var job = new Job(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "publish", Guid.NewGuid(), 1);
         var info = new Attestation("workload", "team", "test", ["https://web.test"], "https://receiver.test",
             ["10.1.0.5"], ["192.0.2.1"], "proof", DateTimeOffset.UtcNow.AddDays(1), "pin");
         var request = new Authorized(job, Candidate, info, Candidate.Digest());

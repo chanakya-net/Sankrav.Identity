@@ -52,10 +52,12 @@
         >{{ 'operators.code' | transloco
         }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
       /></label>
-      <button ibButton [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
-      <button ibButton variant="outline" type="button" (click)="action.set(null)">
-        {{ 'operators.cancel' | transloco }}
-      </button>
+      <div class="buttons">
+        <button ibButton variant="primary" [disabled]="store.busy()">{{ 'operators.confirm' | transloco }}</button>
+        <button ibButton variant="outline" type="button" (click)="action.set(null)">
+          {{ 'operators.cancel' | transloco }}
+        </button>
+      </div>
     </form>
   }
 </section>

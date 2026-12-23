@@ -8,13 +8,19 @@
   padding: clamp(14px, 3vw, 32px);
   margin: 0 0 24px;
 }
+/* The list below stands on its own; this card only holds an open application or a problem. */
+.quiet {
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+}
 h2,
 h3,
 ul,
 p,
 form,
-dl,
-.row {
+dl {
   margin-block: 12px;
 }
 ul {
@@ -24,14 +30,11 @@ ul {
 li {
   margin-block: 6px;
 }
-.progress,
-.row {
+.progress {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-.progress {
   margin-block: 16px;
 }
 .progress > span {
@@ -64,17 +67,12 @@ li {
   overflow: hidden;
   clip-path: inset(50%);
 }
-fieldset {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-}
 label:not(.confirm) {
   display: block;
   font-weight: 600;
   margin-block-start: 18px;
 }
-.workspace input,
+.workspace input:not([type='checkbox']),
 select {
   margin-block-end: 4px;
   font-weight: 400;
@@ -89,9 +87,6 @@ select {
   border: 1px solid var(--ib-border-strong);
   border-radius: var(--ib-radius-sm);
 }
-.confirm {
-  margin-block-start: 8px;
-}
 small,
 dt,
 .meta {
@@ -105,10 +100,6 @@ small {
 dd {
   margin: 0 0 10px;
 }
-.row {
-  padding-block: 8px;
-  border-bottom: var(--line);
-}
 .save-status {
   display: flex;
   flex-wrap: wrap;
@@ -119,19 +110,11 @@ dd {
   min-width: 10em;
   padding: 0;
 }
-.row small {
-  margin: 0;
-}
-.buttons {
-  flex-wrap: wrap;
-  margin-block: 24px 8px;
-}
 button.ib-btn {
   white-space: normal;
   overflow-wrap: anywhere;
   height: auto;
   max-width: 100%;
-  margin: 4px 0;
 }
 .ib-btn {
   padding: 10px 18px;

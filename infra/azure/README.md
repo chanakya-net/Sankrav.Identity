@@ -138,7 +138,7 @@ SDK reads and excludes SDK retries, internal client initialization and Container
 new images in the run summary. Nothing changes until the `dev` environment's reviewer approves. After approval it runs the database
 migration, applies the plan, switches the apps to the new images, and checks them. A failed migration leaves the apps alone.
 Last, it removes the replaced copies of Host and Worker from the database, because Publisher waits for every copy listed there.
-If only that step fails, the release is live, but **Run checks** in Admin keeps waiting until the step succeeds. Run it again.
+If only that step fails, the release is live, but **Check and publish** in Admin keeps waiting until the step succeeds. Run it again.
 
 **To go back,** start the workflow by hand with the number of an earlier `main` build from the last 90 days. That changes only the
 images, never the database.

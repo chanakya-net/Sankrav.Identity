@@ -33,7 +33,7 @@ export const areas = [
     label: 'Settings',
     title: 'Settings',
     icon: LucideSettings.icon,
-    headers: ['Control', 'Changed by', 'Stored value'],
+    headers: [],
   },
   {
     key: 'keys',

@@ -60,19 +60,24 @@
               >{{ 'cases.code' | transloco
               }}<input #code required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"
             /></label>
-            <button ibButton type="submit" variant="primary">{{ 'cases.confirm' | transloco }}</button>
           </fieldset>
           @if (store.busy()) {
             <p role="status">{{ t('busy') }}</p>
           }
-          @if (store.retry()) {
-            <button ibButton type="button" [disabled]="store.busy()" (click)="store.retryLast()">
-              {{ t('retry') }}
+          <div class="buttons">
+            @if (store.retry()) {
+              <button ibButton type="button" variant="primary" [disabled]="store.busy()" (click)="store.retryLast()">
+                {{ t('retry') }}
+              </button>
+            } @else {
+              <button ibButton type="submit" variant="primary" [disabled]="store.busy()">
+                {{ 'cases.confirm' | transloco }}
+              </button>
+            }
+            <button ibButton type="button" [disabled]="store.busy()" (click)="cancel()">
+              {{ 'cases.cancel' | transloco }}
             </button>
-          }
-          <button ibButton type="button" [disabled]="store.busy()" (click)="cancel()">
-            {{ 'cases.cancel' | transloco }}
-          </button>
+          </div>
         </form>
       } @else if (account()) {
         <button ibButton variant="outline" (click)="prepare('closure')">{{ t('closure') }}</button>
@@ -91,18 +96,22 @@
                 <article>
                   <p>{{ t('destination') }} · {{ item.destination }}</p>
                   <p>{{ t('attempts') }} · {{ item.attempts }}</p>
-                  <button ibButton variant="outline" (click)="prepare('delivered', item.destination)">
-                    {{ t('delivered') }}
-                  </button>
-                  <button ibButton (click)="prepare('failed', item.destination)">{{ t('failed') }}</button>
+                  <div class="buttons">
+                    <button ibButton variant="outline" (click)="prepare('delivered', item.destination)">
+                      {{ t('delivered') }}
+                    </button>
+                    <button ibButton (click)="prepare('failed', item.destination)">{{ t('failed') }}</button>
+                  </div>
                 </article>
               }
             }
           }
         } @else if (['pending', 'review', 'blocked'].includes(data.state)) {
           <p>{{ t('evidenceHelp') }}</p>
-          <button ibButton variant="outline" (click)="prepare(category())">{{ t(category()) }}</button>
-          <button ibButton (click)="prepare('product')">{{ t('product') }}</button>
+          <div class="buttons">
+            <button ibButton variant="outline" (click)="prepare(category())">{{ t(category()) }}</button>
+            <button ibButton (click)="prepare('product')">{{ t('product') }}</button>
+          </div>
         }
       }
     </section>

@@ -37,12 +37,14 @@
           >{{ 'operators.code' | transloco }}
           <input #code inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required />
         </label>
-        <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
-          {{ t(notice() ? 'notice' : 'issue') }}
-        </button>
-        <button ibButton type="button" [disabled]="store.busy()" (click)="close()">
-          {{ 'operators.cancel' | transloco }}
-        </button>
+        <div class="buttons">
+          <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
+            {{ t(notice() ? 'notice' : 'issue') }}
+          </button>
+          <button ibButton type="button" [disabled]="store.busy()" (click)="close()">
+            {{ 'operators.cancel' | transloco }}
+          </button>
+        </div>
       </form>
     } @else {
       <button ibButton type="button" variant="outline" (click)="show.set(true)">
