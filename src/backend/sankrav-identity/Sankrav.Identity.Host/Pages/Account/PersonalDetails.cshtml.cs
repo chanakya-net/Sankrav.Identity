@@ -74,16 +74,7 @@ public sealed class PersonalDetailsModel(
             return stepUp;
         }
 
-        var method = active.Amr.Any(m => string.Equals(m, "Phone", StringComparison.OrdinalIgnoreCase))
-            ? "Phone"
-            : "password";
-        var recent = new Application.Accounts.Authentication(
-            active.AccountId,
-            active.SecurityRevision,
-            method,
-            active.AuthTimeUtc,
-            SessionId: active.SessionId,
-            Language: active.AccountLanguage);
+        var recent = FreshProofPolicy.RecentSignIn(active);
         var kind = (destination ?? string.Empty).Contains('@', StringComparison.Ordinal) ? "email" : "phone";
         var masked = ContactMasker.Mask(kind, destination);
         var started = await Accounts.RequestAsync(

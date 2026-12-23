@@ -1,4 +1,5 @@
 using ErrorOr;
+using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Domain.Common.Errors;
 
@@ -37,6 +38,35 @@ public static class FreshProofPolicy
         var requireMfa = operation is not (SensitiveOperation.EnrollAuthenticator or SensitiveOperation.SignOutEverywhere);
         return new AssuranceRequirement(operation, window, requireMfa, PrimaryMethods);
     }
+
+    // The first factor of a session. Its stored methods are lower case and in no fixed order.
+    public static string FirstFactor(IReadOnlyList<string> methods)
+    {
+        ArgumentNullException.ThrowIfNull(methods);
+        return methods.FirstOrDefault(IsPrimary) ?? (methods.Count > 0 ? methods[0] : string.Empty);
+    }
+
+    // The sign-in evidence that account commands check. They know only "password" and "Phone".
+    public static Authentication RecentSignIn(AuthenticatedCookieState session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var method = FirstFactor(session.Amr);
+        if (IsPrimary(method))
+        {
+            var phone = string.Equals(method, "phone", StringComparison.OrdinalIgnoreCase);
+            method = phone ? nameof(ProofPurpose.Phone) : "password";
+        }
+
+        return new Authentication(
+            session.AccountId,
+            session.SecurityRevision,
+            method,
+            session.AuthTimeUtc,
+            SessionId: session.SessionId,
+            Language: session.AccountLanguage);
+    }
+
+    private static bool IsPrimary(string method) => PrimaryMethods.Contains(method, StringComparer.OrdinalIgnoreCase);
 
     // Evaluates purely from the already-validated session/cookie row (0 extra DB round trips).
     public static ErrorOr<Success> Evaluate(
