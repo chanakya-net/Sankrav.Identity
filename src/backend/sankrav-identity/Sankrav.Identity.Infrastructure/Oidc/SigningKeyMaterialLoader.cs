@@ -93,13 +93,15 @@ internal sealed partial class SigningKeyMaterialLoader(
     }
 
     public async Task<KeyMaterialLoadOutcome> LoadAsync(
-        IReadOnlyList<KeyReferenceRecord> records,
-        SecretStoreOptions settings,
+        SigningRegistrySnapshot registry,
         Func<KeyReferenceRecord, bool> isRotationDue,
         string? currentActiveKeyId,
+        EncryptingCredentials? existingEncryption,
         CancellationToken cancellationToken)
     {
-        var (orderedIds, deniedIds, activeRecord) = SigningKeyRegistrySql.ResolveKeyOrder(records, settings);
+        var records = registry.Records;
+        var settings = registry.Settings;
+        var (orderedIds, deniedIds, activeRecord) = registry.Selection;
         if (activeRecord is null || orderedIds.Count == 0)
         {
             if (orderedIds.Count > 0)
@@ -133,19 +135,23 @@ internal sealed partial class SigningKeyMaterialLoader(
             return signingOutcome;
         }
 
-        var encryption = await keyProvider.LoadEncryptionKeyAsync(settings.ActiveEncryptionKeyId, cancellationToken);
-        if (encryption.IsError)
+        var encCreds = existingEncryption;
+        if (encCreds is null || encCreds.Key.KeyId != settings.ActiveEncryptionKeyId)
         {
-            LogUnavailable(settings.ActiveEncryptionKeyId, encryption.FirstError.Code);
-            var transient = encryption.FirstError.Code == Errors.Platform.SecretStoreUnavailableCode;
-            return new KeyMaterialLoadOutcome(
-                null, encryption.FirstError, deniedIds, activeRecord.KeyId, transient, KeepReady: false);
-        }
+            var encryption = await keyProvider.LoadEncryptionKeyAsync(settings.ActiveEncryptionKeyId, cancellationToken);
+            if (encryption.IsError)
+            {
+                LogUnavailable(settings.ActiveEncryptionKeyId, encryption.FirstError.Code);
+                var transient = encryption.FirstError.Code == Errors.Platform.SecretStoreUnavailableCode;
+                return new KeyMaterialLoadOutcome(
+                    null, encryption.FirstError, deniedIds, activeRecord.KeyId, transient, KeepReady: false);
+            }
 
-        var encCreds = new EncryptingCredentials(
-            encryption.Value,
-            SecurityAlgorithms.Aes256KW,
-            SecurityAlgorithms.Aes256CbcHmacSha512);
+            encCreds = new EncryptingCredentials(
+                encryption.Value,
+                SecurityAlgorithms.Aes256KW,
+                SecurityAlgorithms.Aes256CbcHmacSha512);
+        }
         var loadedKeys = signingOutcome.Material!.PublishedSigningKeys;
 
         var material = new LoadedKeySet(loadedKeys[0], loadedKeys, encCreds, deniedIds, isRotationDue(activeRecord));

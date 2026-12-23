@@ -114,6 +114,24 @@ Identity still requires HTTPS, an address approved for that product, and the pro
 
 Leave both settings off in production, and use a private network there.
 
+## Dev credential checks
+
+The Host loads all credentials and verifies the persisted Data Protection key ring at startup.
+PostgreSQL notifications and listener reconnects trigger a registry comparison. Each Host also checks
+the registry and reads the signing keys every five minutes, even when the registry has not changed.
+The Dev Host sets `CredentialRefresh__FullVerificationSeconds=3600` to read the encryption key and
+verify the Data Protection ring hourly. Other environments default to 300 seconds.
+
+Use the Identity key registry for signing key rotation and emergency denial. A direct vault edit
+does not emit a registry notification. In Dev, detection of a direct encryption or master key
+change can take up to an hour during healthy operation. Restart the Host for an immediate full
+check. To restore five-minute full verification, remove the Dev override and deploy the updated
+Host configuration. Failed checks retry after 5, 10, 20, 40 and then 60 seconds.
+
+Compare `identity.credentials.checks`, `identity.credentials.registry.unchanged` and
+`identity.vault.reads` with Azure Key Vault request metrics. The read counter tracks logical
+SDK reads and excludes SDK retries, internal client initialization and Container Apps lookups.
+
 ## Releases
 
 `.github/workflows/deploy.yml` prepares a release after every tested merge to `main`: it plans infrastructure changes and lists the

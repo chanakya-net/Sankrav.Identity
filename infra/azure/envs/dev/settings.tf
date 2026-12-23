@@ -63,15 +63,16 @@ locals {
     local.common_settings.host,
     local.telemetry_settings,
     {
-      AllowedHosts                           = local.host_name
-      Accounts__BreachFile                   = var.blocked_password_file
-      ConnectionStrings__IdentityDb          = local.database_connections.host
-      IdentityPlatform__HostDbPoolMaxSize    = "10"
-      IdentityPlatform__IssuerUri            = local.issuer
-      SecretStore__ActiveDataProtectionKeyId = var.key_ids.data_protection
-      SecretStore__ActiveEncryptionKeyId     = var.key_ids.encryption
-      SecretStore__ActiveSigningKeyId        = var.key_ids.signing
-      SecretStore__KeyVaultUri               = module.key_vault.uri
+      AllowedHosts                               = local.host_name
+      Accounts__BreachFile                       = var.blocked_password_file
+      ConnectionStrings__IdentityDb              = local.database_connections.host
+      CredentialRefresh__FullVerificationSeconds = "3600"
+      IdentityPlatform__HostDbPoolMaxSize        = "10"
+      IdentityPlatform__IssuerUri                = local.issuer
+      SecretStore__ActiveDataProtectionKeyId     = var.key_ids.data_protection
+      SecretStore__ActiveEncryptionKeyId         = var.key_ids.encryption
+      SecretStore__ActiveSigningKeyId            = var.key_ids.signing
+      SecretStore__KeyVaultUri                   = module.key_vault.uri
     },
     local.proxy_settings,
     var.publisher_enabled ? { SecretStore__ProductVaultUri = azurerm_key_vault.products["host"].vault_uri } : {},

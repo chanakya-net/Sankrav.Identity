@@ -5,6 +5,7 @@ using Azure.Security.KeyVault.Secrets;
 using ErrorOr;
 using Sankrav.Identity.Application.Common.Interfaces;
 using Sankrav.Identity.Domain.Common.Errors;
+using Sankrav.Identity.Infrastructure.Observability;
 
 namespace Sankrav.Identity.Infrastructure.Secrets;
 
@@ -52,6 +53,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
 
         try
         {
+            IdentityTelemetry.VaultReads.Add(1, new KeyValuePair<string, object?>("operation", "secret"));
             var response = await Reader(secretName).GetSecretAsync(secretName, cancellationToken: cancellationToken);
             var value = response.Value?.Value;
             return string.IsNullOrEmpty(value) ? Errors.KeyCustody.KeyNotFound : value;

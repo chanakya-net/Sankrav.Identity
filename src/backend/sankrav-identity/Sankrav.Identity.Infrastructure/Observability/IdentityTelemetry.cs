@@ -50,6 +50,21 @@ public static class IdentityTelemetry
     public static readonly Counter<long> OidcKeyMissCounter =
         Meter.CreateCounter<long>("identity.oidc.keys.misses");
 
+    public static readonly Counter<long> UnchangedKeyRegistry =
+        Meter.CreateCounter<long>("identity.credentials.registry.unchanged");
+
+    public static readonly Counter<long> CredentialChecks =
+        Meter.CreateCounter<long>("identity.credentials.checks");
+
+    public static readonly Histogram<double> CredentialCheckInterval =
+        Meter.CreateHistogram<double>("identity.credentials.last_full_check_age", unit: "s");
+
+    public static readonly Histogram<double> RegistrySignalDelay =
+        Meter.CreateHistogram<double>("identity.credentials.notification.delay", unit: "ms");
+
+    public static readonly Counter<long> VaultReads =
+        Meter.CreateCounter<long>("identity.vault.reads");
+
     public static readonly Histogram<double> OidcRedemptionLatencyMs =
         Meter.CreateHistogram<double>("identity.oidc.token.redemption.duration_ms", unit: "ms");
 
