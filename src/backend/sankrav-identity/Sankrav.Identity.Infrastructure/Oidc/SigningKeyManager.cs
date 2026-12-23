@@ -1,6 +1,7 @@
 using ErrorOr;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Domain.Common.Errors;
@@ -168,7 +169,10 @@ public sealed class SigningKeyManager(
 
     public async Task<KeyMaterialLoadOutcome> LoadPublishedMaterialAsync(
         CancellationToken cancellationToken,
-        string? currentActiveKeyId = null)
+        string? currentActiveKeyId = null) =>
+        await LoadPublishedMaterialAsync(await ReadRegistryAsync(cancellationToken), currentActiveKeyId, null, cancellationToken);
+
+    public async Task<SigningRegistrySnapshot?> ReadRegistryAsync(CancellationToken cancellationToken)
     {
         var settings = secretOptions.CurrentValue;
         IReadOnlyList<KeyReferenceRecord> records;
@@ -184,12 +188,31 @@ public sealed class SigningKeyManager(
         catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
         {
             _materialLoader.LogUnavailable("registry", Errors.Oidc.KeyRegistryUnavailable.Code);
-            return new KeyMaterialLoadOutcome(
-                null, Errors.Oidc.KeyRegistryUnavailable, new HashSet<string>(StringComparer.Ordinal), null,
-                CanKeepVerifiedFallback: true, KeepReady: false);
+            return null;
         }
 
-        return await _materialLoader.LoadAsync(records, settings, IsRotationDue, currentActiveKeyId, cancellationToken);
+        return new SigningRegistrySnapshot(records, settings);
+    }
+
+    public Task<KeyMaterialLoadOutcome> LoadPublishedMaterialAsync(
+        SigningRegistrySnapshot? registry,
+        string? currentActiveKeyId,
+        EncryptingCredentials? existingEncryption,
+        CancellationToken cancellationToken)
+    {
+        if (registry is null)
+        {
+            return Task.FromResult(new KeyMaterialLoadOutcome(
+                null, Errors.Oidc.KeyRegistryUnavailable, new HashSet<string>(StringComparer.Ordinal), null,
+                CanKeepVerifiedFallback: true, KeepReady: false));
+        }
+
+        return _materialLoader.LoadAsync(
+            registry,
+            IsRotationDue,
+            currentActiveKeyId,
+            existingEncryption,
+            cancellationToken);
     }
 
     private async Task<ErrorOr<KeyReferenceRecord>> ExecutePromotionTxAsync(
