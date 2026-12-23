@@ -1,18 +1,11 @@
 @if (visible()) {
   <section *transloco="let t; read: 'sessionPolicy'" class="panel" aria-labelledby="session-policy-title">
     <div class="panel-head">
-      <h2 id="session-policy-title">{{ t('title') }}</h2>
+      <h2 #heading id="session-policy-title" tabindex="-1">{{ t('title') }}</h2>
       <div class="buttons">
-        <button ibButton size="sm" (click)="store.load()">{{ t('refresh') }}</button>
+        <button ibButton size="sm" [disabled]="store.busy()" (click)="store.load()">{{ t('refresh') }}</button>
         @if (store.effective() && session.can('policies.propose')) {
-          <button
-            #opener
-            ibButton
-            variant="outline"
-            size="sm"
-            [attr.aria-expanded]="open()"
-            (click)="open.set(!open())"
-          >
+          <button #opener ibButton variant="outline" size="sm" [attr.aria-expanded]="open()" (click)="toggle()">
             {{ t(open() ? 'cancel' : 'change') }}
           </button>
         }
@@ -27,14 +20,13 @@
       }
       @if (store.effective(); as model) {
         <p class="figure">
-          @if (model.maxAgeHours % 24 === 0) {
-            {{ t('days', { days: model.maxAgeHours / 24 }) }}
-          } @else {
-            {{ t('hours', { hours: model.maxAgeHours }) }}
-          }
+          {{ t(length(model.maxAgeHours).key, length(model.maxAgeHours)) }}
         </p>
         <p class="muted">
-          {{ t('hours', { hours: model.maxAgeHours }) }} · {{ t('generation') }} {{ model.generation }}
+          @if (model.maxAgeHours % 24 === 0) {
+            {{ t('hours', { count: model.maxAgeHours }) }} ·
+          }
+          {{ t('generation') }} {{ model.generation }}
         </p>
         <p>{{ t('help') }}</p>
         @if (open() && session.can('policies.propose')) {
@@ -60,7 +52,8 @@
         @for (draft of model.items; track draft.id) {
           <details>
             <summary>
-              {{ t('proposal', { hours: draft.maxAgeHours, version: draft.baseGeneration }) }}
+              {{ t(length(draft.maxAgeHours).key, length(draft.maxAgeHours)) }} ·
+              {{ t('basedOn', { version: draft.baseGeneration }) }}
               <span [class]="'badge ' + (draft.published ? 'good' : 'waiting')">
                 {{ t(draft.published ? 'published' : 'pending') }}
               </span>
@@ -70,7 +63,9 @@
               @if (review() === draft.id) {
                 <form (submit)="approve($event, draft.id)">
                   <p>{{ t('impact') }}</p>
-                  <label>{{ t('approvalReason') }}<input name="reason" minlength="4" maxlength="120" required /></label>
+                  <label
+                    >{{ t('approvalReason') }}<input #approval name="reason" minlength="4" maxlength="120" required
+                  /></label>
                   <label
                     >{{ 'operators.password' | transloco
                     }}<input name="password" type="password" autocomplete="current-password" required
@@ -81,13 +76,16 @@
                   /></label>
                   <label class="confirm"><input type="checkbox" required /> {{ t('affirm') }}</label>
                   <div class="buttons">
+                    <button ibButton variant="outline" type="button" [disabled]="store.busy()" (click)="closeReview()">
+                      {{ t('cancel') }}
+                    </button>
                     <button ibButton variant="primary" type="submit" [disabled]="store.busy()">
                       {{ t('approve') }}
                     </button>
                   </div>
                 </form>
               } @else {
-                <button ibButton variant="outline" (click)="review.set(draft.id)">{{ t('review') }}</button>
+                <button ibButton variant="outline" (click)="openReview(draft.id)">{{ t('review') }}</button>
               }
             }
           </details>

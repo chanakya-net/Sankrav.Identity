@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { IbButtonDirective } from '@identity/ui';
 import { TranslocoDirective, TranslocoPipe } from '@jsverse/transloco';
+import { focusAfterRender } from '../core/focus';
 import { Session } from '../core/session';
 import { PoliciesStore } from './policies.store';
 
@@ -25,11 +26,24 @@ export class SessionPolicy implements OnInit {
   readonly session = inject(Session);
   readonly review = signal<string | null>(null);
   readonly open = signal(false);
-  private readonly opener = viewChild('opener', { read: ElementRef<HTMLButtonElement> });
+  private readonly focus = focusAfterRender();
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly approval = viewChild<ElementRef<HTMLElement>>('approval');
+  private readonly opener = viewChild('opener', { read: ElementRef<HTMLElement> });
   readonly visible = computed(() => this.session.can('policies.read'));
 
   ngOnInit() {
     if (this.visible()) void this.store.load();
+  }
+
+  length(hours: number) {
+    const days = hours % 24 === 0;
+    const count = days ? hours / 24 : hours;
+    return { count, key: (days ? 'day' : 'hour') + (count === 1 ? '' : 's') };
+  }
+
+  toggle() {
+    if (!this.store.busy()) this.open.update((open) => !open);
   }
 
   async propose(event: SubmitEvent, hours: number, reason: string) {
@@ -37,10 +51,20 @@ export class SessionPolicy implements OnInit {
     await this.store.propose(hours, reason);
     if (this.store.error()) return;
     this.open.set(false);
-    this.opener()?.nativeElement.focus();
+    this.focus(this.opener);
   }
 
-  approve(event: SubmitEvent, id: string) {
+  openReview(id: string) {
+    this.review.set(id);
+    this.focus(this.approval);
+  }
+
+  closeReview() {
+    this.review.set(null);
+    this.focus(this.heading);
+  }
+
+  async approve(event: SubmitEvent, id: string) {
     event.preventDefault();
     const form = event.target as HTMLFormElement;
     const data = new FormData(form);
@@ -48,7 +72,7 @@ export class SessionPolicy implements OnInit {
     const password = String(data.get('password') ?? '');
     const code = String(data.get('code') ?? '');
     form.reset();
-    this.review.set(null);
-    void this.store.approve(id, reason, password, code);
+    await this.store.approve(id, reason, password, code);
+    this.closeReview();
   }
 }

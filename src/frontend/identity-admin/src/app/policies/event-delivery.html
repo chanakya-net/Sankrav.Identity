@@ -48,14 +48,14 @@
             <p>{{ 'eventDelivery.effect' | transloco }}</p>
             <label
               >{{ 'operators.password' | transloco
-              }}<input name="password" type="password" required autocomplete="current-password"
+              }}<input #proof name="password" type="password" required autocomplete="current-password"
             /></label>
             <label
               >{{ 'operators.code' | transloco
               }}<input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
             /></label>
             <div class="buttons">
-              <button ibButton variant="outline" type="button" [disabled]="store.busy()" (click)="review.set(null)">
+              <button ibButton variant="outline" type="button" [disabled]="store.busy()" (click)="back()">
                 {{ 'eventDelivery.back' | transloco }}
               </button>
               <button ibButton variant="primary" type="submit" [disabled]="!ready()">
@@ -99,7 +99,7 @@
       }
     }
     @if (store.pending(); as pending) {
-      <button ibButton [disabled]="store.busy()" (click)="store.save(pending)">
+      <button #again ibButton [disabled]="store.busy()" (click)="retry(pending)">
         {{ 'eventDelivery.retry' | transloco }}
       </button>
     }

@@ -42,6 +42,10 @@ async function change(minutes, width, colorScheme) {
   await area.getByLabel('Reason for change').fill('Adjust recovery interval');
   await area.getByRole('button', { name: 'Review change', exact: true }).press('Enter');
   await area.getByText(new RegExp('→ ' + minutes + ' minutes')).waitFor();
+  await expect(area.getByLabel('Password', { exact: true })).toBeFocused();
+  await area.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+  await expect(field).toBeFocused();
+  await area.getByRole('button', { name: 'Review change', exact: true }).click();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/settings/event-delivery') && r.request().method() === 'PUT',

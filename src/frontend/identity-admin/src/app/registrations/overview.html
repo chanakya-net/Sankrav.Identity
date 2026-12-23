@@ -6,12 +6,12 @@
           type="button"
           class="row-open"
           [disabled]="store.busy()"
-          [attr.aria-describedby]="'entry-' + item.id"
+          [attr.aria-describedby]="'entry-name-' + item.id + ' entry-' + item.id"
           (click)="store.load(item.id)"
         >
           {{ item.displayName || item.clientId || t('untitled') }}
         </button>
-        <span class="muted">
+        <span class="muted" [id]="'entry-name-' + item.id">
           @if (item.displayName && item.clientId) {
             {{ item.clientId }} ·
           }

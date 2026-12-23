@@ -36,7 +36,7 @@ SHORTEST_PASSWORD = 12
 LEFTOVER = 'The temporary database permission is still there. Ask for it to be removed.'
 GRANTS = [
     'users.read', 'users.disable', 'users.enable', 'users.close', 'users.withdraw-contact-verification', 'audit.read', 'audit.export',
-    'settings.read', 'settings.manage', 'applications.read', 'applications.manage', 'applications.validate', 'applications.approve',
+    'settings.read', 'settings.manage', 'applications.read', 'applications.manage', 'applications.approve',
     'applications.publish', 'applications.emergency', 'keys.read', 'keys.manage', 'events.read', 'events.manage', 'operators.read',
     'operators.invite', 'operators.manage', 'operators.recover', 'roles.read', 'roles.propose', 'roles.approve', 'sessions.read',
     'sessions.revoke', 'policies.read', 'policies.propose', 'policies.approve', 'cases.read', 'cases.claim', 'cases.propose',

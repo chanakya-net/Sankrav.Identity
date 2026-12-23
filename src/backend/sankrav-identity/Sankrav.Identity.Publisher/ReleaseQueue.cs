@@ -93,6 +93,11 @@ internal sealed class ReleaseQueue(IConfiguration config)
 
     internal async Task<Authorized> LockAndValidateAsync(NpgsqlConnection db, Job job, CancellationToken ct)
     {
+        if (job.Action == "verify")
+        {
+            // Queued before checks became part of publishing. The approval is still valid.
+            throw new Blocked("Checks are now part of publishing. Choose Check and publish. No new review is needed.");
+        }
         await using var cmd = new NpgsqlCommand(LockSql, db);
         cmd.Parameters.AddWithValue("draft", job.Draft);
         cmd.Parameters.AddWithValue("job", job.Id);

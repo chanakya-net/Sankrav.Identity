@@ -209,7 +209,7 @@
                 @if (r.seen || r.check !== 'waiting') {
                   <p>{{ t('check.' + r.check) }} {{ r.checkedAt | date: 'medium' }}</p>
                 }
-                <dl class="stats pairs">
+                <dl class="stats">
                   <div>
                     <dt>{{ t('publicOrigin') }}</dt>
                     <dd>{{ r.publicOrigin }}</dd>
@@ -317,7 +317,7 @@
             }
             <details class="wide">
               <summary>{{ t('details') }}</summary>
-              <dl class="stats pairs">
+              <dl class="stats">
                 <div>
                   <dt>{{ t('publicOrigin') }}</dt>
                   @for (url of s.origins; track $index) {
