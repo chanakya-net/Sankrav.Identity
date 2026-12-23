@@ -5,13 +5,15 @@ using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sankrav.Identity.Application.Common.Interfaces;
+using Sankrav.Identity.Application.Features.Health;
 
 namespace Sankrav.Identity.Infrastructure.Secrets;
 
 public sealed class KeyRingHealthProbe(
     ISecretStore secretStore,
     IOptionsMonitor<SecretStoreOptions> secretOptions,
-    TimeProvider clock) : IKeyRingHealthProbe
+    TimeProvider clock,
+    ReadinessCache? readiness = null) : IKeyRingHealthProbe
 {
     private static readonly TimeSpan PositiveCacheTtl = TimeSpan.FromSeconds(60);
     private readonly Lock _cacheGate = new();
@@ -31,6 +33,7 @@ public sealed class KeyRingHealthProbe(
     {
         _hasDecryptionFailure = true;
         _isHealthy = false;
+        readiness?.Invalidate();
     }
 
     public void ResetFailures() => _hasDecryptionFailure = false;
@@ -75,15 +78,29 @@ public sealed class KeyRingHealthProbe(
     }
 }
 
-public sealed class KeyMaterialHealthProbe : IKeyMaterialHealthProbe
+public sealed class KeyMaterialHealthProbe(ReadinessCache? readiness = null) : IKeyMaterialHealthProbe
 {
     private volatile bool _isHealthy;
 
     public bool IsHealthy => _isHealthy;
 
-    public void MarkHealthy() => _isHealthy = true;
+    public void MarkHealthy()
+    {
+        if (!_isHealthy)
+        {
+            _isHealthy = true;
+            readiness?.Invalidate();
+        }
+    }
 
-    public void MarkUnhealthy() => _isHealthy = false;
+    public void MarkUnhealthy()
+    {
+        if (_isHealthy)
+        {
+            _isHealthy = false;
+            readiness?.Invalidate();
+        }
+    }
 }
 
 /// <summary>

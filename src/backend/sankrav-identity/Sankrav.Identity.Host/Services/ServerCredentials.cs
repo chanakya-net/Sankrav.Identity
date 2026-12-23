@@ -102,21 +102,23 @@ public sealed class ServerCredentials(
     {
         // Serialize the registry read with publication, including direct admin changes.
         var registry = await keyManager!.ReadRegistryAsync(token);
-        if (check == CredentialCheck.Registry && registry is not null && registry.Matches(_registry))
+        if (check == CredentialCheck.Registry && _current is not null && !_needsFastRetry && health.IsHealthy
+            && registry is not null && registry.Matches(_registry))
         {
             IdentityTelemetry.UnchangedKeyRegistry.Add(1);
             return;
         }
 
-        // Remove denied keys before any vault I/O, even if the replacement cannot be fetched.
+        // Only a completely published set can make a later registry notification a no-op.
+        _registry = null;
+        var encryption = check == CredentialCheck.Full || _needsFastRetry ? null : _current?.Encryption;
+        // Stop signing before vault I/O. A replacement absent from this replica may still load successfully.
         if (registry is not null && !ScrubDeniedFromCurrent(registry.Denied, registry.Active))
         {
-            Withdraw("active_key_denied_without_replacement");
+            ClearPublished();
         }
 
-        var encryption = check == CredentialCheck.Full || _needsFastRetry ? null : _current?.Encryption;
         var outcome = await keyManager.LoadPublishedMaterialAsync(registry, _current?.ActiveKeyId, encryption, token);
-        _registry = registry;
         if (outcome.Material is not null)
         {
             var signing = outcome.Material.PublishedSigningKeys.ToList();
@@ -129,6 +131,11 @@ public sealed class ServerCredentials(
             cache.Clear();
             discovery?.Invalidate();
             health.MarkHealthy();
+            if (!_needsFastRetry && registry?.PublishedKeyCount == signing.Count)
+            {
+                _registry = registry;
+            }
+
             return;
         }
 
@@ -245,9 +252,15 @@ public sealed class ServerCredentials(
     private void Withdraw(string reason = "credentials_unavailable")
     {
         keyManager?.LogCredentialsWithdrawn(reason);
+        ClearPublished();
+    }
+
+    private void ClearPublished()
+    {
+        _registry = null;
+        _current = null;
         _needsFastRetry = true;
         health.MarkUnhealthy();
-        _current = null;
         cache.Clear();
         discovery?.Invalidate();
     }
