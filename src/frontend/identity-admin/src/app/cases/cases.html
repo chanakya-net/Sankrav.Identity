@@ -16,12 +16,12 @@
             type="button"
             class="row-open"
             [disabled]="store.busy()"
-            [attr.aria-describedby]="'case-' + item.id"
+            [attr.aria-describedby]="'case-id-' + item.id + ' case-' + item.id"
             (click)="open(item.id)"
           >
             {{ 'cases.kind.' + item.kind | transloco }}
           </button>
-          <span class="muted">{{ item.id }}</span>
+          <span class="muted" [id]="'case-id-' + item.id">{{ item.id }}</span>
         </div>
         <div class="row-side" [id]="'case-' + item.id">
           <span class="badge">{{ 'cases.state.' + item.state | transloco }}</span>

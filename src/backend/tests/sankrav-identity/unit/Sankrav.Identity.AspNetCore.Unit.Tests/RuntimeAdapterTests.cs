@@ -34,11 +34,12 @@ public sealed class RuntimeAdapterTests
     };
 
     private object Binding(
-        long generation, string issuer = Issuer, string workload = Workload, string? callback = null, bool confirmation = true)
+        long generation, string issuer = Issuer, string workload = Workload, string? callback = null, bool confirmation = true,
+        Guid? candidate = null)
     {
         return new
         {
-            candidateId = _candidate,
+            candidateId = candidate ?? _candidate,
             workload,
             generation,
             active = generation > 0,
@@ -116,20 +117,42 @@ public sealed class RuntimeAdapterTests
         using var certificate = Certificate();
         using var optional = CreateRuntime(handler, certificate, new Clock());
         await optional.RefreshAsync(default);
-        Assert.NotNull(handler.LastAck);
+        Assert.Equal([_candidate], handler.Acknowledged);
 
-        handler.LastAck = null;
+        handler.Acknowledged.Clear();
         using var required = CreateRuntime(handler, certificate, new Clock(), Trust with { RequireEventConfirmation = true });
-        var refused = await Assert.ThrowsAsync<IdentityClientException>(() => required.RefreshAsync(default));
-        Assert.Equal("invalid_response", refused.Code);
-        Assert.Null(handler.LastAck);
+        await required.RefreshAsync(default);
+        Assert.Empty(handler.Acknowledged);
 
         handler.Profile = Binding(0);
         await required.RefreshAsync(default);
-        Assert.NotNull(handler.LastAck);
+        Assert.Equal([_candidate], handler.Acknowledged);
         handler.Profile = Binding(3, confirmation: false);
         await required.RefreshAsync(default);
         Assert.False(Assert.Single(required.Active).EventConfirmation);
+    }
+
+    [Fact]
+    public async Task RequiredEventConfirmation_RefusedProposalDoesNotStopOtherRegistrationsAfterARestart()
+    {
+        var clock = new Clock();
+        var valid = Guid.NewGuid();
+        using var handler = new BindingEndpoint(_secrets)
+        {
+            Profile = Binding(0, confirmation: false, candidate: Guid.NewGuid()),
+            Others = [Binding(0, candidate: valid), Binding(3)]
+        };
+        using var certificate = Certificate();
+        using var runtime = CreateRuntime(handler, certificate, clock, Trust with { RequireEventConfirmation = true });
+        await runtime.RefreshAsync(default);
+        Assert.Equal(3, Assert.Single(runtime.Active).Generation);
+        Assert.Equal([valid, _candidate], handler.Acknowledged);
+
+        // Repeated receipts for unchanged settings must leave the refused proposal out as well.
+        handler.Acknowledged.Clear();
+        clock.Now += TimeSpan.FromSeconds(10);
+        await runtime.RefreshAsync(default);
+        Assert.Equal([valid, _candidate], handler.Acknowledged);
     }
 
     [Fact]
@@ -242,11 +265,13 @@ public sealed class RuntimeAdapterTests
     private sealed class BindingEndpoint(Dictionary<string, string> secrets) : HttpMessageHandler
     {
         public object? Profile { get; set; }
+        public object[] Others { get; init; } = [];
+        public List<Guid> Acknowledged { get; } = [];
         public bool Corrupt { get; set; }
         public bool Down { get; set; }
         public int SecretReads { get; private set; }
         public string? Wait { get; private set; }
-        public string? LastAck { get; set; }
+        public string? LastAck { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -258,6 +283,7 @@ public sealed class RuntimeAdapterTests
             }
             if (uri.Segments[^1] == "ack")
             {
+                Acknowledged.Add(Guid.Parse(uri.Segments[^2].TrimEnd('/')));
                 LastAck = await request.Content!.ReadAsStringAsync(cancellationToken);
                 return new(HttpStatusCode.NoContent);
             }
@@ -279,7 +305,7 @@ public sealed class RuntimeAdapterTests
             var tag = $"\"{CredentialTag(JsonSerializer.Serialize(Profile))}\"";
             var response = request.Headers.IfNoneMatch.Any(known => known.Tag == tag)
                 ? new HttpResponseMessage(HttpStatusCode.NotModified)
-                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { Profile }) };
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create<object[]>([Profile, .. Others]) };
             response.Headers.ETag = new(tag);
             return response;
         }

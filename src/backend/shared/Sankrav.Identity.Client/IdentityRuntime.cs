@@ -82,8 +82,6 @@ internal sealed record RuntimeProfile(
             || EventEndpoint != trust.ReceiverOrigin + trust.EventPath
             || BackchannelLogoutUri != trust.ReceiverOrigin + trust.BackchannelPath
             || EventConfirmation && !trust.AllowEventConfirmation
-            // An active registration stays readable. Refusing it would also delay its corrected replacement.
-            || !Active && !EventConfirmation && trust.RequireEventConfirmation
             || Invitations && !trust.AllowInvitations || Versions.Count != (Invitations ? 5 : 4)
             || required.OfType<string>().Any(name => !Versions.ContainsKey(name))
             || Versions.Values.Distinct(StringComparer.Ordinal).Count() != Versions.Count)
@@ -92,6 +90,9 @@ internal sealed record RuntimeProfile(
         }
         return options;
     }
+
+    // An active registration stays loaded. Refusing it would stop sign-in and delay its corrected replacement.
+    internal bool RefusedBy(IdentityBindingTrust trust) => !Active && !EventConfirmation && trust.RequireEventConfirmation;
 }
 
 public sealed class IdentityRuntimeConnection
@@ -287,6 +288,11 @@ public sealed class IdentityRuntime(
         foreach (var pending in profiles.Where(p => !p.Active))
         {
             _ = pending.Validate(trust);
+            if (pending.RefusedBy(trust))
+            {
+                // Without a receipt its release stops. Other registrations of this server must still load.
+                continue;
+            }
             await ResolveAsync(client, pending, ct);
             await AcknowledgeAsync(client, pending, null, ct);
         }
@@ -309,7 +315,7 @@ public sealed class IdentityRuntime(
         Volatile.Write(ref _active, prepared.ToArray());
         _etag = null;
         await AcknowledgeAllAsync(client, profiles.Where(p => p.Active).ToArray(), ct);
-        _profiles = profiles;
+        _profiles = profiles.Where(p => !p.RefusedBy(trust)).ToArray();
         _etag = response.Headers.ETag?.ToString();
         _empty = profiles.Length == 0;
     }

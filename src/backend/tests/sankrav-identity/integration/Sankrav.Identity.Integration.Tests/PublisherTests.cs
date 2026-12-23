@@ -60,7 +60,7 @@ public sealed class PublisherTests(SharedPostgresFixture fixture)
             Assert.False(ReleaseQueue.Transition("verify", "submitted"));
             Assert.False(ReleaseQueue.Transition("activate", "verified"));
             var second = await SubmitAsync(proposer, "two", false, policy);
-            await harness.PublishAsync(second);
+            await harness.PublishAsync(second, alreadyChecked: true);
             await using var active = source.CreateCommand("""
                 SELECT count(*) FROM identity_client_registrations
                 WHERE product='new-product' AND event_endpoint_uri='https://private.sankrav.test/new-events'

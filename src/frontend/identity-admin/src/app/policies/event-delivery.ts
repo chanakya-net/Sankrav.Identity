@@ -3,8 +3,6 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  Injector,
-  afterNextRender,
   computed,
   inject,
   signal,
@@ -13,6 +11,7 @@ import {
 import { DatePipe } from '@angular/common';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { IbButtonDirective } from '@identity/ui';
+import { focusAfterRender } from '../core/focus';
 import { Session } from '../core/session';
 import { DeliverySettingStore, type ChangeInterval } from './event-delivery.store';
 
@@ -31,8 +30,13 @@ export class EventDelivery {
   readonly store = inject(DeliverySettingStore);
   readonly session = inject(Session);
   readonly open = signal(false);
-  private readonly injector = inject(Injector);
-  private readonly opener = viewChild('opener', { read: ElementRef<HTMLButtonElement> });
+  private readonly focus = focusAfterRender();
+  private readonly opener = viewChild('opener', { read: ElementRef<HTMLElement> });
+  private readonly retryButton = viewChild('again', { read: ElementRef<HTMLElement> });
+  // An unconfirmed save offers only a retry. Otherwise the form can be opened again.
+  private readonly next = computed(() => this.retryButton() ?? this.opener());
+  private readonly field = viewChild<ElementRef<HTMLElement>>('minutes');
+  private readonly proof = viewChild<ElementRef<HTMLElement>>('proof');
   readonly draft = signal<{ version: number; value: string } | null>(null);
   readonly reason = signal('');
   readonly review = signal<ChangeInterval | null>(null);
@@ -92,6 +96,17 @@ export class EventDelivery {
       operationId: crypto.randomUUID(),
       reason: this.reason().trim(),
     });
+    this.focus(this.proof);
+  }
+
+  back() {
+    this.review.set(null);
+    this.focus(this.field);
+  }
+
+  async retry(change: ChangeInterval) {
+    await this.store.save(change);
+    this.focus(this.next);
   }
 
   async confirm(event: SubmitEvent, change: ChangeInterval) {
@@ -104,7 +119,6 @@ export class EventDelivery {
     if (this.store.notice() !== 'saved' && !this.store.pending()) return;
     this.cancel();
     this.open.set(false);
-    // The button is absent while a save is pending, so wait until it is back.
-    afterNextRender(() => this.opener()?.nativeElement.focus(), { injector: this.injector });
+    this.focus(this.next);
   }
 }

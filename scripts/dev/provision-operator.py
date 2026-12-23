@@ -33,7 +33,7 @@ grants = [
     "keys.read", "keys.manage", "events.read", "events.manage",
     "operators.read", "operators.invite", "operators.manage", "operators.recover",
     "roles.read", "roles.propose", "roles.approve", "sessions.read", "sessions.revoke", "audit.export",
-    "applications.validate", "applications.approve", "applications.publish", "applications.emergency", "policies.read", "policies.propose", "policies.approve",
+    "applications.approve", "applications.publish", "applications.emergency", "policies.read", "policies.propose", "policies.approve",
     "cases.read", "cases.claim", "cases.propose", "cases.decide", "cases.activate", "cases.evidence",
 
 ]

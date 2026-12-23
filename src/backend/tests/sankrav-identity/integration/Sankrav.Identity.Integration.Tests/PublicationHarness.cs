@@ -23,7 +23,7 @@ internal sealed class PublicationHarness(
     private PublishingService Service => new(source, _queue, _broker,
         new PublicationChecks(config, new Network()), _changes, NullLogger<PublishingService>.Instance);
 
-    internal async Task PublishAsync(Guid draft)
+    internal async Task PublishAsync(Guid draft, bool alreadyChecked = false)
     {
         await using var db = await source.OpenConnectionAsync();
         var digest = await DigestAsync(draft);
@@ -47,6 +47,10 @@ internal sealed class PublicationHarness(
             INSERT INTO identity_reader_proofs SELECT '{draft:D}',kind,instance,now() FROM identity_registry_observations;
             UPDATE identity_application_operations SET retry_at=now() WHERE draft_id='{draft:D}';
             """);
+        if (alreadyChecked)
+        {
+            await RecordEarlierCheckAsync(draft);
+        }
         await RunAsync(db, "completed");
         await CheckLockedVersionAsync(db, draft);
         cmd.CommandText = """
@@ -59,6 +63,13 @@ internal sealed class PublicationHarness(
         await CheckActivationAsync(db, draft, versions);
         await CheckTestOpensApplicationAsync(db, draft);
     }
+
+    // The state left by a separate check that finished before checks became part of publishing.
+    private Task RecordEarlierCheckAsync(Guid draft) => host.SqlAsync($"""
+        INSERT INTO identity_registration_verifications(draft_id,candidate_digest,verified_at,verified_by,evidence_ref)
+          SELECT id,digest,now()-interval '1 minute','identity_publisher',digest FROM identity_registration_drafts WHERE id='{draft:D}';
+        UPDATE identity_registration_drafts SET state='verified',evidence_expires=now()+interval '1 hour' WHERE id='{draft:D}';
+        """);
 
     private static async Task CheckLockedVersionAsync(NpgsqlConnection db, Guid draft)
     {
@@ -219,10 +230,22 @@ internal sealed class PublicationHarness(
     {
         var digest = await DigestAsync(draft);
         await DecideAsync(draft, digest, "approve", "applications.approve");
+        await RejectSeparateCheckAsync(draft, digest);
         await DecideAsync(draft, digest, "publish", "applications.publish");
         await host.SqlAsync("UPDATE admin.operator_account SET version=gen_random_uuid() WHERE name='reviewer'");
         await using var db = await source.OpenConnectionAsync();
         await RunAsync(db, "failed");
+    }
+
+    private async Task RejectSeparateCheckAsync(Guid draft, string digest)
+    {
+        var operation = await DecideAsync(draft, digest, "publish", "applications.publish");
+        await host.SqlAsync($"UPDATE identity_application_operations SET action='verify' WHERE id='{operation:D}'");
+        await using var db = await source.OpenConnectionAsync();
+        await RunAsync(db, "failed");
+        await using var cmd = new NpgsqlCommand("SELECT failure FROM identity_application_operations WHERE id=$1", db);
+        cmd.Parameters.AddWithValue(operation);
+        Assert.Contains("No new review is needed", (string)(await cmd.ExecuteScalarAsync())!, StringComparison.Ordinal);
     }
 
     private async Task<string> DigestAsync(Guid draft)
