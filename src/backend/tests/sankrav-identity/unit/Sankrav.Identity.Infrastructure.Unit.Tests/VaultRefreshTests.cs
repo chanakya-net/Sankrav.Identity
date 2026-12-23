@@ -1,3 +1,7 @@
+using Azure;
+using Azure.Security.KeyVault.Secrets;
+using System.Diagnostics.Metrics;
+using Sankrav.Identity.Infrastructure.Observability;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -9,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Sankrav.Identity.Application.Common.Interfaces;
 using Sankrav.Identity.Domain.Common.Errors;
 using Sankrav.Identity.Infrastructure.Secrets;
@@ -21,6 +26,29 @@ public sealed class VaultRefreshTests
     private const string MasterPrefix = SecretStoreXmlEncryptor.MasterKeyPrefix;
     private readonly ISecretStore _store = Substitute.For<ISecretStore>();
     private readonly IOptionsMonitor<SecretStoreOptions> _options = Substitute.For<IOptionsMonitor<SecretStoreOptions>>();
+
+    [Fact]
+    public async Task HealthProbe_CountsMetadataReadsWithoutExposingTheSecretName()
+    {
+        using var listener = new MeterListener();
+        var reads = 0L;
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            if (tags.Length == 1 && tags[0].Key == "operation" && tags[0].Value is "secret_versions")
+            {
+                Interlocked.Add(ref reads, value);
+            }
+        });
+        listener.EnableMeasurementEvents(IdentityTelemetry.VaultReads);
+        listener.Start();
+        var client = Substitute.For<SecretClient>();
+        client.GetPropertiesOfSecretVersionsAsync("health", Arg.Any<CancellationToken>())
+            .Throws(new RequestFailedException(403, "denied"));
+        var store = new AzureKeyVaultSecretStore(client, "health");
+
+        Assert.False(await store.IsHealthyAsync(default));
+        Assert.True(Interlocked.Read(ref reads) > 0);
+    }
 
     [Fact]
     public async Task SigningRefresh_ChecksLatestEveryTimeAndOnlyInitializesEachVersionOnce()

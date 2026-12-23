@@ -24,9 +24,10 @@ public sealed class KeyRingWarmupHostedService(
     private const string Purpose = "Sankrav.Identity.KeyRing.ReadinessProbe";
     private const string ProbePayload = "keyring-probe-v1";
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly Channel<TimeSpan> _signals = Channel.CreateBounded<TimeSpan>(1);
+    private readonly Channel<(TimeSpan At, string Source)> _signals = Channel.CreateBounded<(TimeSpan, string)>(1);
     private CredentialRefreshSchedule _schedule = null!;
     private IOptionsMonitor<SecretStoreOptions> _settings = null!;
+    private IDisposable? _subscription;
     private string? _verifiedMaster;
     private bool Unhealthy => !keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy || credentials.NeedsFastRetry;
 
@@ -37,9 +38,10 @@ public sealed class KeyRingWarmupHostedService(
             var services = scope.ServiceProvider;
             _schedule = new CredentialRefreshSchedule(services.GetRequiredService<IOptions<CredentialRefreshOptions>>().Value);
             _settings = services.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>();
+            _subscription = _settings.OnChange((_, _) => _signals.Writer.TryWrite((_clock.Elapsed, "config")));
             services.GetService<RegistryNotificationHub>()?.RegisterKeyChangeHandler(_ =>
             {
-                _signals.Writer.TryWrite(_clock.Elapsed);
+                _signals.Writer.TryWrite((_clock.Elapsed, "notification"));
                 return Task.CompletedTask;
             });
         }
@@ -49,9 +51,14 @@ public sealed class KeyRingWarmupHostedService(
         await base.StartAsync(cancellationToken);
     }
 
+    public override void Dispose()
+    {
+        Interlocked.Exchange(ref _subscription, null)?.Dispose();
+        base.Dispose();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var subscription = _settings.OnChange((_, _) => _signals.Writer.TryWrite(_clock.Elapsed));
         while (!stoppingToken.IsCancellationRequested)
         {
             var wait = _schedule.Wait(_clock.Elapsed);
@@ -73,14 +80,16 @@ public sealed class KeyRingWarmupHostedService(
             var now = _clock.Elapsed;
             if (notified)
             {
-                IdentityTelemetry.RegistrySignalDelay.Record((now - signal).TotalMilliseconds);
+                IdentityTelemetry.RegistrySignalDelay.Record((now - signal.At).TotalMilliseconds);
             }
 
             var unhealthy = Unhealthy;
-            var check = _schedule.Due(now, notified, unhealthy || MasterChanged());
+            var changed = MasterChanged();
+            var check = _schedule.Due(now, notified, unhealthy || changed);
             if (check != CredentialCheck.None)
             {
-                await RefreshAsync(check, notified ? "notification" : unhealthy ? "retry" : "scheduled", stoppingToken);
+                var trigger = notified ? signal.Source : changed ? "config" : unhealthy ? "retry" : "scheduled";
+                await RefreshAsync(check, trigger, stoppingToken);
             }
         }
     }
@@ -100,7 +109,7 @@ public sealed class KeyRingWarmupHostedService(
     private async Task RefreshAsync(CredentialCheck check, string trigger, CancellationToken token)
     {
         var started = _clock.Elapsed;
-        var previous = (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy);
+        var previous = keyRingProbe.IsHealthy;
         try
         {
             await credentials.RefreshAsync(check, token);
@@ -129,19 +138,20 @@ public sealed class KeyRingWarmupHostedService(
             keyRingProbe.MarkUnhealthy();
         }
 
-        if (previous != (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy))
+        if (previous != keyRingProbe.IsHealthy)
         {
             readiness.Invalidate();
         }
 
         var completed = _clock.Elapsed;
         var healthy = !Unhealthy;
-        _schedule.Record(check, started, completed, healthy);
-        IdentityTelemetry.CredentialChecks.Add(1, new("trigger", trigger), new("check", check.ToString()), new("healthy", healthy));
         if (_schedule.LastFull is { } lastFull)
         {
             IdentityTelemetry.CredentialCheckInterval.Record((completed - lastFull).TotalSeconds);
         }
+
+        _schedule.Record(check, started, completed, healthy);
+        IdentityTelemetry.CredentialChecks.Add(1, new("trigger", trigger), new("check", check.ToString()), new("healthy", healthy));
     }
 
     public static async Task VerifyPersistedKeysAsync(IdentityDbContext db, IServiceProvider services, CancellationToken token)
