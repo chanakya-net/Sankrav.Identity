@@ -60,16 +60,6 @@ public sealed class KeyRingWarmupHostedService(
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             await VerifyPersistedKeysAsync(db, scope.ServiceProvider, token);
-            var store = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.ISecretStore>();
-            var id = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>()
-                .CurrentValue.ActiveDataProtectionKeyId;
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                throw new CryptographicException("Active data protection key ID is required.");
-            }
-
-            var active = await SecretStoreXmlEncryptor.LoadMasterKeyBytesAsync(store, id.Trim(), token);
-            CryptographicOperations.ZeroMemory(active);
             keyRingProbe.ResetFailures();
             var protector = dataProtectionProvider.CreateProtector(Purpose);
             if (protector.Unprotect(protector.Protect(ProbePayload)) != ProbePayload)
@@ -97,7 +87,7 @@ public sealed class KeyRingWarmupHostedService(
     {
         ArgumentNullException.ThrowIfNull(db);
         var entries = await db.DataProtectionKeys.AsNoTracking().Select(k => k.Xml).ToListAsync(token);
-        var decryptor = new SecretStoreXmlDecryptor(services);
+        var encryptedKeys = new List<XElement>(entries.Count);
         foreach (var xml in entries)
         {
             var doc = XElement.Parse(xml ?? throw new CryptographicException("Empty key."));
@@ -112,7 +102,10 @@ public sealed class KeyRingWarmupHostedService(
                 throw new CryptographicException("Unencrypted key.");
             }
 
-            _ = await decryptor.DecryptAsync(encrypted, token);
+            encryptedKeys.Add(encrypted);
         }
+
+        var decryptor = new SecretStoreXmlDecryptor(services);
+        await decryptor.VerifyKeyRingAsync(encryptedKeys, token);
     }
 }
