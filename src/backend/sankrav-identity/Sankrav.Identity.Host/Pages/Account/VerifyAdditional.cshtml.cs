@@ -300,7 +300,7 @@ public sealed class VerifyAdditionalModel(
 
         var verified = await mfa.VerifyTotpChallengeAsync(
             active.AccountId,
-            active.Amr.Count > 0 ? active.Amr[0] : "password",
+            FreshProofPolicy.FirstFactor(active.Amr),
             code,
             Origin,
             HttpContext.RequestAborted);
@@ -323,7 +323,7 @@ public sealed class VerifyAdditionalModel(
 
         var verified = await mfa.VerifyRecoveryCodeAsync(
             active.AccountId,
-            active.Amr.Count > 0 ? active.Amr[0] : "password",
+            FreshProofPolicy.FirstFactor(active.Amr),
             recoveryCode,
             Origin,
             HttpContext.RequestAborted);

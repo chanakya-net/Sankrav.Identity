@@ -71,7 +71,7 @@ public sealed class AddEmailModel(
         }
 
         EmailHint = email?.Trim();
-        var recent = BuildRecent(active);
+        var recent = FreshProofPolicy.RecentSignIn(active);
         var started = await Accounts.RequestAsync(
             new ProofRequest(ProofPurpose.Change, email ?? string.Empty, Origin, Recent: recent),
             HttpContext.RequestAborted);
@@ -131,7 +131,7 @@ public sealed class AddEmailModel(
         CanResend = resend is not null
             && string.Equals(resend.Purpose, ProofPurpose.Change.ToString(), StringComparison.Ordinal);
         MaskedEmail = CanResend ? resend!.MaskedDestination : null;
-        var recent = BuildRecent(active);
+        var recent = FreshProofPolicy.RecentSignIn(active);
         var verified = await Accounts.VerifyAsync(
             new Proof(challengeId, ProofPurpose.Change, code, recent),
             Origin,
@@ -175,19 +175,5 @@ public sealed class AddEmailModel(
         }
 
         return RedirectToPage("/Account/PersonalDetails", new { saved = true });
-    }
-
-    private static Application.Accounts.Authentication BuildRecent(AuthenticatedCookieState active)
-    {
-        var method = active.Amr.Any(m => string.Equals(m, "Phone", StringComparison.OrdinalIgnoreCase))
-            ? "Phone"
-            : "password";
-        return new Application.Accounts.Authentication(
-            active.AccountId,
-            active.SecurityRevision,
-            method,
-            active.AuthTimeUtc,
-            SessionId: active.SessionId,
-            Language: active.AccountLanguage);
     }
 }

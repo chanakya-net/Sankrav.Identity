@@ -78,14 +78,7 @@ public sealed class SecurityModel(
             return stepUp;
         }
 
-        var method = active.Amr.Any(m => string.Equals(m, "Phone", StringComparison.OrdinalIgnoreCase)) ? "Phone" : "password";
-        var recent = new Application.Accounts.Authentication(
-            active.AccountId,
-            active.SecurityRevision,
-            method,
-            active.AuthTimeUtc,
-            SessionId: active.SessionId);
-        var result = await Accounts.SetPasswordAsync(recent, newPassword, HttpContext.RequestAborted);
+        var result = await Accounts.SetPasswordAsync(FreshProofPolicy.RecentSignIn(active), newPassword, HttpContext.RequestAborted);
         if (result.IsError)
         {
             await LoadOverviewAsync(active.AccountId);

@@ -58,13 +58,7 @@ public sealed class VerifyModel(
                 return RedirectToPage("/Account/SignIn");
             }
 
-            recent = new Application.Accounts.Authentication(
-                active.AccountId,
-                active.SecurityRevision,
-                active.Amr.Count > 0 ? active.Amr[0] : "password",
-                active.AuthTimeUtc,
-                SessionId: active.SessionId,
-                Language: active.AccountLanguage);
+            recent = FreshProofPolicy.RecentSignIn(active);
         }
 
         var registration = purpose == ProofPurpose.Phone && !string.IsNullOrWhiteSpace(resend.RegName)
@@ -153,13 +147,7 @@ public sealed class VerifyModel(
 
     private Application.Accounts.Authentication? Recent(ProofPurpose purpose) =>
         purpose == ProofPurpose.Change && ValidatedSession is { } active
-            ? new Application.Accounts.Authentication(
-                active.AccountId,
-                active.SecurityRevision,
-                active.Amr.Count > 0 ? active.Amr[0] : "password",
-                active.AuthTimeUtc,
-                SessionId: active.SessionId,
-                Language: active.AccountLanguage)
+            ? FreshProofPolicy.RecentSignIn(active)
             : null;
 
     private async Task<IActionResult> ResetPasswordAsync(Proof proof, string? password)

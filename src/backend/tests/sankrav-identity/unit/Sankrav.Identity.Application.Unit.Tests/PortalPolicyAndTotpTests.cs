@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Sankrav.Identity.Application.Accounts;
 using Sankrav.Identity.Application.Oidc;
 using Sankrav.Identity.Application.Portal;
 using Sankrav.Identity.Domain.Common.Errors;
@@ -104,6 +105,24 @@ public sealed class PortalPolicyAndTotpTests
         var mfaWithSecondFactor = mfaWithoutSecondFactor with { Amr = ["password", "totp", "mfa"] };
         Assert.False(
             FreshProofPolicy.Evaluate(SensitiveOperation.RemoveAuthenticator, mfaWithSecondFactor, Now, 300).IsError);
+    }
+
+    [Theory]
+    [InlineData("phone", "Phone", "phone")]
+    [InlineData("password", "password", "totp", "mfa", "password")]
+    [InlineData("phone", "Phone", "mfa", "phone", "totp")]
+    [InlineData("passkey", "password", "passkey")]
+    [InlineData("password", "password", "password")]
+    [InlineData("totp", "totp", "totp", "mfa")]
+    [InlineData("", "")]
+    public void RecentSignIn_UsesTheFirstFactorInAnyOrderAndNeverInventsOne(string factor, string method, params string[] methods)
+    {
+        var session = new AuthenticatedCookieState(Guid.NewGuid(), "sid-1", Now, methods, 4, true, AccountLanguage: "ta-IN");
+
+        var recent = FreshProofPolicy.RecentSignIn(session);
+
+        Assert.Equal(factor, FreshProofPolicy.FirstFactor(methods));
+        Assert.Equal(new Authentication(session.AccountId, 4, method, Now, SessionId: "sid-1", Language: "ta-IN"), recent);
     }
 
     [Fact]
