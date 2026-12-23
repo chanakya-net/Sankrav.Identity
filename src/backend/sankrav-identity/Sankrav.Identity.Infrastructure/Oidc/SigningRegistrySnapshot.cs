@@ -18,6 +18,7 @@ public sealed class SigningRegistrySnapshot
     internal (List<string> Ordered, HashSet<string> Denied, KeyReferenceRecord? Active) Selection { get; }
     public IReadOnlySet<string> Denied => Selection.Denied;
     public string? Active => Selection.Active?.KeyId;
+    public int PublishedKeyCount => Selection.Ordered.Count;
 
     // Verification writes its own timestamp. Only compare inputs to key selection, in registry query order.
     public bool Matches(SigningRegistrySnapshot? other) =>

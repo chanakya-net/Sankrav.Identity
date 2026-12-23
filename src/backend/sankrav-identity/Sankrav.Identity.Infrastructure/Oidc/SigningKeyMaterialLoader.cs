@@ -136,12 +136,13 @@ internal sealed partial class SigningKeyMaterialLoader(
         }
 
         var encCreds = existingEncryption;
-        if (encCreds is null || encCreds.Key.KeyId != settings.ActiveEncryptionKeyId)
+        var encryptionId = settings.ActiveEncryptionKeyId?.Trim() ?? string.Empty;
+        if (encCreds is null || !string.Equals(encCreds.Key.KeyId, encryptionId, StringComparison.Ordinal))
         {
-            var encryption = await keyProvider.LoadEncryptionKeyAsync(settings.ActiveEncryptionKeyId, cancellationToken);
+            var encryption = await keyProvider.LoadEncryptionKeyAsync(encryptionId, cancellationToken);
             if (encryption.IsError)
             {
-                LogUnavailable(settings.ActiveEncryptionKeyId, encryption.FirstError.Code);
+                LogUnavailable(encryptionId, encryption.FirstError.Code);
                 var transient = encryption.FirstError.Code == Errors.Platform.SecretStoreUnavailableCode;
                 return new KeyMaterialLoadOutcome(
                     null, encryption.FirstError, deniedIds, activeRecord.KeyId, transient, KeepReady: false);

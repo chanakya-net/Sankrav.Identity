@@ -111,6 +111,7 @@ public sealed class AzureKeyVaultSecretStore(SecretClient client, string healthP
         try
         {
             // Metadata-only check avoids transferring raw key material during readiness probes.
+            IdentityTelemetry.VaultReads.Add(1, new KeyValuePair<string, object?>("operation", "secret_versions"));
             await foreach (var version in Reader(secretName).GetPropertiesOfSecretVersionsAsync(
                 secretName,
                 cancellationToken))
