@@ -5,7 +5,15 @@
       <div class="buttons">
         <button ibButton size="sm" [disabled]="store.busy()" (click)="store.load()">{{ t('refresh') }}</button>
         @if (store.effective() && session.can('policies.propose')) {
-          <button #opener ibButton variant="outline" size="sm" [attr.aria-expanded]="open()" (click)="toggle()">
+          <button
+            #opener
+            ibButton
+            variant="outline"
+            size="sm"
+            [attr.aria-expanded]="open()"
+            [attr.aria-disabled]="store.busy()"
+            (click)="toggle()"
+          >
             {{ t(open() ? 'cancel' : 'change') }}
           </button>
         }
@@ -85,7 +93,9 @@
                   </div>
                 </form>
               } @else {
-                <button ibButton variant="outline" (click)="openReview(draft.id)">{{ t('review') }}</button>
+                <button ibButton variant="outline" [disabled]="store.busy()" (click)="openReview(draft.id)">
+                  {{ t('review') }}
+                </button>
               }
             }
           </details>

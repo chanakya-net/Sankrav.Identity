@@ -12,6 +12,7 @@ import {
   receiverImpact,
   editableRevision,
   type Setup,
+  stateTone,
 } from './publishing';
 
 function setup() {
@@ -153,6 +154,11 @@ describe('Publishing actions', () => {
   });
 });
 describe('Publishing status and routing', () => {
+  it('highlights only states that need attention or are finished', () => {
+    expect(['live', 'held', 'failed', 'expired'].map(stateTone)).toEqual(['good', 'bad', 'bad', 'bad']);
+    expect(['submitted', 'approved', 'published', 'applying'].map(stateTone)).toEqual(Array(4).fill('waiting'));
+    expect(stateTone('editing')).toBe('');
+  });
   it('preserves decision errors while polling and refreshes the index when a registration closes', async () => {
     const { store, api, draft } = setup();
     await store.load('draft');

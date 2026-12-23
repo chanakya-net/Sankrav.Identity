@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminApi, RequestFailure } from '../core/contracts';
 import { Session } from '../core/session';
 import { SessionPolicy } from './policies';
@@ -21,8 +21,12 @@ async function setup() {
   const fixture = TestBed.createComponent(SessionPolicy);
   document.body.append(fixture.nativeElement as HTMLElement);
   await fixture.whenStable();
-  return { api, fixture, view: fixture.componentInstance, page: fixture.nativeElement as HTMLElement };
+  return { api, session, fixture, view: fixture.componentInstance, page: fixture.nativeElement as HTMLElement };
 }
+afterEach(() => {
+  TestBed.resetTestingModule();
+  document.body.replaceChildren();
+});
 describe('Longest customer session', () => {
   it('states a length in whole days or hours', async () => {
     const { view } = await setup();
@@ -61,5 +65,21 @@ describe('Longest customer session', () => {
     view.closeReview();
     await fixture.whenStable();
     expect(document.activeElement).toBe(page.querySelector('h2'));
+  });
+  it('keeps the approval reason but clears credentials after a rejected code', async () => {
+    const { session, fixture, view, page } = await setup();
+    view.openReview(draft.id);
+    await fixture.whenStable();
+    const form = page.querySelector('details form') as HTMLFormElement;
+    for (const input of form.querySelectorAll<HTMLInputElement>('[name]')) input.value = 'synthetic';
+    const event = new SubmitEvent('submit');
+    Object.defineProperty(event, 'target', { value: form });
+    session.stepUp.mockRejectedValueOnce(new RequestFailure(403));
+    await view.approve(event, draft.id);
+    expect(view.review()).toBe(draft.id);
+    const values = [...form.querySelectorAll<HTMLInputElement>('[name]')].map((input) => [input.name, input.value]);
+    expect(Object.fromEntries(values)).toEqual({ reason: 'synthetic', password: '', code: '' });
+    await view.approve(event, draft.id);
+    expect(view.review()).toBeNull();
   });
 });

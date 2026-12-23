@@ -1,8 +1,16 @@
 <section class="panel" aria-labelledby="delivery-setting-title">
   <div class="panel-head">
-    <h2 id="delivery-setting-title">{{ 'eventDelivery.title' | transloco }}</h2>
+    <h2 #heading id="delivery-setting-title" tabindex="-1">{{ 'eventDelivery.title' | transloco }}</h2>
     @if (store.current() && !store.unavailable() && !store.pending() && session.can('settings.manage')) {
-      <button #opener ibButton variant="outline" size="sm" [attr.aria-expanded]="open()" (click)="toggle()">
+      <button
+        #opener
+        ibButton
+        variant="outline"
+        size="sm"
+        [attr.aria-expanded]="open()"
+        [attr.aria-disabled]="store.busy()"
+        (click)="toggle()"
+      >
         {{ (open() ? 'eventDelivery.cancel' : 'eventDelivery.change') | transloco }}
       </button>
     }
@@ -37,7 +45,7 @@
       @if (open() && session.can('settings.manage') && !store.pending()) {
         @if (stale()) {
           <p role="alert">{{ 'eventDelivery.stale' | transloco }}</p>
-          <button ibButton (click)="cancel()">{{ 'eventDelivery.reload' | transloco }}</button>
+          <button ibButton (click)="reload()">{{ 'eventDelivery.reload' | transloco }}</button>
         } @else if (review(); as change) {
           <form (submit)="confirm($event, change)">
             <h3>{{ 'eventDelivery.review' | transloco }} · {{ state.environment }}</h3>

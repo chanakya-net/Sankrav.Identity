@@ -63,4 +63,7 @@ describe('Feature settings', () => {
     for (const button of buttons) button.click();
     expect(actions).toEqual(['approve', 'reject']);
   });
+  it('offers no change for a setting that is fixed', () => {
+    expect(setup([{ ...row('sms_delivery'), actions: [] }]).buttons).toHaveLength(0);
+  });
 });
