@@ -124,6 +124,15 @@ run "apps_run_the_requested_images_with_the_public_address_as_issuer" {
     )
     error_message = "Host and Worker must agree on the issuer, accept the public address, really send email and reach products on public addresses."
   }
+
+  assert {
+    condition = (
+      local.host_settings.CredentialRefresh__FullVerificationSeconds == "3600"
+      && !contains(keys(local.host_settings), "CredentialRefresh__SigningKeyVerificationSeconds")
+      && !contains(keys(local.worker_settings), "CredentialRefresh__FullVerificationSeconds")
+    )
+    error_message = "Only the Dev Host extends full verification. Signing checks must retain the five-minute default."
+  }
 }
 
 run "admin_sleeps_and_uses_one_identity_per_database_login" {

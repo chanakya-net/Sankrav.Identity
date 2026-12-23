@@ -45,6 +45,10 @@ public static class IdentityHostExtensions
         configuration.GetSection(SessionsEventsOptions.SectionName).Bind(eventsOptions);
 
         services.AddIdentityBrowserSecurity();
+        services.AddOptions<CredentialRefreshOptions>()
+            .Bind(configuration.GetSection("CredentialRefresh"))
+            .Validate(options => options.IsValid, "Invalid credential refresh schedule.")
+            .ValidateOnStart();
         services.AddIdentityAccountsAndOidc(issuerResult.Value.Value, environment, oidcOptions);
         AddHostWebServices(services, eventsOptions);
         return services;

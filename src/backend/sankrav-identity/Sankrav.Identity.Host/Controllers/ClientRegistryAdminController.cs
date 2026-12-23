@@ -108,7 +108,7 @@ public sealed class ClientRegistryAdminController(
         var result = await keyManager.RegisterNextKeyAsync(keyId, cancellationToken, User.Identity?.Name);
         if (!result.IsError)
         {
-            await credentials.LoadAsync(cancellationToken);
+            await credentials.RefreshAsync(CredentialCheck.Registry, cancellationToken);
         }
 
         return result.ToActionResult(HttpContext.TraceIdentifier, rec => Ok(MapKey(rec)));
@@ -128,7 +128,7 @@ public sealed class ClientRegistryAdminController(
         var result = await keyManager.PromoteNextKeyAsync(keyId, cancellationToken, force, User.Identity?.Name);
         if (!result.IsError)
         {
-            await credentials.LoadAsync(cancellationToken);
+            await credentials.RefreshAsync(CredentialCheck.Registry, cancellationToken);
         }
 
         return result.ToActionResult(HttpContext.TraceIdentifier, rec => Ok(MapKey(rec)));
@@ -148,7 +148,7 @@ public sealed class ClientRegistryAdminController(
         var result = await keyManager.RemoveRetiringKeyAsync(keyId, cancellationToken, force, User.Identity?.Name);
         if (!result.IsError)
         {
-            await credentials.LoadAsync(cancellationToken);
+            await credentials.RefreshAsync(CredentialCheck.Registry, cancellationToken);
         }
 
         return result.ToActionResult(HttpContext.TraceIdentifier, rec => Ok(MapKey(rec)));
@@ -172,7 +172,7 @@ public sealed class ClientRegistryAdminController(
             User.Identity?.Name);
         if (!result.IsError)
         {
-            await credentials.LoadAsync(cancellationToken);
+            await credentials.RefreshAsync(CredentialCheck.Registry, cancellationToken);
         }
 
         return result.ToActionResult(HttpContext.TraceIdentifier, rec => Ok(MapKey(rec)));

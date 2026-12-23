@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Server;
 using Sankrav.Identity.Domain.Common.Errors;
+using Sankrav.Identity.Infrastructure.Observability;
 using Sankrav.Identity.Infrastructure.Oidc;
 using Sankrav.Identity.Infrastructure.Secrets;
 
@@ -29,6 +30,7 @@ public sealed class ServerCredentials(
 
     private volatile Material? _current;
     private volatile bool _needsFastRetry;
+    private SigningRegistrySnapshot? _registry;
 
     public string? ActiveSigningKeyId => _current?.ActiveKeyId;
     public bool NeedsFastRetry => _needsFastRetry;
@@ -46,14 +48,16 @@ public sealed class ServerCredentials(
         return true;
     }
 
-    public async Task LoadAsync(CancellationToken token)
+    public Task LoadAsync(CancellationToken token) => RefreshAsync(CredentialCheck.Full, token);
+
+    internal async Task RefreshAsync(CredentialCheck check, CancellationToken token)
     {
         await _reload.WaitAsync(token);
         try
         {
             if (keyManager is not null)
             {
-                await LoadManagedAsync(token);
+                await LoadManagedAsync(check, token);
                 return;
             }
 
@@ -94,9 +98,25 @@ public sealed class ServerCredentials(
         }
     }
 
-    private async Task LoadManagedAsync(CancellationToken token)
+    private async Task LoadManagedAsync(CredentialCheck check, CancellationToken token)
     {
-        var outcome = await keyManager!.LoadPublishedMaterialAsync(token, _current?.ActiveKeyId);
+        // Serialize the registry read with publication, including direct admin changes.
+        var registry = await keyManager!.ReadRegistryAsync(token);
+        if (check == CredentialCheck.Registry && registry is not null && registry.Matches(_registry))
+        {
+            IdentityTelemetry.UnchangedKeyRegistry.Add(1);
+            return;
+        }
+
+        // Remove denied keys before any vault I/O, even if the replacement cannot be fetched.
+        if (registry is not null && !ScrubDeniedFromCurrent(registry.Denied, registry.Active))
+        {
+            Withdraw("active_key_denied_without_replacement");
+        }
+
+        var encryption = check == CredentialCheck.Full || _needsFastRetry ? null : _current?.Encryption;
+        var outcome = await keyManager.LoadPublishedMaterialAsync(registry, _current?.ActiveKeyId, encryption, token);
+        _registry = registry;
         if (outcome.Material is not null)
         {
             var signing = outcome.Material.PublishedSigningKeys.ToList();
@@ -109,13 +129,6 @@ public sealed class ServerCredentials(
             cache.Clear();
             discovery?.Invalidate();
             health.MarkHealthy();
-            return;
-        }
-
-        // Always enforce registry denials immediately even when retaining a fallback key set.
-        if (!ScrubDeniedFromCurrent(outcome.DeniedKeyIds, outcome.RegistryActiveKeyId))
-        {
-            Withdraw("active_key_denied_without_replacement");
             return;
         }
 

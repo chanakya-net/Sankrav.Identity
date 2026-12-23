@@ -5,6 +5,7 @@ using Azure.Security.KeyVault.Keys;
 using Azure.Security.KeyVault.Keys.Cryptography;
 using ErrorOr;
 using Sankrav.Identity.Domain.Common.Errors;
+using Sankrav.Identity.Infrastructure.Observability;
 
 namespace Sankrav.Identity.Infrastructure.Secrets;
 
@@ -23,6 +24,7 @@ public sealed class KeyVaultSigningKeys(KeyClient client)
     {
         try
         {
+            IdentityTelemetry.VaultReads.Add(1, new KeyValuePair<string, object?>("operation", "signing_key"));
             var response = await client.GetKeyAsync(keyId, cancellationToken: cancellationToken);
             var key = response.Value;
             if (key.Properties.Enabled == false)

@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Options;
+using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Threading.Channels;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -21,53 +23,103 @@ public sealed class KeyRingWarmupHostedService(
 {
     private const string Purpose = "Sankrav.Identity.KeyRing.ReadinessProbe";
     private const string ProbePayload = "keyring-probe-v1";
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Channel<TimeSpan> _signals = Channel.CreateBounded<TimeSpan>(1);
+    private CredentialRefreshSchedule _schedule = null!;
+    private IOptionsMonitor<SecretStoreOptions> _settings = null!;
+    private string? _verifiedMaster;
+    private bool Unhealthy => !keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy || credentials.NeedsFastRetry;
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            scope.ServiceProvider.GetService<RegistryNotificationHub>()?.RegisterKeyChangeHandler(RefreshAsync);
+            var services = scope.ServiceProvider;
+            _schedule = new CredentialRefreshSchedule(services.GetRequiredService<IOptions<CredentialRefreshOptions>>().Value);
+            _settings = services.GetRequiredService<IOptionsMonitor<SecretStoreOptions>>();
+            services.GetService<RegistryNotificationHub>()?.RegisterKeyChangeHandler(_ =>
+            {
+                _signals.Writer.TryWrite(_clock.Elapsed);
+                return Task.CompletedTask;
+            });
         }
 
-        await RefreshAsync(cancellationToken);
+        await RefreshAsync(CredentialCheck.Full, "startup", cancellationToken);
         IdentityTelemetry.DeploymentMarkersCounter.Add(1);
         await base.StartAsync(cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var subscription = _settings.OnChange((_, _) => _signals.Writer.TryWrite(_clock.Elapsed));
         while (!stoppingToken.IsCancellationRequested)
         {
-            for (var tick = 0; tick < 60; tick++)
+            var wait = _schedule.Wait(_clock.Elapsed);
+            if (wait > TimeSpan.Zero)
             {
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
-                if (!keyRingProbe.IsHealthy || !keyMaterialProbe.IsHealthy || credentials.NeedsFastRetry)
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                timeout.CancelAfter(wait);
+                try
                 {
-                    break;
+                    await _signals.Reader.WaitToReadAsync(timeout.Token);
+                }
+                catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+                {
+                    // Wake at the next deadline or check for a runtime health failure.
                 }
             }
 
-            await RefreshAsync(stoppingToken);
+            var notified = _signals.Reader.TryRead(out var signal);
+            var now = _clock.Elapsed;
+            if (notified)
+            {
+                IdentityTelemetry.RegistrySignalDelay.Record((now - signal).TotalMilliseconds);
+            }
+
+            var unhealthy = Unhealthy;
+            var check = _schedule.Due(now, notified, unhealthy || MasterChanged());
+            if (check != CredentialCheck.None)
+            {
+                await RefreshAsync(check, notified ? "notification" : unhealthy ? "retry" : "scheduled", stoppingToken);
+            }
         }
     }
 
-    private async Task RefreshAsync(CancellationToken token)
+    private bool MasterChanged()
     {
+        try
+        {
+            return _settings.CurrentValue.ActiveDataProtectionKeyId != _verifiedMaster;
+        }
+        catch (OptionsValidationException)
+        {
+            return true;
+        }
+    }
+
+    private async Task RefreshAsync(CredentialCheck check, string trigger, CancellationToken token)
+    {
+        var started = _clock.Elapsed;
         var previous = (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy);
         try
         {
-            await credentials.LoadAsync(token);
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await VerifyPersistedKeysAsync(db, scope.ServiceProvider, token);
-            keyRingProbe.ResetFailures();
-            var protector = dataProtectionProvider.CreateProtector(Purpose);
-            if (protector.Unprotect(protector.Protect(ProbePayload)) != ProbePayload)
+            await credentials.RefreshAsync(check, token);
+            if (check == CredentialCheck.Full)
             {
-                throw new CryptographicException("Key ring verification failed.");
-            }
+                var active = _settings.CurrentValue.ActiveDataProtectionKeyId;
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                await VerifyPersistedKeysAsync(db, scope.ServiceProvider, token);
+                keyRingProbe.ResetFailures();
+                var protector = dataProtectionProvider.CreateProtector(Purpose);
+                if (protector.Unprotect(protector.Protect(ProbePayload)) != ProbePayload)
+                {
+                    throw new CryptographicException("Key ring verification failed.");
+                }
 
-            keyRingProbe.MarkHealthy();
+                _verifiedMaster = active;
+                keyRingProbe.MarkHealthy();
+            }
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or System.Xml.XmlException
             or Npgsql.NpgsqlException or DbUpdateException or InvalidOperationException or IOException
@@ -80,6 +132,15 @@ public sealed class KeyRingWarmupHostedService(
         if (previous != (keyRingProbe.IsHealthy, keyMaterialProbe.IsHealthy))
         {
             readiness.Invalidate();
+        }
+
+        var completed = _clock.Elapsed;
+        var healthy = !Unhealthy;
+        _schedule.Record(check, started, completed, healthy);
+        IdentityTelemetry.CredentialChecks.Add(1, new("trigger", trigger), new("check", check.ToString()), new("healthy", healthy));
+        if (_schedule.LastFull is { } lastFull)
+        {
+            IdentityTelemetry.CredentialCheckInterval.Record((completed - lastFull).TotalSeconds);
         }
     }
 
