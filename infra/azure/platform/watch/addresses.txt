@@ -4,3 +4,4 @@ https://identity.sankrav.com/health/live
 https://identity-admin.sankrav.com/
 https://retail.sankrav.com/api/ping
 https://garage.sankrav.com/api/identity/bootstrap
+https://messages.sankrav.com/health/ready
