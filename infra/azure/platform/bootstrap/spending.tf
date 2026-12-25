@@ -21,6 +21,16 @@ resource "azurerm_subscription_cost_management_view" "daily" {
       name = "ServiceName"
     }
   }
+
+  # Azure wants exactly three for a chart.
+  dynamic "pivot" {
+    for_each = ["ServiceName", "ResourceGroupName", "ResourceId"]
+
+    content {
+      type = "Dimension"
+      name = pivot.value
+    }
+  }
 }
 
 resource "azurerm_cost_management_scheduled_action" "daily" {
