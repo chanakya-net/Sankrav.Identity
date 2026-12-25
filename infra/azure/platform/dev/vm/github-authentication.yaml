@@ -12,12 +12,13 @@ jwt:
     claimValidationRules:
       - expression: claims.repository_owner_id == '43135504' && claims.ref == 'refs/heads/main'
         message: Only main branches of the Sankrav owner may sign in.
-      # One line per approved workflow: repository ID, GitHub environment, workflow file.
+      # Every product releases with a workflow of the same name, so that a new product does not replace the VM. Which namespace it may
+      # change is set by its repository ID in cluster/products.
       - expression: >-
-          [claims.repository_id, claims.environment, claims.workflow_ref] in [
-            ['1502371390', 'dev-platform', 'chanakya-net/Sankrav.Identity/.github/workflows/platform.yml@refs/heads/main'],
-            ['1502371390', 'dev-k3s', 'chanakya-net/Sankrav.Identity/.github/workflows/release-k3s.yml@refs/heads/main']
-          ]
+          (claims.environment == 'dev-k3s'
+            && claims.workflow_ref == claims.repository + '/.github/workflows/release-k3s.yml@refs/heads/main')
+          || (claims.environment == 'dev-platform' && claims.repository_id == '1502371390'
+            && claims.workflow_ref == 'chanakya-net/Sankrav.Identity/.github/workflows/platform.yml@refs/heads/main')
         message: This repository, environment and workflow are not approved.
     claimMappings:
       username:
