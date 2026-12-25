@@ -1,0 +1,15 @@
+# Same settings as the job in infra/azure/envs/dev/migrate.tf of Sankrav.Garage.
+repository: chanakya-net/Sankrav.Garage
+clientId: 1f9cc9d8-e002-44c3-b2a8-d31671312891
+command: [/app/apply-dev-migration.sh]
+operations:
+  # Migrates, then resets and checks what the API's login may do.
+  migration: [migrate]
+  # Only runs the checks. They need the tables of an earlier migration.
+  check-database: [check]
+env:
+  Database__Database: sankrav_garage
+  Database__Host: psql-sankrav-common-dev.postgres.database.azure.com
+  Database__Port: "5432"
+  Database__UseEntraAuth: "true"
+  Database__Username: garage_migrator

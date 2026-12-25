@@ -1,7 +1,29 @@
 # Routes and certificates live in "web", so Traefik never reads a namespace that holds an app's secrets. An app with "passthrough"
 # ends the encryption itself: it keeps its certificate, and services/traefik.yaml holds its route.
 {{- range $app, $settings := .Values.apps }}
+{{- if $settings.callers }}
+---
+# Only for the callers inside the product, as http://{{ $app }}:PORT.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $app }}
+  namespace: {{ $.Values.name }}
+spec:
+  selector:
+    platform.sankrav.com/app: {{ $app }}
+  ports:
+    {{- $open := list }}
+    {{- range $ports := $settings.callers }}
+    {{- $open = concat $open $ports }}
+    {{- end }}
+    {{- range $open | uniq }}
+    - name: port-{{ . }}
+      port: {{ . }}
+    {{- end }}
+{{- end }}
 {{- if $settings.address }}
+{{- $addresses := prepend (default list $settings.aliases) $settings.address }}
 {{- $name := printf "%s-%s" $.Values.name $app }}
 {{- $certificate := ternary (printf "%s-certificate" $app) $name (default false $settings.passthrough) }}
 ---
@@ -40,7 +62,8 @@ spec:
   tls:
     - secretName: {{ $name }}
   rules:
-    - host: {{ $settings.address }}
+    {{- range $addresses }}
+    - host: {{ . }}
       http:
         paths:
           - path: /
@@ -50,6 +73,7 @@ spec:
                 name: {{ $name }}
                 port:
                   number: {{ $settings.port }}
+    {{- end }}
 {{- end }}
 ---
 apiVersion: cert-manager.io/v1
@@ -61,7 +85,7 @@ metadata:
     platform.sankrav.com/product: {{ $.Values.name }}
 spec:
   secretName: {{ $certificate }}
-  dnsNames: [{{ $settings.address }}]
+  dnsNames: {{ toJson $addresses }}
   privateKey:
     algorithm: ECDSA
     rotationPolicy: Always

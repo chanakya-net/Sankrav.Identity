@@ -25,6 +25,7 @@ spec:
     count/deployments.apps: "20"
     count/replicasets.apps: "80"
     count/jobs.batch: "20"
+    count/cronjobs.batch: "5"
     count/configmaps: "20"
 ---
 # A pod with a priority could push out the pods of other products.

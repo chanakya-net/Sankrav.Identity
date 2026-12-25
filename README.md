@@ -13,6 +13,8 @@ Sankrav Identity is the shared identity and sign-in service for Sankrav applicat
 
 The platform consists of .NET services backed by PostgreSQL, an Angular operator console and a customer portal hosted by Identity. The repository also contains shared .NET client libraries and contracts for integrating products.
 
+All Sankrav products run on one VM that this repository manages. [What is shared and what each app keeps](infra/azure/platform/README.md#what-is-shared-and-what-each-app-keeps) also says what to do before a repository becomes private.
+
 ## NuGet packages for product integration
 
 Identity provides three .NET 11 packages for applications integrating with the service:

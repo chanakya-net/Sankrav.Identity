@@ -14,7 +14,7 @@ on:
       product:
         description: With the last three, the product whose database is used
         type: choice
-        options: [identity]
+        options: [identity, retail, garage]
         default: identity
       commit:
         description: With the last three, the full ID of the main commit whose tested build provides the image
@@ -233,6 +233,7 @@ jobs:
       contents: read
     outputs:
       image: ${{ steps.find.outputs.image }}
+      repository: ${{ steps.find.outputs.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -247,16 +248,17 @@ jobs:
           COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
-          build=$(infra/azure/platform/cluster/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
-          image=$(jq -er .images.migrations <<< "$build")
+          repository=$(yq -er .repository "infra/azure/platform/cluster/migrations/$PRODUCT.yaml")
+          build=$(infra/azure/platform/cluster/find-images.sh "$repository" "$COMMIT")
+          image=$(jq -er '.images | .migrations // .migrate' <<< "$build")
           run=$(jq -er .run <<< "$build")
           {
             echo "### $CHANGE on the database of $PRODUCT"
             echo "- Commit: \`$COMMIT\`"
-            echo "- Built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            echo "- Built by: $GITHUB_SERVER_URL/$repository/actions/runs/$run"
             echo "- Image: \`$image\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "image=$image" "repository=$repository" >> "$GITHUB_OUTPUT"
 
   cluster:
     name: Change the cluster after approval (${{ inputs.change }})
@@ -315,4 +317,5 @@ jobs:
           PRODUCT: ${{ inputs.product }}
           COMMIT: ${{ inputs.commit }}
           IMAGE: ${{ needs.database.outputs.image }}
+          REPOSITORY: ${{ needs.database.outputs.repository }}
         run: infra/azure/platform/cluster/deploy.sh "$CHANGE"

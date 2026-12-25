@@ -1,0 +1,35 @@
+# The web app and the API. Their settings are in deploy/k3s of Sankrav.Garage, and the migration is in ../migrations/garage.yaml.
+githubUser: github:1499445644:dev-k3s
+limits:
+  # An update runs a second copy of both apps. One more of each may still be stopping.
+  cpuRequests: 600m
+  cpuLimits: "3"
+  memory: 5Gi
+  # The API's login keys, a few kilobytes.
+  files: 1Gi
+vault:
+  url: https://kv-sankrav-garage-dev.vault.azure.net/
+  # The output "cluster_secrets_client_id" of infra/azure/bootstrap in Sankrav.Garage.
+  clientId: 8a336798-405f-4e1a-b24b-ea348ccedce0
+apps:
+  web:
+    images: [ghcr.io/chanakya-net/sankrav.garage/web]
+    address: garage.sankrav.com
+    # Only Sankrav Identity sends messages here.
+    aliases: [garage-receiver.sankrav.com]
+    port: 4000
+  api:
+    images: [ghcr.io/chanakya-net/sankrav.garage/api]
+    callers: { web: [8080, 8081] }
+    # 587 is email. 80 is for the list of revoked certificates, which the API's email library downloads before it sends.
+    internet: [80, 443, 587, 5432]
+    files: live
+    secrets:
+      - documents-access-code-hmac-key
+      - dotplus-smtp-from-email
+      - dotplus-smtp-host
+      - dotplus-smtp-password
+      - dotplus-smtp-username
+      - garage-publisher-certificate
+      - jwt-signing-key
+      - rate-limiting-bucket-key

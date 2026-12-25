@@ -91,6 +91,25 @@
           ],
           "passthrough": [
             "address"
+          ],
+          "aliases": [
+            "address"
+          ]
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "address",
+                "callers"
+              ]
+            },
+            {
+              "required": [
+                "aliases",
+                "passthrough"
+              ]
+            }
           ]
         },
         "properties": {
@@ -103,6 +122,24 @@
           },
           "address": {
             "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "callers": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer"
+              }
+            }
           },
           "port": {
             "type": "integer"
