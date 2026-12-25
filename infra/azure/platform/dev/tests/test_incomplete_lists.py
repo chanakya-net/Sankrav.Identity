@@ -65,6 +65,14 @@ case $url in
   *) echo '{"access_token": "token"}' ;;
 esac
 """.replace("VERSION", VERSION),
+    # Not the free room of the machine that runs the tests.
+    "df": f"""
+if [[ $1 == --output=used ]]; then
+  printf 'Used\\n4096\\n'
+else
+  printf 'Avail\\n{50 * GIB}\\n'
+fi
+""",
     "dumpe2fs": f"printf 'Block count: {GIB // 4096}\\nBlock size: 4096\\n'",
     "findmnt": 'basename "${@: -1}"',
     "k3s": """
