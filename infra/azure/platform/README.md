@@ -149,18 +149,6 @@ This opens a shell in which `kubectl` works. Leaving it deletes the file, which 
 Removing the role does not cancel a copy of that file. Its certificate stays valid for up to a year. Azure refuses to remove the role
 while the lock `keep-vault` protects the vault, so take the lock off, remove the role, and create the same lock again at once.
 
-## Look at the cluster
-
-For looking only, there is the user `viewer` of `cluster/rules/viewer.yaml`, for example with Freelens. It sees pods, logs, events and the
-VM, but no secrets, and it changes nothing. Logs and settings can still contain customer details, so keep its file private.
-
-The owner's file is `~/.kube/sankrav-viewer.yaml`. Its certificate ends on 23 June 2027. To make a new one, create a key on your computer,
-send only a certificate request for `CN=viewer` to the VM, and approve it there as a `CertificateSigningRequest` with the signer
-`kubernetes.io/kube-apiserver-client`.
-
-If the file is lost, delete both cluster role bindings with `kubectl` and give the user in `viewer.yaml` a new name. Otherwise the next
-`rules` run brings the access back.
-
 ## Change what runs in the cluster
 
 Start **Deploy Platform Dev** on `main` and choose what to change. Each choice applies one folder of `cluster/` with `deploy.sh`:
