@@ -90,7 +90,7 @@ jobs:
         working-directory: infra/azure
         run: |
           tofu fmt -check -recursive
-          for root in bootstrap envs/dev; do
+          for root in bootstrap envs/dev platform/bootstrap platform/dev; do
             tofu -chdir="$root" init -backend=false -input=false -lockfile=readonly
             tofu -chdir="$root" validate
             tofu -chdir="$root" test

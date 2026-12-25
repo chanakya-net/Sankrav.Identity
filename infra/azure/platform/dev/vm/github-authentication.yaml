@@ -1,0 +1,23 @@
+# Lets approved GitHub workflows sign in to the cluster API with their short-lived token. Signing in grants nothing by itself:
+# the user name below needs a role in the cluster first.
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+# k3s refuses anonymous requests by default, but not once this file exists.
+anonymous:
+  enabled: false
+jwt:
+  - issuer:
+      url: https://token.actions.githubusercontent.com
+      audiences: [sankrav-dev-k3s]
+    claimValidationRules:
+      - expression: claims.repository_owner_id == '43135504' && claims.ref == 'refs/heads/main'
+        message: Only main branches of the Sankrav owner may sign in.
+      # One line per approved workflow: repository ID, GitHub environment, workflow file.
+      - expression: >-
+          [claims.repository_id, claims.environment, claims.workflow_ref] in [
+            ['1502371390', 'dev-platform', 'chanakya-net/Sankrav.Identity/.github/workflows/platform.yml@refs/heads/main']
+          ]
+        message: This repository, environment and workflow are not approved.
+    claimMappings:
+      username:
+        expression: "'github:' + claims.repository_id + ':' + claims.environment"

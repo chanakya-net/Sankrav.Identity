@@ -1,0 +1,201 @@
+name: Deploy Platform Dev
+
+# Changes the VM and network that run the cluster. A normal Identity release never touches them.
+# Start it by hand. It plans, waits for approval on the "dev-platform" environment, and applies exactly that plan.
+on:
+  workflow_dispatch:
+    inputs:
+      replace_vm:
+        description: Replace the VM even if nothing changed. The data disk and the address stay
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-deploy-dev
+  cancel-in-progress: false
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  STATE_ACCOUNT: ${{ vars.AZURE_PLATFORM_STATE_ACCOUNT }}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  plan:
+    name: Plan the change
+    # Stays off until the owner has set the variables, which happens after the approval gate exists.
+    if: vars.AZURE_PLATFORM_PLAN_CLIENT_ID != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      plan_sha256: ${{ steps.plan.outputs.sha256 }}
+      state_serial: ${{ steps.plan.outputs.serial }}
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLATFORM_PLAN_CLIENT_ID }}
+    steps:
+      - name: Confirm the approval gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub silently creates a missing environment without any protection, so check before relying on it.
+          gate=$(gh api "repos/$GITHUB_REPOSITORY/environments/dev-platform" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers")')
+          if [[ "$gate" != true ]]; then
+            echo "::error::The dev-platform environment has no required reviewer. Nothing will be changed."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_PLATFORM_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+
+      - name: Plan infrastructure changes
+        id: plan
+        working-directory: infra/azure/platform/dev
+        env:
+          PLATFORM_TFVARS: ${{ secrets.AZURE_PLATFORM_TFVARS }}
+          REPLACE_VM: ${{ inputs.replace_vm }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$PLATFORM_TFVARS" > terraform.tfvars
+          tofu init -lockfile=readonly -backend-config="resource_group_name=Sankrav-dev-Platform" \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" > /dev/null
+          serial=$(tofu state pull | jq -er .serial)
+          options=()
+          if [[ "$REPLACE_VM" == true ]]; then
+            options+=(-replace=azurerm_linux_virtual_machine.platform)
+          fi
+          # The plan identity can only read, so it takes no lock.
+          status=0
+          tofu plan -lock=false -detailed-exitcode -out=platform.tfplan "${options[@]}" > "$RUNNER_TEMP/plan.txt" 2>&1 || status=$?
+          name="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          save() {
+            az storage blob upload --only-show-errors --auth-mode login --account-name "$STATE_ACCOUNT" \
+              --container-name tfplans-dev --name "$name.$1" --file "$2" --output none
+          }
+          # Logs are public. The full text stays in private storage.
+          save txt "$RUNNER_TEMP/plan.txt"
+          case "$status" in
+            0) echo "No changes." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            2)
+              save tfplan platform.tfplan
+              tofu show -json platform.tfplan | jq -r '
+                [.resource_changes[] | {type, action: (.change.actions | join(" + "))}
+                  | select(.action != "no-op" and .action != "read")]
+                | "Platform: \(map(select(.action == "create")) | length) to add, " +
+                  "\(map(select(.action == "update")) | length) to change, " +
+                  "**\(map(select(.action | contains("delete"))) | length) to delete or replace**. Details: tfplans-dev/'"$name"'.txt",
+                  "",
+                  (group_by([.type, .action])[] | "- \(.[0].action): \(length) \(.[0].type)")' | tee -a "$GITHUB_STEP_SUMMARY"
+              sha256=$(sha256sum platform.tfplan | cut -d' ' -f1)
+              printf '%s\n' "plan=$name.tfplan" "sha256=$sha256" "serial=$serial" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::The plan failed. See tfplans-dev/$name.txt in the state storage account."; exit 1 ;;
+          esac
+
+  apply:
+    name: Apply after approval
+    needs: plan
+    if: needs.plan.outputs.plan != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: dev-platform
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLATFORM_DEPLOY_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_PLATFORM_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+
+      - name: Fetch and inspect the approved plan
+        id: inspect
+        working-directory: infra/azure/platform/dev
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
+          STATE_SERIAL: ${{ needs.plan.outputs.state_serial }}
+        run: |
+          set -euo pipefail
+          tofu init -lockfile=readonly -backend-config="resource_group_name=Sankrav-dev-Platform" \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" > /dev/null
+          az storage blob download --only-show-errors --auth-mode login --account-name "$STATE_ACCOUNT" \
+            --container-name tfplans-dev --name "$PLAN" --file platform.tfplan --output none
+          echo "$PLAN_SHA256  platform.tfplan" | sha256sum --check --quiet
+          serial=$(tofu state pull | jq -er .serial)
+          if [[ "$serial" != "$STATE_SERIAL" ]]; then
+            echo "::error::The platform changed after this plan was made. Start the workflow again."
+            exit 1
+          fi
+          moves_disk=$(tofu show -json platform.tfplan | jq -er '
+            if (.resource_changes | type) != "array" then error("not a plan") else . end
+            | [.resource_changes[]
+                | select(.type == "azurerm_linux_virtual_machine" or .type == "azurerm_virtual_machine_data_disk_attachment")
+                | .change.actions[]]
+            | index("delete") != null | tostring')
+          echo "moves_disk=$moves_disk" >> "$GITHUB_OUTPUT"
+
+      # The cluster must finish writing before its data disk leaves the VM.
+      - name: Stop the VM
+        if: steps.inspect.outputs.moves_disk != 'false'
+        run: |
+          set -euo pipefail
+          vm=(--resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev --only-show-errors)
+          az vm stop "${vm[@]}" --output none
+          power=$(az vm get-instance-view "${vm[@]}" --output tsv \
+            --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code | [0]")
+          if [[ "$power" != PowerState/stopped ]]; then
+            echo "::error::The VM did not stop. Nothing was changed."
+            exit 1
+          fi
+
+      - name: Apply the approved plan
+        working-directory: infra/azure/platform/dev
+        run: |
+          set -euo pipefail
+          # Logs are public, so only resource types and results are shown.
+          if ! tofu apply -json platform.tfplan | jq -r '
+            select(.type == "apply_complete" or .type == "apply_errored") | "\(.type): \(.hook.resource.resource_type)"'; then
+            echo "::error::The change failed. See Recover in infra/azure/platform/README.md. The VM may be stopped."
+            exit 1
+          fi
+
+      # A new VM already runs. This matters when only the disk was attached again.
+      - name: Start the VM
+        if: steps.inspect.outputs.moves_disk != 'false'
+        run: az vm start --resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev --only-show-errors --output none

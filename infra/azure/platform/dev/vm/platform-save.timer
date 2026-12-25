@@ -1,0 +1,10 @@
+[Unit]
+Description=Save the cluster every day before the restart window
+
+[Timer]
+# UTC, which is 02:00 in India.
+OnCalendar=*-*-* 20:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

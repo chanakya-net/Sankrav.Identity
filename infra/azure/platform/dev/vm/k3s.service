@@ -1,0 +1,26 @@
+# From https://github.com/k3s-io/k3s/blob/v1.37.4%2Bk3s1/install.sh, plus the data disk and the pod firewall.
+# Not enabled at boot: platform-setup.service starts it once the data disk is ready.
+[Unit]
+Description=k3s
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/data
+# A restored cluster waits for the owner. See platform.sh.
+ConditionPathExists=!/data/on-hold
+
+[Service]
+Type=notify
+KillMode=process
+Delegate=yes
+User=root
+LimitNOFILE=1048576
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+TimeoutStartSec=0
+Restart=always
+RestartSec=5s
+ExecStartPre=/usr/sbin/nft -f /etc/platform/pod-firewall.nft
+ExecStartPre=-/sbin/modprobe br_netfilter
+ExecStartPre=-/sbin/modprobe overlay
+ExecStart=/usr/local/bin/k3s server

@@ -8,6 +8,7 @@ PostgreSQL runs in Hyderabad (India South Central), because Container Apps is no
 | `bootstrap/` | Resource group, state and audit storage, the two GitHub identities and their permissions | The owner, by hand |
 | `envs/dev/` | Database, vault, app identities, apps, jobs, alerts and budget | The deployment workflow, after approval |
 | `modules/` | Database and vault building blocks used by `envs/dev` | – |
+| `platform/` | The VM and k3s cluster for all Sankrav products, with its own state and approval. See its [README](platform/README.md) | – |
 
 ## No stored logins
 
@@ -182,7 +183,7 @@ Create these alerts in the provider once logs arrive:
 ```bash
 cd infra/azure
 tofu fmt -check -recursive
-for root in bootstrap envs/dev; do
+for root in bootstrap envs/dev platform/bootstrap platform/dev; do
   tofu -chdir="$root" init -backend=false -lockfile=readonly
   tofu -chdir="$root" validate
   tofu -chdir="$root" test

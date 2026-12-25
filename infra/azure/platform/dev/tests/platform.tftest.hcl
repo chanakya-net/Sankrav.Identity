@@ -1,0 +1,109 @@
+# Runs offline: the mocked provider never contacts Azure.
+mock_provider "azurerm" {
+  mock_data "azurerm_resource_group" {
+    defaults = { id = "/subscriptions/test/resourceGroups/test" }
+  }
+
+  mock_data "azurerm_user_assigned_identity" {
+    defaults = {
+      id        = "/subscriptions/test/resourceGroups/test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/vm"
+      client_id = "44444444-4444-4444-4444-444444444444"
+    }
+  }
+
+  mock_resource "azurerm_public_ip" {
+    defaults = {
+      id         = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Network/publicIPAddresses/test"
+      ip_address = "203.0.113.10"
+    }
+  }
+
+  mock_resource "azurerm_subnet" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Network/virtualNetworks/test/subnets/test"
+    }
+  }
+
+  mock_resource "azurerm_network_security_group" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Network/networkSecurityGroups/test"
+    }
+  }
+
+  mock_resource "azurerm_network_interface" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Network/networkInterfaces/test"
+    }
+  }
+
+  mock_resource "azurerm_managed_disk" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Compute/disks/test"
+    }
+  }
+
+  mock_resource "azurerm_linux_virtual_machine" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Compute/virtualMachines/test"
+    }
+  }
+
+  mock_resource "azurerm_monitor_action_group" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Insights/actionGroups/test"
+    }
+  }
+}
+
+variables {
+  subscription_id      = "00000000-0000-0000-0000-000000000000"
+  alert_email          = "alerts@example.com"
+  admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPQ3JD9oiXTT93H8NfZ+QVLu6Z8wijfujkairVWTg97O"
+}
+
+run "only_web_and_cluster_api_ports_are_open" {
+  command = plan
+
+  assert {
+    condition = [for rule in azurerm_network_security_group.platform.security_rule : rule.destination_port_ranges] == [
+      toset(["80", "443", "6443"])
+    ]
+    error_message = "SSH and every other port must stay closed."
+  }
+}
+
+run "cluster_sign_in_is_safe" {
+  command = plan
+
+  assert {
+    condition     = output.issuer == "https://stsankravoidcdev.blob.core.windows.net/k3s"
+    error_message = "The issuer is permanent. Changing it breaks every app's sign-in to Azure."
+  }
+
+  assert {
+    condition     = yamldecode(local.vm_files["/etc/platform/github-authentication.yaml"]).anonymous.enabled == false
+    error_message = "The public cluster API must refuse anonymous requests."
+  }
+}
+
+run "vm_files_use_the_documented_names" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for path in ["/usr/local/lib/platform/azure.sh", "/usr/local/lib/platform/disk.sh"] :
+      strcontains(local.vm_files["/usr/local/sbin/platform.sh"], "source ${path}")
+    ])
+    error_message = "platform.sh must load its parts from where cloud-init writes them."
+  }
+}
+
+run "overlapping_addresses_are_refused" {
+  command = plan
+
+  variables {
+    address_ranges = { network = "10.42.8.0/24", pods = "10.42.0.0/16", services = "10.43.0.0/16" }
+  }
+
+  expect_failures = [var.address_ranges]
+}

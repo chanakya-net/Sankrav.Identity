@@ -1,0 +1,7 @@
+[Unit]
+Description=Save the cluster outside the VM
+After=platform-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/platform.sh save
