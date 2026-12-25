@@ -48,6 +48,17 @@ variable "oidc_storage_account_name" {
   }
 }
 
+variable "cluster_name" {
+  description = "Name in the cluster's folder, secrets, backups and sign-in address, also in platform/dev. Changed only after a leak."
+  type        = string
+  default     = "k3s"
+
+  validation {
+    condition     = can(regex("^k3s(-[0-9]+)?$", var.cluster_name))
+    error_message = "Use k3s-2, k3s-3 and so on, never an earlier name."
+  }
+}
+
 variable "key_vault_name" {
   description = "Globally unique vault for the cluster's own credentials. platform/dev uses the same name."
   type        = string

@@ -2,6 +2,7 @@
 # Runs as root on the platform VM. Every step can run again.
 #   setup        At every start: mounts the data disk, installs k3s, recovers the cluster if needed, starts it and saves it.
 #   save         Every day: stores the cluster's keys in the vault, publishes its public keys and backs up its database.
+#   status       Every 15 minutes: writes how full the disks are, when the last save worked and what does not run, for watch-platform.yml.
 #   check        For the owner: confirms that the last start and save worked.
 #   release      For the owner: starts a cluster that was restored from a backup, once the apps' files are back too.
 #   start-empty  For the owner: continues with the cluster's keys but without its contents, when no backup exists.
@@ -18,15 +19,26 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 readonly K3S_VERSION=v1.37.4+k3s1
 readonly K3S_SHA256=ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107
 
-readonly state=/data/k3s
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+# BACKUP_URL, CLUSTER, DATA_DISK, IDENTITY_ID, ISSUER, PUBLIC_IP, STATUS_URL and VAULT_URL
+# shellcheck source=/dev/null
+source /etc/platform/settings.env
+
+# After a leak the cluster gets another name, and with it new keys. Nothing here then opens what the old one left behind.
+readonly state=/data/$CLUSTER
 readonly database=$state/server/db/state.db
 readonly signing_key=$state/server/tls/service.key
 # A recovered cluster is built here and then renamed to $state, so $state never holds half of one.
-readonly staging=/data/k3s.staging
+readonly staging=$state.staging
 # Present until k3s has created the database of a cluster that starts without one.
 readonly no_database_yet=$state/no-database-yet
 readonly on_hold=/data/on-hold
 readonly may_start_empty=/data/may-start-empty
+readonly last_save=/data/last-save
 readonly setup_done=/run/platform-setup-done
 # With these and a database backup, a new VM continues as the same cluster: same signing keys, certificates and join token.
 readonly credentials=(
@@ -37,14 +49,6 @@ readonly credentials=(
   token
 )
 
-fail() {
-  echo "$1" >&2
-  exit 1
-}
-
-# BACKUP_URL, DATA_DISK, IDENTITY_ID, ISSUER, PUBLIC_IP and VAULT_URL
-# shellcheck source=/dev/null
-source /etc/platform/settings.env
 # shellcheck source=azure.sh
 source /usr/local/lib/platform/azure.sh
 # shellcheck source=disk.sh
@@ -111,7 +115,7 @@ check_signing_key() {
       ;;
     "404 404")
       # The first save did not get as far as publishing.
-      read_secret k3s-credentials "$work/newest"
+      read_secret "$CLUSTER-credentials" "$work/newest"
       if [[ ! -e $work/newest ]]; then
         require_no_earlier_cluster
         return
@@ -126,13 +130,13 @@ check_signing_key() {
 # Only a cluster that never existed may get new keys.
 require_no_earlier_cluster() {
   local backup discovery keys
-  read_secret k3s-credentials "$work/earlier-credentials"
-  read_secret k3s-owner-kubeconfig "$work/earlier-kubeconfig"
+  read_secret "$CLUSTER-credentials" "$work/earlier-credentials"
+  read_secret "$CLUSTER-owner-kubeconfig" "$work/earlier-kubeconfig"
   backup=$(newest_backup)
   discovery=$(published_status .well-known/openid-configuration)
   keys=$(published_status openid/v1/jwks)
   if [[ -e $work/earlier-credentials || -e $work/earlier-kubeconfig || -n $backup || "$discovery $keys" != "404 404" ]]; then
-    fail "A cluster existed before, but its keys are not in the vault. Recover k3s-credentials."
+    fail "A cluster existed before, but its keys are not in the vault. Recover $CLUSTER-credentials."
   fi
 }
 
@@ -146,7 +150,7 @@ recover() {
     return
   fi
 
-  read_secret k3s-credentials "$work/credentials"
+  read_secret "$CLUSTER-credentials" "$work/credentials"
   if [[ -e $work/credentials ]]; then
     [[ -e $may_start_empty ]] || fail "The vault has this cluster's keys, but there is no backup. See start-empty in the README."
     unpack_credentials "$work/credentials" "$staging"
@@ -168,8 +172,8 @@ restore() {
   local backup=$1 staged_database=$staging/server/db/state.db status version
   version=${backup#*-}
   version=${version%.db.gz}
-  read_secret "k3s-credentials/$version" "$work/credentials"
-  [[ -e $work/credentials ]] || fail "The vault does not have the keys for backup $backup. Recover k3s-credentials first."
+  read_secret "$CLUSTER-credentials/$version" "$work/credentials"
+  [[ -e $work/credentials ]] || fail "The vault does not have the keys for backup $backup. Recover $CLUSTER-credentials first."
   unpack_credentials "$work/credentials" "$staging"
   check_signing_key "$staging/server/tls/service.key"
 
@@ -246,15 +250,16 @@ save() {
 
   tar -C "$state" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -c "${credentials[@]}" | gzip -n |
     base64 -w0 > "$work/credentials"
-  version=$(save_secret k3s-credentials "$work/credentials")
+  version=$(save_secret "$CLUSTER-credentials" "$work/credentials")
   sed "s/127\.0\.0\.1/$PUBLIC_IP/" /etc/rancher/k3s/k3s.yaml > "$work/kubeconfig"
-  save_secret k3s-owner-kubeconfig "$work/kubeconfig" > /dev/null
+  save_secret "$CLUSTER-owner-kubeconfig" "$work/kubeconfig" > /dev/null
 
   for document in openid/v1/jwks .well-known/openid-configuration; do
     k3s kubectl get --raw "/$document" > "$work/document"
     upload "$work/document" "$ISSUER/$document" application/json
   done
   upload "$work/state.db.gz" "$BACKUP_URL/$(date -u +%Y%m%dT%H%M%SZ)-$version.db.gz" application/gzip
+  touch "$last_save"
   echo "Saved the cluster."
 }
 
@@ -293,6 +298,44 @@ start_empty() {
   systemctl restart --no-block platform-setup.service
 }
 
+# How full a disk is, in percent. A disk is also full when it has no room for more file names.
+used() {
+  df --output=pcent,ipcent "$1" | tail -n 1 | tr -d '%' | xargs -n 1 | sort -n | tail -n 1
+}
+
+# What failed, and what does not run although it should.
+broken_parts() {
+  local unit
+  systemctl list-units --failed --plain --no-legend 'platform-*' k3s.service | cut -d' ' -f1
+  for unit in k3s.service platform-save.timer platform-status.timer; do
+    if ! systemctl is-active --quiet "$unit"; then
+      echo "$unit"
+    fi
+  done
+  if [[ ! -e $setup_done ]]; then
+    echo platform-setup.service
+  fi
+}
+
+report_status() {
+  local broken data saved system
+  mountpoint --quiet /data || fail "The data disk is not mounted."
+  system=$(used /)
+  data=$(used /data)
+  saved=$(stat -c %Y "$last_save" 2> /dev/null || echo 0)
+  broken=$(broken_parts | sort -u)
+  jq -n --argjson time "$(date +%s)" --argjson system "$system" --argjson data "$data" --argjson saved "$saved" --arg broken "$broken" \
+    '{ time: $time, disk_percent: { system: $system, data: $data }, saved: { cluster: $saved }, broken: ($broken | split("\n")) }' \
+    > "$work/status"
+  upload "$work/status" "$STATUS_URL/platform.json" application/json
+}
+
+# Must not wait for a long setup, because a late status raises an alarm.
+if [[ ${1:-} == status ]]; then
+  report_status
+  exit
+fi
+
 # One run at a time. The owner's commands wait for a running setup.
 exec 9> /run/platform.lock
 flock --wait 2400 9 || fail "Another run is still busy."
@@ -303,5 +346,5 @@ case ${1:-} in
   check) check ;;
   release) release ;;
   start-empty) start_empty ;;
-  *) fail "Use: platform.sh setup | save | check | release | start-empty" ;;
+  *) fail "Use: platform.sh setup | save | status | check | release | start-empty" ;;
 esac

@@ -1,0 +1,6 @@
+[Unit]
+Description=Report the state of the disks and backups
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/platform.sh status

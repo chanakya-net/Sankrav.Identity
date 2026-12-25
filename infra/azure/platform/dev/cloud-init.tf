@@ -1,15 +1,17 @@
 locals {
   data_disk_lun = 10
 
-  # Permanent. Every app identity will trust this exact address, and Azure compares it character by character.
-  issuer = "https://${var.oidc_storage_account_name}.blob.core.windows.net/k3s"
+  # Every app identity trusts this exact address, and Azure compares it character by character.
+  issuer = "https://${var.oidc_storage_account_name}.blob.core.windows.net/${var.cluster_name}"
 
   settings = {
-    BACKUP_URL  = "https://${var.backup_storage_account_name}.blob.core.windows.net/k3s"
+    BACKUP_URL  = "https://${var.backup_storage_account_name}.blob.core.windows.net/${var.cluster_name}"
+    CLUSTER     = var.cluster_name
     DATA_DISK   = "/dev/disk/azure/data/by-lun/${local.data_disk_lun}"
     IDENTITY_ID = data.azurerm_user_assigned_identity.vm.client_id
     ISSUER      = local.issuer
     PUBLIC_IP   = azurerm_public_ip.platform.ip_address
+    STATUS_URL  = "https://${var.backup_storage_account_name}.blob.core.windows.net/status"
     VAULT_URL   = "https://${var.key_vault_name}.vault.azure.net"
   }
 
@@ -22,16 +24,19 @@ locals {
     "/etc/platform/settings.env"               = join("", [for name, value in local.settings : "${name}=${value}\n"])
     "/etc/rancher/k3s/config.yaml" = templatefile("${path.module}/vm/k3s-config.yaml.tftpl", {
       address_ranges = var.address_ranges
+      cluster_name   = var.cluster_name
       issuer         = local.issuer
       public_ip      = azurerm_public_ip.platform.ip_address
     })
-    "/etc/systemd/system/k3s.service"            = file("${path.module}/vm/k3s.service")
-    "/etc/systemd/system/platform-save.service"  = file("${path.module}/vm/platform-save.service")
-    "/etc/systemd/system/platform-save.timer"    = file("${path.module}/vm/platform-save.timer")
-    "/etc/systemd/system/platform-setup.service" = file("${path.module}/vm/platform-setup.service")
-    "/usr/local/lib/platform/azure.sh"           = file("${path.module}/vm/azure.sh")
-    "/usr/local/lib/platform/disk.sh"            = file("${path.module}/vm/disk.sh")
-    "/usr/local/sbin/platform.sh"                = file("${path.module}/vm/platform.sh")
+    "/etc/systemd/system/k3s.service"             = file("${path.module}/vm/k3s.service")
+    "/etc/systemd/system/platform-save.service"   = file("${path.module}/vm/platform-save.service")
+    "/etc/systemd/system/platform-save.timer"     = file("${path.module}/vm/platform-save.timer")
+    "/etc/systemd/system/platform-setup.service"  = file("${path.module}/vm/platform-setup.service")
+    "/etc/systemd/system/platform-status.service" = file("${path.module}/vm/platform-status.service")
+    "/etc/systemd/system/platform-status.timer"   = file("${path.module}/vm/platform-status.timer")
+    "/usr/local/lib/platform/azure.sh"            = file("${path.module}/vm/azure.sh")
+    "/usr/local/lib/platform/disk.sh"             = file("${path.module}/vm/disk.sh")
+    "/usr/local/sbin/platform.sh"                 = file("${path.module}/vm/platform.sh")
   }
 
   # Azure stores this text readably, so it must never contain a secret.
@@ -42,7 +47,7 @@ locals {
     ]
     runcmd = [
       ["systemctl", "daemon-reload"],
-      ["systemctl", "enable", "--now", "platform-save.timer"],
+      ["systemctl", "enable", "--now", "platform-save.timer", "platform-status.timer"],
       ["systemctl", "enable", "--now", "--no-block", "platform-setup.service"],
     ]
   })}"

@@ -9,7 +9,7 @@ resource "azurerm_federated_identity_credential" "cert_manager" {
   name                      = "k3s-cert-manager"
   user_assigned_identity_id = azurerm_user_assigned_identity.cert_manager.id
   audience                  = ["api://AzureADTokenExchange"]
-  issuer                    = "https://${var.oidc_storage_account_name}.blob.core.windows.net/k3s"
+  issuer                    = "https://${var.oidc_storage_account_name}.blob.core.windows.net/${var.cluster_name}"
   subject                   = "system:serviceaccount:platform:cert-manager"
 }
 

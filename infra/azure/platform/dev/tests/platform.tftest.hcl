@@ -93,6 +93,24 @@ run "cluster_sign_in_is_safe" {
   }
 }
 
+run "after_a_leak_nothing_keeps_its_old_name" {
+  command = plan
+
+  variables {
+    cluster_name = "k3s-2"
+  }
+
+  assert {
+    condition = (
+      endswith(output.issuer, "/k3s-2")
+      && endswith(local.settings.BACKUP_URL, "/k3s-2")
+      && local.settings.CLUSTER == "k3s-2"
+      && yamldecode(local.vm_files["/etc/rancher/k3s/config.yaml"])["token-file"] == "/data/k3s-2/token"
+    )
+    error_message = "A new cluster name must change every address, secret and folder that the VM uses."
+  }
+}
+
 run "vm_files_use_the_documented_names" {
   command = plan
 

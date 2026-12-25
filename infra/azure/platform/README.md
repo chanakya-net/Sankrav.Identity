@@ -166,14 +166,21 @@ full control from `dev/vm/github-access.yaml`.
 
 - **The issuer is permanent.** `https://stsankravoidcdev.blob.core.windows.net/k3s`, without a slash at the end, goes into the trust
   rule of every app identity. Never rename or delete that storage account, and never delete its files.
-- **The signing key is permanent too.** The VM stops if its key is not the published one. Changing the key needs a change to
-  `platform.sh` first.
+- **The signing key is permanent too.** The VM stops if its key is not the published one. Only a leak changes the key, and then the
+  issuer with it. See **If the join token or the owner's login leaks**.
 - **Any change in `dev/vm/` replaces the VM,** including a k3s update. The address and data disk stay, and the products are down
   meanwhile. For a k3s update, change the version and checksum in `platform.sh` together.
 - **Ubuntu's security updates** install daily. The VM restarts at 02:30 in India, only when an update needs it.
 - **Every day at 02:00 in India** the VM saves the cluster's keys to the vault and its database to backup storage. Backups are deleted
   after 14 days even if no newer one exists, so copy the last one before leaving the VM off for longer.
-- **The alerts cannot see how full a disk is,** or that a daily save failed.
+- **Watch Platform Dev** runs twice an hour on GitHub. It fails when an address does not answer for about a minute, a certificate has
+  fewer than 10 days left, a disk is 80% full, the daily save is missing, a part of the platform on the VM does not run, or the VM has
+  reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can fail once.
+- **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
+  email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, which proves that it
+  works.
+- **After every change of the alarms,** start **Watch Platform Dev** with **Fail on purpose** and make sure that the email arrives. Your
+  GitHub settings must allow emails about failed workflows.
 
 ## Recover
 
@@ -220,6 +227,97 @@ through restarts too, and saves nothing until you release it:
 
 While the platform has no products there are no files to restore, so go straight to step 3. Replacing the VM with its original data disk
 needs no release.
+
+### If the join token or the owner's login leaks
+
+Either one gives full control of the cluster, of every secret in it, and possibly of the VM. k3s cannot cancel them, so treat the leak as
+used, whatever the logs say. The cluster gets a new name, and with it new keys, secrets, backups and a new issuer. Azure has never read
+keys at the new address, so a stolen key is worth nothing there. All products are down until step 9. The owner does every step.
+
+Use Bash. If a command fails, stop and solve that before the next step. If you continue later, repeat the checks of steps 1 and 2 first.
+Until step 6, nobody may start **Deploy Platform Dev** or approve a product release. Cancel the ones that wait for approval.
+
+1. **Stop the VM now, without waiting for the apps, and keep it off.** Closing its port is not enough, because open connections and
+   running containers would stay. The answer must be `PowerState/stopped`:
+
+   ```bash
+   vm=(--resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev)
+   az vm stop "${vm[@]}" --skip-shutdown
+   az vm get-instance-view "${vm[@]}" --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code" -o tsv
+   ```
+
+2. **Cut the VM and the apps off from Azure.** This deletes the VM's identity and every trust rule for the old cluster, also the one of
+   cert-manager. Run it in every subscription that holds product identities. It must end with `OK`. Note the identities that it prints:
+
+   ```bash
+   (
+     set -euo pipefail
+     issuer=https://stsankravoidcdev.blob.core.windows.net/k3s
+     find_trust() {
+       local identities group identity rules rule
+       identities=$(az identity list --query "[].[resourceGroup, name]" -o tsv) || return 1
+       [[ -n $identities ]] || return 1
+       while read -r group identity; do
+         rules=$(az identity federated-credential list -g "$group" --identity-name "$identity" \
+           --query "[?issuer=='$issuer'].name" -o tsv < /dev/null) || return 1
+         for rule in $rules; do echo "$group $identity $rule"; done
+       done <<< "$identities"
+     }
+     az account show --query name -o tsv
+     az identity delete --resource-group Sankrav-dev-Platform --name id-platform-vm-dev --subscription "POC Deployments"
+     found=$(find_trust) || { echo "The trust rules could not be read."; exit 1; }
+     while read -r group identity rule; do
+       [[ -n $rule ]] || continue
+       echo "Removing $rule from $identity"
+       az identity federated-credential delete -g "$group" --identity-name "$identity" --name "$rule" --yes < /dev/null
+     done <<< "$found"
+     found=$(find_trust) || { echo "The trust rules could not be read."; exit 1; }
+     [[ -z $found ]] || { echo "Still trusted: $found"; exit 1; }
+     echo OK
+   )
+   ```
+
+3. **Delete the data disk.** Whoever controlled the VM could have changed anything on it. Never restore it or an old backup. The last
+   command must fail with `ResourceNotFound`:
+
+   ```bash
+   group=Sankrav-dev-Platform
+   disk_name=disk-sankrav-platform-data-dev
+   az vm disk detach --resource-group "$group" --vm-name vm-sankrav-platform-dev --name "$disk_name"
+   az lock delete --name keep-data-disk --resource-group "$group" --resource-type Microsoft.Compute/disks --resource-name "$disk_name"
+   az disk delete --resource-group "$group" --name "$disk_name" --yes
+   az disk show --resource-group "$group" --name "$disk_name"
+   ```
+
+4. **Wait until the logins that Azure already gave out have ended, then change every secret that was in the cluster.** Such a login can
+   work for a day after step 2, and could read a new secret too. To go on sooner, first remove the permissions of the identities from
+   step 2 on the products' vaults and databases, and check that none is left. Until the day is over, do not trust the platform's status
+   report or the `acme.sankrav.com` zone. Change each secret at its provider and in the product's vault.
+5. **Give the cluster a new name.** In one reviewed pull request, change the default of `cluster_name` to `k3s-2` in
+   `bootstrap/variables.tf` and `dev/variables.tf`, and the issuer in the tests and in each product's trust rules. `git grep` finds them:
+   `git grep -n 'windows.net/k3s'`.
+6. **Apply `bootstrap/` from `main`.** The locks keep the old storage and its permissions, so take them out of the state first. The plan
+   must create the VM's identity and delete nothing in storage:
+
+   ```bash
+   tofu state rm azurerm_storage_container.backup azurerm_storage_container.oidc azurerm_role_assignment.vm
+   tofu apply
+   ```
+
+7. **Start Deploy Platform Dev** with **Replace the VM** ticked. It creates an empty data disk. Wait for `platform.sh check`. Then compare
+   the keys of the old and new cluster. They must differ:
+
+   ```bash
+   curl -sSf https://stsankravoidcdev.blob.core.windows.net/k3s/openid/v1/jwks | jq -r '.keys[].kid'
+   curl -sSf https://stsankravoidcdev.blob.core.windows.net/k3s-2/openid/v1/jwks | jq -r '.keys[].kid'
+   ```
+
+8. **Tell GitHub and the products.** Put the new `/data/k3s-2/server/tls/server-ca.crt` into `K3S_CA_CERT` of every environment that uses
+   it. Then apply each product's own trust rules.
+9. **Fill the cluster.** Run **Deploy Platform Dev** with `services`, `check` and `rules`, and everything after them, as on the first day.
+
+From then on, read `k3s-2` wherever this file says `k3s` in a folder, secret, container or issuer. Never use a backup or secret of the old
+cluster again.
 
 ## Remove the platform
 
