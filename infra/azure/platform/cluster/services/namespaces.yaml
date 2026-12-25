@@ -1,0 +1,20 @@
+# Traefik is separate because it answers the internet: it must not be able to read the certificate account in "platform".
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traefik
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# A small page that proves that addresses, certificates and rules work without any product.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: check
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

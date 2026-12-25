@@ -8,6 +8,7 @@ so an Identity release can never change it.
 | `bootstrap/` | Resource group, state, vault, backups, public sign-in document, identities, permissions and credit budgets | The owner, by hand |
 | `dev/` | Network, fixed address, VM, data disk, `acme.sankrav.com` zone and alerts | `platform.yml`, after approval |
 | `dev/vm/` | Everything placed on the VM. `platform.sh` installs, starts, saves and restores the cluster | The VM, at every start |
+| `cluster/` | What the platform runs in the cluster, and its safety rules | `platform.yml`, after approval |
 
 ## Set it up once
 
@@ -121,8 +122,45 @@ This opens a shell in which `kubectl` works. Leaving it deletes the file, which 
 
 Removing the role does not cancel a copy of that file. Its certificate stays valid for up to a year.
 
+## Change what runs in the cluster
+
+Start **Deploy Platform Dev** on `main` and choose what to change. Each choice applies one folder of `cluster/` with `deploy.sh`:
+
+| Choice | What it does |
+| --- | --- |
+| `services` | Installs Traefik (web traffic), cert-manager (certificates) and External Secrets (copies from Key Vault), with its limits |
+| `check` | Puts up `https://platform-check.sankrav.com`, first with a test certificate and then with a real one |
+| `rules` | Limits which pods may start, what they may open and which connections they may use. Then restarts the check page and tests it |
+
+The first time, use them in this order. Before that:
+
+1. Apply `bootstrap/` again. It gives cert-manager its own Azure identity, which can only change TXT records in `acme.sankrav.com`.
+2. Add three variables to the GitHub environment `dev-platform`, not to the repository: `AZURE_PLATFORM_DNS_CLIENT_ID` (bootstrap
+   output), `K3S_API_URL` (`https://ADDRESS:6443`) and `K3S_CA_CERT` (`/data/k3s/server/tls/server-ca.crt` on the VM). They are not
+   secret, but whoever changes the last two decides where the workflow sends its sign-in.
+3. For `check`, add two records at the DNS provider: `platform-check` as `A` with the VM's address, and `_acme-challenge.platform-check`
+   as `CNAME` to `platform-check.acme.sankrav.com`.
+
+Then remember:
+
+- **Every web address needs such a `CNAME`.** cert-manager follows it into the zone that it may change.
+- **A route is an `Ingress`** with the annotation `kubernetes.io/ingress.class: traefik`. Traefik reads routes and certificates only in
+  the namespaces listed in `cluster/services/traefik.yaml`.
+- **Each service account has rules.** The `AppRules` of a namespace list the images, secrets and volumes that it may use. Without
+  `AppRules` no pod starts there. `cluster/tests/rules.sh` shows what is refused.
+- **Images that we do not build are listed with their digest,** so an update changes the app and its `AppRules`. The same goes for each
+  new version of a migration.
+- **Every pod carries the label `platform.sankrav.com/app`** with the name of its service account. Services and network rules choose pods
+  by it, because no pod can carry another app's name.
+- **If wrong rules keep pods from starting,** correct the `AppRules` and run `rules` again. The rules never apply to the platform's own
+  pods, so the cluster stays reachable.
+- **Deleting a file here deletes nothing in the cluster.** Remove the object with `kubectl delete` too.
+- **Calls between products use the public address.** They stay on the VM, and Traefik sees all of them as coming from `10.42.0.1`. A network
+  rule for such a call must name the Traefik pods on port 8443, not the public address.
+
 GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in
-`dev/vm/github-authentication.yaml`. Signing in alone allows nothing: each user also needs a role in the cluster.
+`dev/vm/github-authentication.yaml`. Signing in alone allows nothing: each user also needs a role in the cluster. The platform workflow gets
+full control from `dev/vm/github-access.yaml`.
 
 ## Good to know
 

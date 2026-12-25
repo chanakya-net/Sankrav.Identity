@@ -1,0 +1,57 @@
+image:
+  tag: v3.8.3
+  digest: sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+
+# The VM's ports lead straight to this pod, so it sees the visitor's real address. It does not use the VM's network,
+# because then it could sign in to Azure as the VM. Two copies cannot share the ports, so an update stops the old one first.
+ports:
+  web:
+    hostPort: 80
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    hostPort: 443
+service:
+  enabled: false
+updateStrategy:
+  rollingUpdate:
+    maxUnavailable: 1
+    maxSurge: 0
+
+# Nothing is trusted in front of Traefik, so it replaces every X-Forwarded header. This also covers spellings like X_Forwarded_For.
+global:
+  checkNewVersion: false
+  aliasHeadersStrategy: delete
+
+# It may read routes and certificates only in these namespaces. A route needs the annotation "kubernetes.io/ingress.class: traefik",
+# because Traefik without cluster-wide rights ignores ingressClassName.
+providers:
+  kubernetesCRD:
+    enabled: false
+  kubernetesIngress:
+    namespaces: [check]
+    publishedService:
+      enabled: false
+rbac:
+  namespaced: true
+ingressClass:
+  enabled: false
+gateway:
+  enabled: false
+gatewayClass:
+  enabled: false
+api:
+  dashboard: false
+metrics:
+  prometheus: null
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

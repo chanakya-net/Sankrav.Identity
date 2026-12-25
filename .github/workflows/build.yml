@@ -96,6 +96,9 @@ jobs:
             tofu -chdir="$root" test
           done
 
+      - name: Check which pods the cluster rules refuse
+        run: infra/azure/platform/cluster/tests/rules.sh
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "24"

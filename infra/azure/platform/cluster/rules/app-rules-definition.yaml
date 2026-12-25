@@ -1,0 +1,77 @@
+# One "AppRules" named "apps" per namespace. It lists what each service account may run and open.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: apprules.platform.sankrav.com
+spec:
+  group: platform.sankrav.com
+  scope: Namespaced
+  names:
+    kind: AppRules
+    listKind: AppRulesList
+    plural: apprules
+    singular: apprules
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [apps]
+              properties:
+                apps:
+                  description: The key is the name of a service account.
+                  type: object
+                  maxProperties: 20
+                  additionalProperties:
+                    type: object
+                    required: [images]
+                    x-kubernetes-validations:
+                      - rule: "!has(self.exactly) || (size(self.images) == 1 && self.images[0].contains('@'))"
+                        message: An account with "exactly" needs one image, written as NAME@sha256:DIGEST.
+                    properties:
+                      images:
+                        description: >-
+                          NAME@sha256:DIGEST allows only that image. Use it for every image that we do not build ourselves.
+                          NAME allows every version of our own image, and a pod must still add the digest.
+                        type: array
+                        minItems: 1
+                        maxItems: 10
+                        items:
+                          type: string
+                          maxLength: 300
+                          pattern: ^[a-z0-9][a-z0-9./_-]*(@sha256:[0-9a-f]{64})?$
+                      secrets:
+                        type: array
+                        default: []
+                        items: { type: string }
+                      volumeClaims:
+                        type: array
+                        default: []
+                        items: { type: string }
+                      exactly:
+                        description: >-
+                          For an account with special rights, such as a migration. The pod must have one container with exactly
+                          this command and input. Its only file from outside the image is the Azure token.
+                        type: object
+                        required: [command, args, env]
+                        properties:
+                          command:
+                            type: array
+                            items: { type: string }
+                          args:
+                            type: array
+                            items: { type: string }
+                          env:
+                            type: array
+                            items:
+                              type: object
+                              required: [name, value]
+                              properties:
+                                name: { type: string }
+                                value: { type: string }
