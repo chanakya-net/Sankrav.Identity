@@ -13,7 +13,8 @@ on either side. The owner does every step. "Platform" is the workflow **Deploy P
 
 **The old Publisher keeps running.** Garage, Messages and Retail fetch their sign-in settings from its address whenever they start. Without
 it, a restarted product could not sign anybody in. Each product changes to `https://identity-publisher.sankrav.com` when it moves to the
-cluster itself. Stop the old Publisher only after the last one has moved, has restarted and has signed somebody in.
+cluster itself. Before a product's customers move, its
+new copy must have loaded its settings from the new address and signed somebody in. Stop the old Publisher only after the last one.
 
 ## Where both sides could act
 
@@ -45,16 +46,28 @@ state() {
 }
 # Asks one side for a page of Identity, whatever DNS says. Must print 200.
 answers() {
-  curl -sS --output /dev/null --write-out '%{http_code}\n' --connect-to "identity.sankrav.com:443:${1:?}:443" "https://identity.sankrav.com$2"
+  curl -sS --output /dev/null --write-out '%{http_code}\n' \
+    --connect-to "identity.sankrav.com:443:${1:?}:443" "https://identity.sankrav.com$2"
 }
 open_runs() {
   gh api --paginate "repos/{owner}/{repo}/actions/workflows/$1/runs?per_page=100" \
     --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status)"'
 }
+old_jobs() {
+  local job
+  for job in caj-id-migrate-dev caj-id-switches-dev; do
+    az containerapp job execution list --resource-group "$group" --name "$job" --output tsv \
+      --query "[].[name, properties.status, properties.startTime]" || return 1
+  done
+}
 ```
 
 `old worker stop` stops an app and `old worker start` starts it. An app is stopped when `state worker` prints `Stopped` and every revision
 has 0 replicas.
+
+A workflow run can end while its database job goes on. So after a run that failed, was cancelled or timed out, look at the job itself: with
+`old_jobs`, or on the VM with `k3s kubectl get jobs,pods -n identity-ops`. Wait until none is running, and solve what a failed one left
+undone, before you start another database job or a Worker.
 
 ## Preparation
 
@@ -64,7 +77,8 @@ has 0 replicas.
 3. Write down the DNS record of `identity.sankrav.com`: type, target, proxy setting and time to live. If the time to live is longer than
    300 seconds, change it to 300 and wait as long as the old value.
 4. Turn the old release workflow off with `gh workflow disable deploy.yml`. Cancel the runs that wait for approval, with
-   `gh run cancel`, and let one that already changes something finish. Go on when `open_runs deploy.yml` succeeds and prints nothing.
+   `gh run cancel`, and let one that already changes something finish. Go on when `open_runs deploy.yml` succeeds and prints nothing,
+   and `old_jobs` shows none that runs.
    Merges to main no longer reach the old side from now on.
 5. Platform, `migration`, with the commit. The database already has these migrations. The job sets the same permissions and base data again,
    and records the commit for the release.
@@ -119,11 +133,12 @@ This works only as long as all of these are true:
 Leave out the steps for parts that you had not reached.
 
 1. Nobody publishes. Cancel the runs of `release-k3s.yml` and `platform.yml` that wait for approval, and let one that already changes
-   something finish. `open_runs` must print nothing for both.
+   something finish. `open_runs` must print nothing for both, and no database job may run on either side.
 2. Release, `stop-worker`. The job **Release after approval** must have succeeded, not been skipped. Then no copy is left.
 3. `old worker start`, `old host start` and `old admin start`. Email continues when `state worker` prints `Running`.
-4. `answers "$old_address" /health/ready` must print 200. Then put the old DNS record back as you wrote it down, and wait as in step 5
-   of the switch.
+4. `answers "$old_address" /health/ready` and `answers "$old_address" /.well-known/openid-configuration` must both print 200. If DNS had
+   moved, put the old record back as you wrote it down. Wait until the DNS provider's own servers, `1.1.1.1` and `8.8.8.8` all show the old
+   target, and then 10 more minutes. Sign in to a product once more. The old Host and Admin stay on.
 5. Release, `stop-all`. Its job must have succeeded too. Then `gh variable set K3S_RELEASES --body off`.
 6. `gh workflow enable deploy.yml`, then start it by hand with the build number from the preparation. It puts the same images in place and
    forgets the cluster's copies. After it succeeds, you may publish again.
@@ -138,5 +153,5 @@ stopped. Do steps 3 and 4, but not 5 and 6. The VM would bring all four apps bac
 restores it:
 
 1. `old worker stop`, and wait until `state worker` shows no replica.
-2. Start the VM. Release, `stop-all`. Its job must have succeeded.
+2. Start the VM. Wait until no database job runs in `identity-ops`. Release, `stop-all`. Its job must have succeeded.
 3. `old worker start`. Then turn `K3S_RELEASES` off and do step 6.
