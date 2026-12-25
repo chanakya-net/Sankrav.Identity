@@ -12,7 +12,7 @@ on:
         options: [release, start-worker, stop-worker, stop-all]
         default: release
       commit:
-        description: With "release" and "start-worker", the full ID of the main commit whose tested images should run
+        description: Only for "release" and "start-worker", the full ID of the main commit whose tested images should run
         type: string
 
 permissions:
@@ -58,6 +58,12 @@ jobs:
         env:
           CHANGE: ${{ inputs.change }}
         run: |
+          set -euo pipefail
+          # A stop always runs the script of main. Another commit could hold a script that nobody reviewed.
+          if [[ "$CHANGE" == stop-* && -n "$COMMIT" ]]; then
+            echo "::error::Leave the commit empty to stop something."
+            exit 1
+          fi
           case "$CHANGE" in
             start-worker) echo "Approve only if the old Worker has no running copy on Azure Container Apps. See deploy/k3s/README.md." ;;
             stop-worker) echo "This stops Worker on the cluster. Email and events wait until a Worker runs again." ;;
@@ -92,7 +98,7 @@ jobs:
       # The settings belong to the images, so both come from the same commit. The history shows whether its migration ran.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.commit || github.sha }}
+          ref: ${{ (inputs.change == 'release' || inputs.change == 'start-worker') && inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
