@@ -4,7 +4,7 @@ data "azurerm_resource_group" "identity" {
   name = var.resource_group_name
 }
 
-# Hyderabad, as in IntelliBill. Container Apps is not offered there, so everything else stays in Central India.
+# Hyderabad, as in IntelliBill. Everything else is in Central India.
 module "database" {
   source = "../../modules/database"
 
@@ -14,8 +14,7 @@ module "database" {
   location             = var.postgres_location
   tenant_id            = data.azurerm_client_config.current.tenant_id
   administrator        = var.database_administrator
-  allowed_ip_addresses = setunion(var.container_apps_outbound_ips, [var.cluster_ip_address])
-  allow_all_azure      = var.allow_all_azure_to_database
+  allowed_ip_addresses = [var.cluster_ip_address]
 }
 
 module "key_vault" {

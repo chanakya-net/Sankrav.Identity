@@ -1,4 +1,4 @@
-# Same settings as the job in .tofu of Sankrav.Retail. A workflow can choose an operation, but never its arguments.
+# How Retail changes its database. A workflow can choose an operation, but never its arguments.
 repository: chanakya-net/Sankrav.Retail
 clientId: 536cf5d8-2406-41e0-97b7-5b25b57c360e
 # The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.

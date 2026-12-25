@@ -1,18 +1,3 @@
-output "host_url" {
-  description = "Public address of Host and the issuer in every token."
-  value       = local.issuer
-}
-
-output "admin_url" {
-  description = "Address of the operators' console."
-  value       = "https://${local.admin_host_name}"
-}
-
-output "publisher_url" {
-  description = "Address that products connect to with their certificate."
-  value       = var.publisher_enabled ? "https://${local.publisher_host_name}" : null
-}
-
 output "postgres_fqdn" {
   description = "PostgreSQL hostname."
   value       = module.database.fqdn
