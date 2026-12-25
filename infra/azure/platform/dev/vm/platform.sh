@@ -211,6 +211,8 @@ setup() {
   mount_data_disk
   link_state
   install_k3s
+  # Products call each other at the public address. Azure does not send such calls back to the VM, so the VM answers them itself.
+  ip address replace "$PUBLIC_IP/32" dev lo
   if [[ ! -e $state ]]; then
     recover
   fi
@@ -223,6 +225,7 @@ setup() {
   check_state
   systemctl start k3s.service
   rm -f "$no_database_yet"
+  k3s kubectl apply -f /etc/platform/github-access.yaml
   save
   touch "$setup_done"
 }

@@ -1,0 +1,14 @@
+# Lets the approved platform workflow change the cluster. Everything else in the cluster comes from ../cluster through that workflow.
+# The name is made in github-authentication.yaml.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-workflow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: github:1502371390:dev-platform

@@ -1,0 +1,15 @@
+# Browsers do not trust this one. Nothing uses it; it only proves that the way to a certificate works.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: test
+  namespace: check
+spec:
+  secretName: test-certificate
+  dnsNames: [platform-check.sankrav.com]
+  privateKey:
+    algorithm: ECDSA
+    rotationPolicy: Always
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-test

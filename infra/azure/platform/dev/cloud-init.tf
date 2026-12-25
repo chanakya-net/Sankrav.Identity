@@ -16,6 +16,7 @@ locals {
   vm_files = {
     "/etc/apt/apt.conf.d/60platform-upgrades"  = file("${path.module}/vm/apt-upgrades.conf")
     "/etc/platform/audit-policy.yaml"          = file("${path.module}/vm/audit-policy.yaml")
+    "/etc/platform/github-access.yaml"         = file("${path.module}/vm/github-access.yaml")
     "/etc/platform/github-authentication.yaml" = file("${path.module}/vm/github-authentication.yaml")
     "/etc/platform/pod-firewall.nft"           = file("${path.module}/vm/pod-firewall.nft")
     "/etc/platform/settings.env"               = join("", [for name, value in local.settings : "${name}=${value}\n"])

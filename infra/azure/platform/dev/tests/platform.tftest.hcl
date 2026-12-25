@@ -84,6 +84,13 @@ run "cluster_sign_in_is_safe" {
     condition     = yamldecode(local.vm_files["/etc/platform/github-authentication.yaml"]).anonymous.enabled == false
     error_message = "The public cluster API must refuse anonymous requests."
   }
+
+  assert {
+    condition = [for subject in yamldecode(local.vm_files["/etc/platform/github-access.yaml"]).subjects : subject.name] == [
+      "github:1502371390:dev-platform"
+    ]
+    error_message = "Only the approved platform workflow may administer the cluster."
+  }
 }
 
 run "vm_files_use_the_documented_names" {

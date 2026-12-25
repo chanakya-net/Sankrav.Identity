@@ -1,0 +1,36 @@
+apiVersion: platform.sankrav.com/v1
+kind: AppRules
+metadata:
+  name: apps
+  namespace: check
+spec:
+  apps:
+    check:
+      images: [docker.io/traefik/whoami@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nothing-by-default
+  namespace: check
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-traefik
+  namespace: check
+spec:
+  podSelector:
+    matchLabels:
+      platform.sankrav.com/app: check
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - port: 8080

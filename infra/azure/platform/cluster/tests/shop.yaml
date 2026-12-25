@@ -1,0 +1,85 @@
+# An invented product for rules.sh.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: unlabelled
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: shop
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: migration
+  namespace: shop
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: secret-sync
+  namespace: shop
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: default
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: unlabelled
+---
+apiVersion: platform.sankrav.com/v1
+kind: AppRules
+metadata:
+  name: apps
+  namespace: shop
+spec:
+  apps:
+    web:
+      images: [example.com/shop/web, example.com/vendor/proxy@sha256:0000000000000000000000000000000000000000000000000000000000000000]
+      secrets: [web-settings]
+      volumeClaims: [web-files]
+    migration:
+      images: [example.com/shop/migration@sha256:0000000000000000000000000000000000000000000000000000000000000000]
+      exactly:
+        command: [migrate]
+        args: [--apply]
+        env:
+          - name: SERVER
+            value: db.example.com
+---
+apiVersion: platform.sankrav.com/v1
+kind: AppRules
+metadata:
+  name: apps
+  namespace: unlabelled
+spec:
+  apps:
+    web:
+      images: [example.com/shop/web]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: external-secrets-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets
+    namespace: platform

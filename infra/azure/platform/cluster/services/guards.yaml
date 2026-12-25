@@ -1,0 +1,55 @@
+# External Secrets may write every Secret and ask for the token of every service account. Without these two limits it could use
+# that to act as any other account. They are in place before it is installed.
+
+# Kubernetes puts a lasting cluster login into Secrets of these types. Nothing here needs one.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: no-logins-in-secrets
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [secrets]
+  validations:
+    - expression: "!(object.type in ['kubernetes.io/service-account-token', 'bootstrap.kubernetes.io/token'])"
+      message: Secrets that contain a cluster login are not allowed.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: no-logins-in-secrets
+spec:
+  policyName: no-logins-in-secrets
+  validationActions: [Deny]
+---
+# This leaves External Secrets one account per namespace, which exists only to copy secrets.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: external-secrets-uses-secret-sync
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [serviceaccounts/token]
+  matchConditions:
+    - name: asked-by-external-secrets
+      expression: request.userInfo.username == 'system:serviceaccount:platform:external-secrets'
+  validations:
+    - expression: request.name == 'secret-sync' && object.spec.audiences == ['api://AzureADTokenExchange']
+      message: External Secrets may only use the service account secret-sync, and only for Azure.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: external-secrets-uses-secret-sync
+spec:
+  policyName: external-secrets-uses-secret-sync
+  validationActions: [Deny]

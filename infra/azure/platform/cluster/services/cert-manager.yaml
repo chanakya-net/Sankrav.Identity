@@ -1,0 +1,56 @@
+crds:
+  enabled: true
+global:
+  leaderElection:
+    namespace: platform
+
+image:
+  digest: sha256:797e6681925f16de9db1661c1aa59404ee47588e0a0a2ab2223a5747bc81a287
+webhook:
+  image:
+    digest: sha256:28d1af89de94754473c10924624a9089cf6eaaf5881e119ec2ea89a53ce71924
+  resources: &small
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      memory: 128Mi
+cainjector:
+  image:
+    digest: sha256:453ca3e493397081a3331ae22109eda02c37cda0f6798d6117c2645f3127f520
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      memory: 256Mi
+startupapicheck:
+  image:
+    digest: sha256:a8da9ba6a5c154c29c63d3724958ca59a08f450b04fbc6d6dbe770b451644e4b
+  resources: *small
+acmesolver:
+  image:
+    digest: sha256:f057492e8473fdb09018bd534fa293dfe554356a90a0e753b3bdd3b680a7c3fa
+resources:
+  requests:
+    cpu: 10m
+    memory: 96Mi
+  limits:
+    memory: 256Mi
+
+# Azure exchanges this token for access to the acme.sankrav.com zone. The trust rule in bootstrap/ names this service account.
+extraEnv:
+  - name: AZURE_FEDERATED_TOKEN_FILE
+    value: /var/run/secrets/azure/token
+volumes:
+  - name: azure-token
+    projected:
+      sources:
+        - serviceAccountToken:
+            audience: api://AzureADTokenExchange
+            expirationSeconds: 3600
+            path: token
+volumeMounts:
+  - name: azure-token
+    mountPath: /var/run/secrets/azure
+    readOnly: true

@@ -1,0 +1,80 @@
+# Answers with the request as it arrived, which shows the visitor's address and the forwarding headers.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: check
+  namespace: check
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: check
+  namespace: check
+spec:
+  selector:
+    matchLabels: &labels
+      platform.sankrav.com/app: check
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: check
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/traefik/whoami@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44
+          args: [--port=8080]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: check
+  namespace: check
+spec:
+  selector:
+    platform.sankrav.com/app: check
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: check
+  namespace: check
+  annotations:
+    kubernetes.io/ingress.class: traefik
+spec:
+  tls:
+    - secretName: check-certificate
+  rules:
+    - host: platform-check.sankrav.com
+      http:
+        paths:
+          # Only the front page. The app has other pages that send as much data as the visitor asks for.
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: check
+                port:
+                  number: 80

@@ -1,12 +1,18 @@
 name: Deploy Platform Dev
 
-# Changes the VM and network that run the cluster. A normal Identity release never touches them.
-# Start it by hand. It plans, waits for approval on the "dev-platform" environment, and applies exactly that plan.
+# Changes the VM and network that run the cluster, or what the platform runs in it. A normal Identity release never touches them.
+# Start it by hand. Every change waits for approval on the "dev-platform" environment. For the VM it plans first and then applies
+# exactly that plan. The cluster signs in only this workflow file, so changes inside it belong here too.
 on:
   workflow_dispatch:
     inputs:
+      change:
+        description: What to change. "vm" is Azure, the others are folders in infra/azure/platform/cluster
+        type: choice
+        options: [vm, services, rules, check]
+        default: vm
       replace_vm:
-        description: Replace the VM even if nothing changed. The data disk and the address stay
+        description: With "vm", replace the VM even if nothing changed. The data disk and the address stay
         type: boolean
         default: false
 
@@ -26,22 +32,14 @@ env:
   TF_INPUT: "false"
 
 jobs:
-  plan:
-    name: Plan the change
+  gate:
+    name: Confirm the approval gate
     # Stays off until the owner has set the variables, which happens after the approval gate exists.
     if: vars.AZURE_PLATFORM_PLAN_CLIENT_ID != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       actions: read
-      contents: read
-      id-token: write
-    outputs:
-      plan: ${{ steps.plan.outputs.plan }}
-      plan_sha256: ${{ steps.plan.outputs.sha256 }}
-      state_serial: ${{ steps.plan.outputs.serial }}
-    env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_PLATFORM_PLAN_CLIENT_ID }}
     steps:
       - name: Confirm the approval gate
         env:
@@ -56,6 +54,22 @@ jobs:
             exit 1
           fi
 
+  plan:
+    name: Plan the change
+    needs: gate
+    if: inputs.change == 'vm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      plan_sha256: ${{ steps.plan.outputs.sha256 }}
+      state_serial: ${{ steps.plan.outputs.serial }}
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLATFORM_PLAN_CLIENT_ID }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -199,3 +213,55 @@ jobs:
       - name: Start the VM
         if: steps.inspect.outputs.moves_disk != 'false'
         run: az vm start --resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev --only-show-errors --output none
+
+  cluster:
+    name: Change the cluster after approval (${{ inputs.change }})
+    needs: gate
+    if: inputs.change != 'vm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: dev-platform
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KUBECONFIG: ${{ github.workspace }}/kubeconfig
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install kubectl and helm
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o kubectl https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl
+          curl -sSfL --retry 3 -o helm.tar.gz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          sha256sum --check --quiet << 'EOF'
+          dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  kubectl
+          6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tar.gz
+          EOF
+          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+          sudo install kubectl helm /usr/local/bin/
+
+      - name: Sign in to the cluster
+        env:
+          API_URL: ${{ vars.K3S_API_URL }}
+          CA_CERT: ${{ vars.K3S_CA_CERT }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$CA_CERT" > "$RUNNER_TEMP/ca.crt"
+          kubectl config set-cluster platform --server="$API_URL" --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
+          kubectl config set-credentials github --exec-api-version=client.authentication.k8s.io/v1 \
+            --exec-interactive-mode=Never --exec-command="$GITHUB_WORKSPACE/infra/azure/platform/cluster/github-token.sh"
+          kubectl config set-context platform --cluster=platform --user=github
+          kubectl config use-context platform
+          kubectl auth whoami
+
+      - name: Change the cluster
+        env:
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_PLATFORM_DNS_CLIENT_ID: ${{ vars.AZURE_PLATFORM_DNS_CLIENT_ID }}
+          CHANGE: ${{ inputs.change }}
+        run: infra/azure/platform/cluster/deploy.sh "$CHANGE"

@@ -35,6 +35,20 @@ mock_provider "azurerm" {
     }
   }
 
+  mock_data "azurerm_resources" {
+    defaults = {
+      resources = [{
+        name = "acme.sankrav.com"
+        id   = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Network/dnsZones/acme.sankrav.com"
+
+        location            = "global"
+        resource_group_name = "test"
+        tags                = {}
+        type                = "Microsoft.Network/dnsZones"
+      }]
+    }
+  }
+
   mock_data "azurerm_client_config" {
     defaults = { tenant_id = "33333333-3333-3333-3333-333333333333" }
   }
@@ -100,5 +114,28 @@ run "vm_cannot_delete_its_recovery_data" {
       ) : can(regex("/(getSecret/action|setSecret/action|blobs/read|blobs/write)$", action))
     ])
     error_message = "The VM may only read and write its secrets and blobs."
+  }
+}
+
+run "cert_manager_can_only_write_checks_in_the_acme_zone" {
+  command = plan
+
+  assert {
+    condition     = azurerm_federated_identity_credential.cert_manager.subject == "system:serviceaccount:platform:cert-manager"
+    error_message = "Only cert-manager's own service account may use this identity."
+  }
+
+  assert {
+    condition = alltrue([
+      for action in azurerm_role_definition.dns_checks.permissions[0].actions : startswith(action, "Microsoft.Network/dnsZones/TXT/")
+    ])
+    error_message = "cert-manager may only change TXT records."
+  }
+
+  assert {
+    condition = [for assignment in azurerm_role_assignment.cert_manager_zone : assignment.scope] == [
+      data.azurerm_resources.acme_zone.resources[0].id
+    ]
+    error_message = "cert-manager may only change the acme.sankrav.com zone."
   }
 }
