@@ -31,7 +31,7 @@ spec:
       containers:
         - name: migrate
           image: {{ .Values.image }}
-          command: {{ toJson .Values.command }}
+          command: {{ include "command" . }}
           args: {{ include "args" . }}
           env:
             {{- include "env" . | nindent 12 }}
