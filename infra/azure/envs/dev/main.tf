@@ -14,7 +14,7 @@ module "database" {
   location             = var.postgres_location
   tenant_id            = data.azurerm_client_config.current.tenant_id
   administrator        = var.database_administrator
-  allowed_ip_addresses = var.container_apps_outbound_ips
+  allowed_ip_addresses = setunion(var.container_apps_outbound_ips, [var.cluster_ip_address])
   allow_all_azure      = var.allow_all_azure_to_database
 }
 

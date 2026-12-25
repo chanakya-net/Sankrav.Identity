@@ -1,0 +1,12 @@
+{{- define "env" -}}
+{{- $azure := dict
+  "AZURE_AUTHORITY_HOST" "https://login.microsoftonline.com/"
+  "AZURE_CLIENT_ID" .Values.clientId
+  "AZURE_FEDERATED_TOKEN_FILE" "/var/run/secrets/azure/token"
+  "AZURE_TENANT_ID" .Values.tenantId
+-}}
+{{- range $name, $value := merge $azure .Values.env }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}

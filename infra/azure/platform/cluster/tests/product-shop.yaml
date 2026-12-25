@@ -1,0 +1,23 @@
+# An invented product for product.sh.
+githubUser: github:1:dev
+limits:
+  cpuRequests: 500m
+  cpuLimits: "2"
+  memory: 1Gi
+vault:
+  url: https://kv-test.vault.azure.net
+  clientId: client-probe
+apps:
+  web:
+    images: [docker.io/traefik/whoami]
+    address: shop.sankrav.com
+    port: 8080
+    internet: [443, 5432]
+    secrets: [demo]
+  door:
+    images: [docker.io/library/busybox]
+    address: door.sankrav.com
+    port: 8443
+    passthrough: true
+  worker:
+    images: [docker.io/library/busybox]

@@ -11,6 +11,14 @@ metadata:
   labels:
     pod-security.kubernetes.io/enforce: restricted
 ---
+# Routes and certificates of all products. No pods and no other secrets, because Traefik reads everything in it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: web
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
 # A small page that proves that addresses, certificates and rules work without any product.
 apiVersion: v1
 kind: Namespace

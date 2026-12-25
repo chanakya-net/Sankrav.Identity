@@ -1,0 +1,83 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nothing-by-default
+  namespace: {{ .Values.name }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: names
+  namespace: {{ .Values.name }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+        - port: 53
+          protocol: UDP
+{{- range $app, $settings := .Values.apps }}
+{{- if $settings.address }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $app }}-from-traefik
+  namespace: {{ $.Values.name }}
+spec:
+  podSelector:
+    matchLabels:
+      platform.sankrav.com/app: {{ $app }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - port: {{ $settings.port }}
+{{- end }}
+{{- if $settings.internet }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $app }}-internet
+  namespace: {{ $.Values.name }}
+spec:
+  podSelector:
+    matchLabels:
+      platform.sankrav.com/app: {{ $app }}
+  policyTypes: [Egress]
+  egress:
+    # Not the VM, its network, other pods or Azure's own services for the VM.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 168.63.129.16/32, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        {{- range $settings.internet }}
+        - port: {{ . }}
+        {{- end }}
+    {{- if has "443" (toStrings $settings.internet) }}
+    # The public address of another product leads to Traefik on this VM.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - port: 8443
+    {{- end }}
+{{- end }}
+{{- end }}

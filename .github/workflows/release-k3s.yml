@@ -1,0 +1,117 @@
+name: Release Identity on k3s
+
+# Puts the tested images of one main commit on the cluster, after approval on the "dev-k3s" environment. That environment must never
+# get an Azure identity: this job may only change Identity's own apps. The cluster signs in only this workflow file.
+# First run the migration of the same commit with Deploy Platform Dev. To put an earlier version back, start this with its commit.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full ID of the main commit whose tested images should run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-k3s
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ inputs.commit }}
+
+jobs:
+  prepare:
+    name: Prepare the release
+    # Stays off until the owner has set the variable, which happens after the approval gate exists.
+    if: vars.K3S_RELEASES == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      images: ${{ steps.find.outputs.images }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Confirm the approval gate
+        run: |
+          set -euo pipefail
+          # GitHub silently creates a missing environment without any protection, so check before relying on it.
+          gate=$(gh api "repos/$GITHUB_REPOSITORY/environments/dev-k3s" --jq 'any(.protection_rules[]; .type == "required_reviewers")')
+          if [[ "$gate" != true ]]; then
+            echo "::error::The dev-k3s environment has no required reviewer. Nothing will be deployed."
+            exit 1
+          fi
+
+      - name: Find the images and show them to the approver
+        id: find
+        run: |
+          set -euo pipefail
+          build=$(infra/azure/platform/cluster/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
+          {
+            echo "### Release commit \`$COMMIT\`"
+            jq -r '.images | del(.migrations)[] | "- `\(.)`"' <<< "$build"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # GitHub drops an output that contains any line of a secret, and one line of AZURE_DEV_TFVARS is just "}". So no plain JSON.
+          echo "images=$(jq -ce .images <<< "$build" | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release after approval
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: dev-k3s
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KUBECONFIG: ${{ github.workspace }}/kubeconfig
+    steps:
+      # The settings belong to the images, so both come from the same commit. The history shows whether its migration ran.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install kubectl
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o kubectl https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl
+          sha256sum --check --quiet << 'EOF'
+          dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  kubectl
+          EOF
+          sudo install kubectl /usr/local/bin/
+
+      - name: Sign in to the cluster
+        env:
+          API_URL: ${{ vars.K3S_API_URL }}
+          CA_CERT: ${{ vars.K3S_CA_CERT }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$CA_CERT" > "$RUNNER_TEMP/ca.crt"
+          kubectl config set-cluster platform --server="$API_URL" --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
+          kubectl config set-credentials github --exec-api-version=client.authentication.k8s.io/v1 \
+            --exec-interactive-mode=Never --exec-command="$GITHUB_WORKSPACE/infra/azure/platform/cluster/github-token.sh"
+          kubectl config set-context platform --cluster=platform --user=github
+          kubectl config use-context platform
+          kubectl auth whoami
+
+      - name: Release the apps
+        env:
+          API_URL: ${{ vars.K3S_API_URL }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          IMAGES_BASE64: ${{ needs.prepare.outputs.images }}
+        run: |
+          set -euo pipefail
+          IMAGES=$(base64 --decode <<< "$IMAGES_BASE64")
+          export IMAGES
+          deploy/k3s/release.sh

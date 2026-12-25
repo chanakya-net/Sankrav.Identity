@@ -74,12 +74,53 @@ deploy_check() {
   confirm_check
 }
 
+# Sets up the namespace of every product, but none of its apps.
+deploy_products() {
+  local file name
+  : "${AZURE_TENANT_ID:?}"
+  for file in products/*.yaml; do
+    name=$(basename "$file" .yaml)
+    helm upgrade "product-$name" product --install --namespace platform --values "$file" \
+      --set-string "name=$name,tenantId=$AZURE_TENANT_ID"
+  done
+  kubectl wait certificate --all --all-namespaces --for=condition=Ready --timeout=10m
+  if [[ -n $(kubectl get externalsecret --all-namespaces --output name) ]]; then
+    kubectl wait externalsecret --all --all-namespaces --for=condition=Ready --timeout=2m
+  fi
+}
+
+# Runs one product's database migration with the image of one commit. The product's release then waits for the mark on its namespace.
+deploy_migration() {
+  local mark=platform.sankrav.com/migrated running last
+  : "${AZURE_TENANT_ID:?}" "${PRODUCT:?}" "${COMMIT:?}" "${IMAGE:?}"
+  # Helm would delete a job that still runs.
+  running=$(kubectl get jobs --namespace "$PRODUCT-ops" --output json | jq '[.items[] | select(.status.active // 0 > 0)] | length')
+  if [[ $running != 0 ]]; then
+    echo "A migration of $PRODUCT still runs. Nothing was changed." >&2
+    return 1
+  fi
+  last=$(kubectl get namespace "$PRODUCT" --output json | jq -r --arg mark "$mark" '.metadata.annotations[$mark] // empty')
+  if [[ -n $last ]] && ! git merge-base --is-ancestor "$last" "$COMMIT"; then
+    echo "The database already has the migration of $last, which is not part of $COMMIT. Nothing was changed." >&2
+    return 1
+  fi
+  if ! helm upgrade "migration-$PRODUCT" migration --install --namespace platform --values "migrations/$PRODUCT.yaml" \
+    --set-string "product=$PRODUCT,tenantId=$AZURE_TENANT_ID,commit=$COMMIT,image=$IMAGE" --timeout 35m > /dev/null; then
+    # This log is public, so the job's own output stays in the cluster.
+    echo "The migration failed. As the owner, run: kubectl logs job/migrate --namespace $PRODUCT-ops" >&2
+    return 1
+  fi
+  kubectl annotate namespace "$PRODUCT" --overwrite "$mark=$COMMIT"
+}
+
 case ${1:-} in
   services) deploy_services ;;
   rules) deploy_rules ;;
   check) deploy_check ;;
+  products) deploy_products ;;
+  migration) deploy_migration ;;
   *)
-    echo "Use: deploy.sh services | rules | check" >&2
+    echo "Use: deploy.sh services | rules | check | products | migration" >&2
     exit 1
     ;;
 esac

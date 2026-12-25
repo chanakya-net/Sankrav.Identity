@@ -1,0 +1,12 @@
+# Same settings as the migration job in infra/azure/envs/dev/jobs.tf.
+clientId: d611e75b-ad87-42e5-b5b4-85f3a52af329
+command: [dotnet, Sankrav.Identity.Migrations.dll]
+args: [deploy]
+env:
+  ASPNETCORE_ENVIRONMENT: Production
+  IDENTITY_DEPLOY_ADMIN: "true"
+  IDENTITY_DEPLOY_PUBLISHER: "true"
+  IDENTITY_MIGRATIONS_CONNECTION: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+    Database=sankrav_identity;Username=identity_deployer;SSL Mode=VerifyFull"
+  IdentityPlatform__UseEntraDatabaseAuth: "true"
+  SecretStore__ActiveSigningKeyId: kid-dev-2026-12

@@ -1,0 +1,34 @@
+# Host, Worker, Admin and Publisher. Their settings are in deploy/k3s, and the migration is in ../migrations/identity.yaml.
+githubUser: github:1502371390:dev-k3s
+limits:
+  # Five pods with 100m each: the four apps, and a new copy during an update.
+  cpuRequests: 600m
+  cpuLimits: "3"
+  memory: 3Gi
+vault:
+  url: https://kv-sankrav-id-dev.vault.azure.net/
+  # Fill in "cluster_secrets_client_id" from the output of infra/azure/bootstrap. Until then this file is refused.
+  clientId: ""
+apps:
+  host:
+    images: [ghcr.io/chanakya-net/sankrav-identity-host]
+    address: identity.sankrav.com
+    port: 8080
+    internet: [443, 5432]
+    secrets: [otlp-headers]
+  worker:
+    images: [ghcr.io/chanakya-net/sankrav-identity-worker]
+    internet: [443, 587, 5432]
+    secrets: [otlp-headers, dotplus-smtp-host, dotplus-smtp-username, dotplus-smtp-password, dotplus-smtp-from-email]
+  admin:
+    images: [ghcr.io/chanakya-net/sankrav-identity-admin]
+    address: identity-admin.sankrav.com
+    port: 8080
+    internet: [443, 5432]
+  publisher:
+    images: [ghcr.io/chanakya-net/sankrav-identity-publisher]
+    # It checks the certificates of its callers itself.
+    address: identity-publisher.sankrav.com
+    port: 8443
+    passthrough: true
+    internet: [443, 5432]

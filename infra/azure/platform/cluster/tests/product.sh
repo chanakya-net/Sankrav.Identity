@@ -1,0 +1,177 @@
+#!/bin/bash
+# Checks in a throwaway k3s what the product template sets up, and what a product's own workflow may do with it. Also needs helm.
+# shellcheck disable=SC2329 # refuse, accept and retry call the functions that shellcheck thinks are unused.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# shellcheck source=SCRIPTDIR/lib.sh
+source tests/lib.sh
+
+# cert-manager and External Secrets are not installed here, so their kinds accept anything.
+define_kind() {
+  local kind=$1 group=$2 version=$3 plural
+  plural=$(tr '[:upper:]' '[:lower:]' <<< "$kind")s
+  jq -n --arg kind "$kind" --arg group "$group" --arg version "$version" --arg plural "$plural" '{
+    apiVersion: "apiextensions.k8s.io/v1", kind: "CustomResourceDefinition", metadata: { name: "\($plural).\($group)" },
+    spec: {
+      group: $group, scope: "Namespaced", names: { kind: $kind, plural: $plural },
+      versions: [{
+        name: $version, served: true, storage: true,
+        schema: { openAPIV3Schema: { type: "object", "x-kubernetes-preserve-unknown-fields": true } }
+      }]
+    }
+  }' | kube apply --filename -
+  retry kube wait "customresourcedefinition/$plural.$group" --for=condition=Established
+}
+define_kind Certificate cert-manager.io v1
+define_kind SecretStore external-secrets.io v1
+define_kind ExternalSecret external-secrets.io v1
+
+kube apply --filename - < services/namespaces.yaml
+kube apply --filename - < rules/app-rules-definition.yaml
+retry kube wait customresourcedefinition/apprules.platform.sankrav.com --for=condition=Established
+kube apply --filename - < rules/pods.yaml
+kube apply --filename - < rules/clean-up.yaml
+
+render() {
+  helm template "$1" product --values "$2" --set-string "name=$1,tenantId=test" "${@:3}"
+}
+render shop tests/product-shop.yaml | kube apply --filename -
+render other tests/product-shop.yaml --set apps.web.address=other.sankrav.com --set githubUser=github:2:dev | kube apply --filename -
+render identity products/identity.yaml --set vault.clientId=test | kube apply --filename -
+refuse "a misspelled setting" "additional properties" render shop tests/product-shop.yaml --set apps.web.adress=shop.sankrav.com
+refuse "files, because their size has no limit yet" "additional properties" render shop tests/product-shop.yaml --set apps.web.files=1Gi
+refuse "a product without the identity that reads its vault" "clientId" render shop tests/product-shop.yaml --set vault.clientId=
+
+accept "the certificate that an app keeps itself" kube get certificate/door-certificate --namespace shop
+refuse "a route of Traefik for that app" "not found" kube get ingress/shop-door --namespace web
+door_rules=$(kube get apprules/apps --namespace shop --output 'jsonpath={.spec.apps.door.secrets} {.spec.apps.web.secrets}')
+accept "only that app with that certificate" test "$door_rules" = '["door-certificate"] ["web"]'
+address=$(kube get certificate/publisher-certificate --namespace identity --output 'jsonpath={.spec.dnsNames[0]}')
+accept "the route to Publisher in Traefik's settings" grep --quiet "HostSNI(.$address.)" services/traefik.yaml
+
+as_workflow() {
+  kube --as github:1:dev "$@"
+}
+may() {
+  as_workflow auth can-i "$@"
+}
+
+for kind in deployments.apps jobs.batch configmaps; do
+  accept "the workflow with its own $kind" may create "$kind" --namespace shop
+done
+accept "the workflow looking at its pods" may list pods --namespace shop
+accept "the workflow reading the mark of the last migration" as_workflow get namespace shop --namespace shop
+refuse "the workflow setting that mark" "forbidden" as_workflow annotate namespace shop platform.sankrav.com/migrated=test --namespace shop
+refuse "the workflow reading another namespace" "forbidden" as_workflow get namespace other --namespace other
+for place in other identity web platform traefik kube-system default check; do
+  refuse "the workflow in the namespace $place" no may create deployments.apps --namespace "$place"
+done
+for kind in secrets serviceaccounts pods services persistentvolumeclaims resourcequotas limitranges statefulsets.apps daemonsets.apps \
+  ingresses.networking.k8s.io networkpolicies.networking.k8s.io roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io \
+  apprules.platform.sankrav.com certificates.cert-manager.io secretstores.external-secrets.io externalsecrets.external-secrets.io; do
+  refuse "the workflow creating $kind" no may create "$kind" --namespace shop
+  refuse "the workflow changing $kind" no may patch "$kind" --namespace shop
+done
+refuse "the workflow reading secrets" no may get secrets --namespace shop
+refuse "the workflow taking an account's token" no may create serviceaccounts --subresource=token --namespace shop
+for way in exec attach portforward proxy; do
+  refuse "the workflow entering a pod with $way" no may create pods --subresource="$way" --namespace shop
+done
+refuse "the workflow adding a container to a pod" no may patch pods --subresource=ephemeralcontainers --namespace shop
+refuse "the workflow changing its namespace" no may patch namespaces/shop
+refuse "the workflow with a volume of the cluster" no may create persistentvolumes
+
+pod() {
+  jq "$1" <<< '{
+    "apiVersion": "v1", "kind": "Pod", "metadata": { "name": "test", "labels": { "platform.sankrav.com/app": "worker" } },
+    "spec": {
+      "serviceAccountName": "worker", "automountServiceAccountToken": false,
+      "securityContext": { "runAsNonRoot": true, "runAsUser": 1654, "seccompProfile": { "type": "RuntimeDefault" } },
+      "containers": [{
+        "name": "main", "image": "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028",
+        "command": ["sleep", "3600"], "securityContext": { "allowPrivilegeEscalation": false, "capabilities": { "drop": ["ALL"] } }
+      }]
+    }
+  }'
+}
+make_pod() {
+  pod "$1" | kube create --dry-run=server --namespace "${2:-shop}" --filename -
+}
+refuse "a pod above the product's memory" "exceeded quota" make_pod '.spec.containers[0].resources.limits.memory = "2Gi"'
+refuse "a pod above the product's CPU limit" "exceeded quota" make_pod '.spec.containers[0].resources.limits.cpu = "3"'
+refuse "a pod that reserves too much CPU" "exceeded quota" \
+  make_pod '.spec.containers[0].resources = { requests: { cpu: "600m" }, limits: { cpu: "1" } }'
+refuse "a pod with priority" "exceeded quota: no-priority" make_pod '.spec.priorityClassName = "system-cluster-critical"'
+accept "the same pod without these changes" make_pod .
+kube create serviceaccount worker --namespace web
+refuse "a pod in the namespace of the routes" "no params found" make_pod . web
+
+# An app without pods costs nothing but still fills the cluster's database.
+workload() {
+  pod . | jq --arg name "$1" '{
+    apiVersion: "apps/v1", kind: "Deployment", metadata: { name: $name },
+    spec: {
+      replicas: 0, revisionHistoryLimit: 2, selector: { matchLabels: .metadata.labels },
+      template: { metadata: { labels: .metadata.labels }, spec: .spec }
+    }
+  }' | jq "${2:-.}" | as_workflow create --namespace shop --filename -
+}
+job() {
+  pod . | jq '{
+    apiVersion: "batch/v1", kind: "Job", metadata: { name: "test" },
+    spec: {
+      ttlSecondsAfterFinished: 3600, template: { metadata: { labels: .metadata.labels }, spec: (.spec + { restartPolicy: "Never" }) }
+    }
+  }' | jq "${1:-.}" | as_workflow create --dry-run=server --namespace shop --filename -
+}
+refuse "an app that keeps its old versions" "Set revisionHistoryLimit" workload test 'del(.spec.revisionHistoryLimit)'
+refuse "a job that stays forever" "Set ttlSecondsAfterFinished" job 'del(.spec.ttlSecondsAfterFinished)'
+accept "a job that is removed later" job
+for number in {1..20}; do
+  workload "empty-$number" > /dev/null
+done
+refuse "a 21st app, even without pods" "count/deployments.apps" workload empty-21
+
+# Identity's real settings with invented images: the rules accept them, and the limits leave room for an update and a migration.
+as_identity() {
+  kube --as github:1502371390:dev-k3s --namespace identity "$@"
+}
+release() {
+  local app digest
+  digest=$(printf '0%.0s' {1..64})
+  for app in host worker admin publisher; do
+    sed -e "s|\${[A-Z]*_IMAGE}|ghcr.io/chanakya-net/sankrav-identity-$app@sha256:$digest|" -e "s/\${AZURE_TENANT_ID}/test/" \
+      "../../../../deploy/k3s/$app.yaml"
+    echo ---
+  done | as_identity apply --server-side --field-manager=release --filename -
+}
+pods_exist() {
+  [[ $(kube get pods --namespace "$1" --output name | wc -l) -eq $2 ]]
+}
+accept "Identity's four apps" release
+accept "their four pods" retry pods_exist identity 4
+as_identity patch deployment/host --patch '{ "spec": { "replicas": 2 } }'
+as_identity patch deployment/admin --patch '{ "spec": { "replicas": 2 } }'
+accept "a new copy of Host and Admin beside the old one" retry pods_exist identity 6
+refuse "the old hosting's workflow in the cluster" no kube auth can-i get deployments --namespace identity --as github:1502371390:dev
+
+helm template migration-identity migration --values migrations/identity.yaml --set-string "product=identity,tenantId=test" \
+  --set-string "commit=$(printf 'a%.0s' {1..40}),image=example.com/identity-migrations@sha256:$(printf '0%.0s' {1..64})" |
+  kube apply --filename -
+accept "the pod of the migration" retry pods_exist identity-ops 1
+for kind in jobs.batch deployments.apps pods; do
+  refuse "Identity's own workflow with $kind of the migration" no kube auth can-i create "$kind" --namespace identity-ops \
+    --as github:1502371390:dev-k3s
+done
+kube create serviceaccount migrate --namespace identity
+refuse "the migration's identity in an ordinary app" "do not list the service account migrate" \
+  make_pod '.metadata.labels["platform.sankrav.com/app"] = "migrate" | .spec.serviceAccountName = "migrate"' identity
+
+# Every product may use its reserved CPU at the same time. The platform's own pods reserve about 400m of the VM's four cores.
+total=$(kube get resourcequotas --all-namespaces --output json | jq '[.items[]
+  | select(.metadata.namespace | IN("shop", "other") | not) | .spec.hard["requests.cpu"] // empty
+  | if endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end] | add')
+accept "all products together, with ${total}m of reserved CPU" test "$total" -le 3500
+
+exit "$failed"

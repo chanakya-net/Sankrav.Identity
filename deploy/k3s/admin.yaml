@@ -1,0 +1,77 @@
+# The operators' console. It is ready once two active operators exist.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: admin
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: admin
+    spec:
+      serviceAccountName: admin
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: admin
+          image: ${ADMIN_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: ad7698c2-4833-499f-affc-87159ba61208 }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - { name: ASPNETCORE_URLS, value: "http://+:8080" }
+            - { name: AccountOrigin, value: "https://identity.sankrav.com" }
+            - { name: AllowedHosts, value: identity-admin.sankrav.com }
+            - name: ConnectionStrings__IdentityDb
+              value: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+                Database=sankrav_identity;Username=identity_admin_runtime;SSL Mode=VerifyFull"
+            - name: ConnectionStrings__OperatorAuthenticationDb
+              value: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+                Database=sankrav_identity;Username=identity_operator_auth;SSL Mode=VerifyFull"
+            - { name: DatabaseIdentities__IdentityDb, value: ad7698c2-4833-499f-affc-87159ba61208 }
+            - { name: DatabaseIdentities__OperatorAuthenticationDb, value: 762ca679-f0a8-4fef-b524-ceadc87fb83b }
+            - { name: IdentityPlatform__IssuerUri, value: "https://identity.sankrav.com" }
+            - { name: IdentityPlatform__TrustedProxyCidrs__0, value: 10.42.0.0/24 }
+            - { name: OperatorDataProtection__KeyVaultKey, value: "https://kv-sankrav-id-dev.vault.azure.net/keys/admin-login-2026-12" }
+            - { name: Publishing__Zone, value: sankrav.com }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080, httpHeaders: [{ name: Host, value: identity-admin.sankrav.com }] }
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token

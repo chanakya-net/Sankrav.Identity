@@ -131,6 +131,8 @@ Start **Deploy Platform Dev** on `main` and choose what to change. Each choice a
 | `services` | Installs Traefik (web traffic), cert-manager (certificates) and External Secrets (copies from Key Vault), with its limits |
 | `check` | Puts up `https://platform-check.sankrav.com`, first with a test certificate and then with a real one |
 | `rules` | Limits which pods may start, what they may open and which connections they may use. Then restarts the check page and tests it |
+| `products` | Sets up a namespace for every file in `cluster/products/`, without its apps, and updates its `AppRules`. Needs `rules` |
+| `migration` | Runs one product's database migration with the image that the tested main build of a commit published |
 
 The first time, use them in this order. Before that:
 
@@ -144,12 +146,12 @@ The first time, use them in this order. Before that:
 Then remember:
 
 - **Every web address needs such a `CNAME`.** cert-manager follows it into the zone that it may change.
-- **A route is an `Ingress`** with the annotation `kubernetes.io/ingress.class: traefik`. Traefik reads routes and certificates only in
-  the namespaces listed in `cluster/services/traefik.yaml`.
+- **Traefik reads routes and certificates only in the namespaces `check` and `web`.** Never add a namespace that holds an app's secrets,
+  because Traefik can read every secret in the namespaces it watches.
 - **Each service account has rules.** The `AppRules` of a namespace list the images, secrets and volumes that it may use. Without
   `AppRules` no pod starts there. `cluster/tests/rules.sh` shows what is refused.
-- **Images that we do not build are listed with their digest,** so an update changes the app and its `AppRules`. The same goes for each
-  new version of a migration.
+- **Images that we do not build are listed with their digest,** so an update changes the app and its `AppRules`. For a
+  migration, `migration` does both with the image that you approve.
 - **Every pod carries the label `platform.sankrav.com/app`** with the name of its service account. Services and network rules choose pods
   by it, because no pod can carry another app's name.
 - **If wrong rules keep pods from starting,** correct the `AppRules` and run `rules` again. The rules never apply to the platform's own
@@ -157,6 +159,62 @@ Then remember:
 - **Deleting a file here deletes nothing in the cluster.** Remove the object with `kubectl delete` too.
 - **Calls between products use the public address.** They stay on the VM, and Traefik sees all of them as coming from `10.42.0.1`. A network
   rule for such a call must name the Traefik pods on port 8443, not the public address.
+
+### Products
+
+Each file in `cluster/products/` describes one product, and `cluster/product/` turns it into a namespace with limits, accounts, secrets,
+network rules, web addresses and a permission for the product's own workflow. For each app the file can say:
+
+| Setting | Meaning |
+| --- | --- |
+| `images` | What the app's service account may run, as in `AppRules` |
+| `address`, `port` | Its web address, with a certificate, and the port on which it listens. Add both DNS records first |
+| `passthrough` | The app ends the encryption itself and is the only one that may open its certificate. Its route is in `services/traefik.yaml` |
+| `internet` | The ports that it may reach on the internet. 443 includes the other products. Without this it reaches nothing |
+| `secrets` | Names in the product's vault. They become a Secret with the app's name |
+
+An app cannot keep files yet, because nothing would limit their size.
+
+The product's workflow may only change its Deployments, Jobs and ConfigMaps. Whoever approves a release of a product can therefore use
+everything that the product's ordinary apps can use, but not the migration and no other product.
+
+**Stop using an app** in this order. A change of `AppRules` does not stop pods that already run:
+
+1. Remove its Deployment and Jobs, and confirm with `kubectl get pods` that none of its pods is left.
+2. Remove the trust rule of its Azure identity.
+3. Remove it from the product's file and run `products`.
+
+Only then may another app use the same name.
+
+**CPU.** The VM has four cores, and the platform's own pods reserve about 0.4. `cpuRequests` is kept free for a product, so all products
+together must stay below 3.5 cores, which `cluster/tests/product.sh` checks. `cpuLimits` may add up to more, because the products are
+rarely busy at the same time. Planned: Identity 0.6 and its migration 0.1, Garage 0.6, Retail 0.6, Messaging with RabbitMQ 0.9. That
+leaves about 0.7 for more products.
+
+### Migrations
+
+A migration may change the whole database, so the product's own workflow cannot start it. It runs in the namespace `PRODUCT-ops`, once,
+with the fixed settings in `cluster/migrations/`. For a release:
+
+1. Wait until the main build of the commit is green.
+2. Start **Deploy Platform Dev** with `migration` and the full commit ID. Compare the commit, build and image that it shows, then approve.
+3. Start the product's release with the same commit. It stops if the migration of that commit has not succeeded.
+
+An earlier version is put back with the product's release alone. The database stays as it is.
+
+Only add a product to the workflow's list if its main build stores its image digests in the same way as Identity's.
+
+### Release Identity here
+
+`release-k3s.yml` puts Identity's apps into the cluster. It changes nothing on Azure Container Apps. Before the first release:
+
+1. Apply `infra/azure/bootstrap/` as the owner. Put its output `cluster_secrets_client_id` into `cluster/products/identity.yaml`.
+2. Create the GitHub environment `dev-k3s`, with a required reviewer and only the `main` branch allowed. Give it `K3S_API_URL` and
+   `K3S_CA_CERT`, but no Azure identity.
+3. At the DNS provider, add `_acme-challenge.NAME` as `CNAME` to `NAME.acme.sankrav.com` for `identity`, `identity-admin` and
+   `identity-publisher`. Add `A` records with the VM's address for the last two. `identity` moves on the day of the switch.
+4. Run `services`, `rules`, `products` and `migration`.
+5. Set the repository variable `K3S_RELEASES` to `on`.
 
 GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in
 `dev/vm/github-authentication.yaml`. Signing in alone allows nothing: each user also needs a role in the cluster. The platform workflow gets

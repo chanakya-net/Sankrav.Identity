@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "name",
+    "tenantId",
+    "githubUser",
+    "limits",
+    "apps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "tenantId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "githubUser": {
+      "type": "string",
+      "pattern": "^github:[0-9]+:[a-z0-9-]+$"
+    },
+    "limits": {
+      "type": "object",
+      "required": [
+        "cpuRequests",
+        "cpuLimits",
+        "memory"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpuRequests": {
+          "type": "string"
+        },
+        "cpuLimits": {
+          "type": "string"
+        },
+        "memory": {
+          "type": "string"
+        }
+      }
+    },
+    "vault": {
+      "type": "object",
+      "required": [
+        "url",
+        "clientId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "apps": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "not": {
+          "const": "secret-sync"
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "images"
+        ],
+        "additionalProperties": false,
+        "dependencies": {
+          "address": [
+            "port"
+          ],
+          "port": [
+            "address"
+          ],
+          "passthrough": [
+            "address"
+          ]
+        },
+        "properties": {
+          "images": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "address": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "internet": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "secrets": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "passthrough": {
+            "const": true
+          }
+        }
+      }
+    }
+  }
+}
