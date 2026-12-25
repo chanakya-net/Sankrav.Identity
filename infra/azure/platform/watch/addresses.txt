@@ -1,2 +1,6 @@
 # One address per line. Add a product's health page when the product has moved.
 https://platform-check.sankrav.com/
+https://identity.sankrav.com/health/live
+https://identity-admin.sankrav.com/
+https://retail.sankrav.com/api/ping
+https://garage.sankrav.com/api/identity/bootstrap
