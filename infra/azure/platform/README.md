@@ -252,8 +252,8 @@ full control from `dev/vm/github-access.yaml`.
   fewer than 10 days left, a disk is 80% full, the daily save is missing, a part of the platform on the VM does not run, or the VM has
   reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can fail once.
 - **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
-  email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, which proves that it
-  works.
+  email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, until
+  the first 12 runs are done.
 - **After every change of the alarms,** start **Watch Platform Dev** with **Fail on purpose** and make sure that the email arrives. Your
   GitHub settings must allow emails about failed workflows.
 
