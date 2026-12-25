@@ -2,9 +2,13 @@
 # Runs as root on the platform VM. Every step can run again.
 #   setup        At every start: mounts the data disk, installs k3s, recovers the cluster if needed, starts it and saves it.
 #   save         Every day: stores the cluster's keys in the vault, publishes its public keys and backs up its database.
+#   save-files   Every day: backs up the products' files.
+#   prepare-folders  Every minute: makes the disks and folders for the files of new products.
 #   status       Every 15 minutes: writes how full the disks are, when the last save worked and what does not run, for watch-platform.yml.
 #   check        For the owner: confirms that the last start and save worked.
-#   release      For the owner: starts a cluster that was restored from a backup, once the apps' files are back too.
+#   release [PRODUCT/APP...]  For the owner: starts a cluster that was restored from a backup, once the named apps' files are back too.
+#   set-aside PRODUCT  For the owner: takes a product's disk away, so that its files can be restored.
+#   restore-files PRODUCT [BACKUP]  For the owner: brings a product's files back from its newest backup, or from the given one.
 #   start-empty  For the owner: continues with the cluster's keys but without its contents, when no backup exists.
 #
 # The cluster's signing key must never change, because every app identity in Azure trusts it. The script therefore stops, and
@@ -24,7 +28,7 @@ fail() {
   exit 1
 }
 
-# BACKUP_URL, CLUSTER, DATA_DISK, IDENTITY_ID, ISSUER, PUBLIC_IP, STATUS_URL and VAULT_URL
+# BACKUP_URL, CLUSTER, DATA_DISK, FILES_URL, IDENTITY_ID, ISSUER, PUBLIC_IP, STATUS_URL and VAULT_URL
 # shellcheck source=/dev/null
 source /etc/platform/settings.env
 
@@ -53,6 +57,10 @@ readonly credentials=(
 source /usr/local/lib/platform/azure.sh
 # shellcheck source=disk.sh
 source /usr/local/lib/platform/disk.sh
+# shellcheck source=product-disks.sh
+source /usr/local/lib/platform/product-disks.sh
+# shellcheck source=files.sh
+source /usr/local/lib/platform/files.sh
 
 work=$(mktemp -d)
 readonly work
@@ -60,11 +68,11 @@ trap 'rm -rf "$work"' EXIT
 
 install_tools() {
   # azure-vm-utils gives the data disk its fixed name. Azure's Ubuntu images normally include it.
-  if hash azure-nvme-id jq nft sqlite3 2> /dev/null; then
+  if hash age azure-nvme-id jq nft sqlite3 2> /dev/null; then
     return
   fi
   apt-get -o DPkg::Lock::Timeout=300 -qq update
-  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq install azure-vm-utils jq nftables sqlite3
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq install age azure-vm-utils jq nftables sqlite3
 }
 
 install_k3s() {
@@ -227,11 +235,20 @@ setup() {
   fi
 
   check_state
+  # A damaged disk stops only its own product: its folder is missing, so its apps wait, and platform-folders.service reports it. Not part
+  # of a condition, because bash would then ignore errors inside.
+  set +e
+  (
+    set -e
+    mount_product_disks
+  )
+  set -e
   systemctl start k3s.service
   rm -f "$no_database_yet"
   k3s kubectl apply -f /etc/platform/github-access.yaml
   save
   touch "$setup_done"
+  systemctl start --no-block platform-save-files.service
 }
 
 save() {
@@ -287,6 +304,7 @@ check() {
 
 release() {
   [[ -e $on_hold ]] || fail "The cluster is not on hold."
+  require_approved_files "$@"
   rm "$on_hold"
   systemctl restart --no-block platform-setup.service
 }
@@ -307,7 +325,7 @@ used() {
 broken_parts() {
   local unit
   systemctl list-units --failed --plain --no-legend 'platform-*' k3s.service | cut -d' ' -f1
-  for unit in k3s.service platform-save.timer platform-status.timer; do
+  for unit in k3s.service platform-{folders,save,save-files,status}.timer; do
     if ! systemctl is-active --quiet "$unit"; then
       echo "$unit"
     fi
@@ -317,16 +335,33 @@ broken_parts() {
   fi
 }
 
+saved_at() {
+  stat -c %Y "$1" 2> /dev/null || echo 0
+}
+
+report_disks() {
+  local folder
+  echo "system $(used /)"
+  echo "data $(used /data)"
+  for folder in "$products"/*; do
+    if mountpoint --quiet "$folder"; then
+      echo "${folder##*/}-files $(used "$folder")"
+    fi
+  done
+}
+
 report_status() {
-  local broken data saved system
+  local broken disks_used
   mountpoint --quiet /data || fail "The data disk is not mounted."
-  system=$(used /)
-  data=$(used /data)
-  saved=$(stat -c %Y "$last_save" 2> /dev/null || echo 0)
+  disks_used=$(report_disks)
   broken=$(broken_parts | sort -u)
-  jq -n --argjson time "$(date +%s)" --argjson system "$system" --argjson data "$data" --argjson saved "$saved" --arg broken "$broken" \
-    '{ time: $time, disk_percent: { system: $system, data: $data }, saved: { cluster: $saved }, broken: ($broken | split("\n")) }' \
-    > "$work/status"
+  jq -n --argjson time "$(date +%s)" --arg disks "$disks_used" --arg broken "$broken" \
+    --argjson cluster "$(saved_at "$last_save")" --argjson files "$(saved_at "$last_file_save")" '{
+      time: $time,
+      disk_percent: ($disks | split("\n") | map(split(" ") | { (.[0]): (.[1] | tonumber) }) | add),
+      saved: { cluster: $cluster, files: $files },
+      broken: ($broken | split("\n"))
+    }' > "$work/status"
   upload "$work/status" "$STATUS_URL/platform.json" application/json
 }
 
@@ -343,8 +378,12 @@ flock --wait 2400 9 || fail "Another run is still busy."
 case ${1:-} in
   setup) setup ;;
   save) save ;;
+  save-files) save_files ;;
+  prepare-folders) prepare_folders ;;
+  restore-files) restore_files "${2:-}" "${3:-}" ;;
   check) check ;;
-  release) release ;;
+  release) release "${@:2}" ;;
+  set-aside) set_aside "${2:-}" ;;
   start-empty) start_empty ;;
-  *) fail "Use: platform.sh setup | save | status | check | release | start-empty" ;;
+  *) fail "Use one of the commands at the top of this file." ;;
 esac

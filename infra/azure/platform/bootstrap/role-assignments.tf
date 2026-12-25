@@ -112,13 +112,15 @@ locals {
   vm_blobs_role   = azurerm_role_definition.vm_blobs.role_definition_resource_id
 }
 
-# The VM reaches only its own two secrets, its backups, its status and the public sign-in document.
+# The VM reaches only its own three secrets, its backups, its status and the public sign-in document.
 resource "azurerm_role_assignment" "vm" {
   for_each = {
     backup      = { scope = azurerm_storage_container.backup.id, role = local.vm_blobs_role }
     status      = { scope = azurerm_storage_container.status.id, role = local.vm_blobs_role }
     credentials = { scope = "${azurerm_key_vault.platform.id}/secrets/${var.cluster_name}-credentials", role = local.vm_secrets_role }
     kubeconfig  = { scope = "${azurerm_key_vault.platform.id}/secrets/${var.cluster_name}-owner-kubeconfig", role = local.vm_secrets_role }
+    files       = { scope = azurerm_storage_container.files.id, role = local.vm_blobs_role }
+    files_key   = { scope = "${azurerm_key_vault.platform.id}/secrets/files-key", role = local.vm_secrets_role }
     oidc        = { scope = azurerm_storage_container.oidc.id, role = local.vm_blobs_role }
   }
 

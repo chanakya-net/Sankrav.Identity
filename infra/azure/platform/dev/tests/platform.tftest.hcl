@@ -116,10 +116,16 @@ run "vm_files_use_the_documented_names" {
 
   assert {
     condition = alltrue([
-      for path in ["/usr/local/lib/platform/azure.sh", "/usr/local/lib/platform/disk.sh"] :
-      strcontains(local.vm_files["/usr/local/sbin/platform.sh"], "source ${path}")
+      for part in ["azure", "disk", "files", "product-disks"] :
+      strcontains(local.vm_files["/usr/local/sbin/platform.sh"], "source /usr/local/lib/platform/${part}.sh")
+      && contains(keys(local.vm_files), "/usr/local/lib/platform/${part}.sh")
     ])
     error_message = "platform.sh must load its parts from where cloud-init writes them."
+  }
+
+  assert {
+    condition     = length(local.cloud_init) <= 65535
+    error_message = "Azure refuses a VM whose start file is larger than 65,535 bytes."
   }
 }
 

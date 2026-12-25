@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the products' files every day before the restart window
+
+[Timer]
+# UTC, which is 01:45 in India. Apps that export their own copy do it before then.
+OnCalendar=*-*-* 20:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

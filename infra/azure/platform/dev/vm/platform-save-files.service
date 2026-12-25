@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the products' files
+After=platform-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/platform.sh save-files

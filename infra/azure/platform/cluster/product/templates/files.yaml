@@ -1,0 +1,50 @@
+{{- range $app, $settings := .Values.apps }}
+{{- if $settings.files }}
+---
+# Always the same folder, so that files and backups are found again after the cluster is rebuilt. The VM makes it within a minute, on
+# the product's own disk with the size below. "storage" must be there, but Kubernetes does not enforce it.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ $.Values.name }}-{{ $app }}
+  labels:
+    platform.sankrav.com/product: {{ $.Values.name }}
+  annotations:
+    helm.sh/resource-policy: keep
+    platform.sankrav.com/copy: {{ $settings.files }}
+    platform.sankrav.com/disk: {{ required "limits.files is missing: the size of the product's disk" $.Values.limits.files }}
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    name: {{ $app }}
+    namespace: {{ $.Values.name }}
+  local:
+    path: /data/products/{{ $.Values.name }}/{{ $app }}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/os
+              operator: In
+              values: [linux]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $app }}
+  namespace: {{ $.Values.name }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: {{ $.Values.name }}-{{ $app }}
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}
+{{- end }}
