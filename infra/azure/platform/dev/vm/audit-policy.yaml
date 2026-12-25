@@ -1,0 +1,13 @@
+# Records who used the cluster API, never the content of a request. Routine reads by the cluster itself are left out.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+  - level: None
+    verbs: [get, list, watch]
+    userGroups: [system:nodes, system:serviceaccounts]
+  - level: None
+    resources:
+      - group: coordination.k8s.io
+        resources: [leases]
+  - level: Metadata

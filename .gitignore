@@ -17,6 +17,9 @@ coverage/
 .terraform/
 *.tfvars
 *.tfplan
+*.kubeconfig
+kubeconfig
+platform-key*
 firewall-import.tf
 *.tfstate
 *.tfstate.*

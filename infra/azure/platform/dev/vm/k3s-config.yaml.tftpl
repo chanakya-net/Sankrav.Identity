@@ -1,0 +1,18 @@
+write-kubeconfig-mode: "0600"
+# Explicit, because k3s does not reliably reuse the copy it writes itself.
+token-file: /data/k3s/token
+secrets-encryption: true
+cluster-cidr: ${address_ranges.pods}
+service-cidr: ${address_ranges.services}
+tls-san: ["${public_ip}"]
+# Traefik is installed separately. Volumes are fixed folders on the data disk, never folders k3s picks on the system disk.
+disable: [local-storage, servicelb, traefik]
+kube-apiserver-arg:
+  - service-account-issuer=${issuer}
+  - service-account-jwks-uri=${issuer}/openid/v1/jwks
+  - api-audiences=https://kubernetes.default.svc.cluster.local,k3s
+  - authentication-config=/etc/platform/github-authentication.yaml
+  - audit-policy-file=/etc/platform/audit-policy.yaml
+  - audit-log-path=/var/log/k3s-audit.log
+  - audit-log-maxsize=50
+  - audit-log-maxbackup=5

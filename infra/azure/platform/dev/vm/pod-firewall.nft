@@ -1,0 +1,13 @@
+# Keeps pods away from Azure's internal services, which would hand them the VM's own identity.
+# Pod traffic is always forwarded, whichever network plugin or service address it passes through. The VM's own traffic never is,
+# so the VM keeps access. Pods that use the VM's network are not covered; the cluster's safety rules must refuse those.
+table inet platform
+delete table inet platform
+table inet platform {
+  chain forward {
+    type filter hook forward priority filter - 10; policy accept;
+    ip daddr 169.254.169.254 drop
+    # The cluster's DNS server asks this address for public names.
+    ip daddr 168.63.129.16 meta l4proto { tcp, udp } th dport != 53 drop
+  }
+}

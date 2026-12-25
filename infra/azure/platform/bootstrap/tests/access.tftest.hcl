@@ -1,0 +1,104 @@
+# Runs offline: the mocked provider never contacts Azure.
+mock_provider "azurerm" {
+  mock_resource "azurerm_resource_group" {
+    defaults = { id = "/subscriptions/test/resourceGroups/test" }
+  }
+
+  mock_resource "azurerm_storage_account" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Storage/storageAccounts/test"
+    }
+  }
+
+  mock_resource "azurerm_storage_container" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/t/providers/Microsoft.Storage/storageAccounts/t/blobServices/default/containers/c"
+    }
+  }
+
+  mock_resource "azurerm_key_vault" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.KeyVault/vaults/test"
+    }
+  }
+
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/test/resourceGroups/test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test"
+      principal_id = "11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  mock_resource "azurerm_role_definition" {
+    defaults = {
+      role_definition_resource_id = "/subscriptions/test/providers/Microsoft.Authorization/roleDefinitions/22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  mock_data "azurerm_client_config" {
+    defaults = { tenant_id = "33333333-3333-3333-3333-333333333333" }
+  }
+}
+
+variables {
+  subscription_id   = "00000000-0000-0000-0000-000000000000"
+  owner_object_id   = "55555555-5555-5555-5555-555555555555"
+  alert_email       = "alerts@example.com"
+  budget_start_date = "2026-12-01T00:00:00Z"
+}
+
+run "github_trust_is_limited_to_main_and_the_approved_environment" {
+  command = plan
+
+  assert {
+    condition = { for name, trust in azurerm_federated_identity_credential.github : name => trust.subject } == {
+      plan   = "${var.github_subject_prefix}:ref:refs/heads/main"
+      deploy = "${var.github_subject_prefix}:environment:dev-platform"
+    }
+    error_message = "Only main may plan and only the approved dev-platform environment may deploy."
+  }
+}
+
+run "deploy_identity_cannot_widen_its_own_access" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for action in azurerm_role_definition.deployer.permissions[0].actions :
+      action != "*" && !startswith(action, "Microsoft.Storage/") && !startswith(action, "Microsoft.KeyVault/") && (
+        !startswith(action, "Microsoft.Authorization/")
+        || contains(["Microsoft.Authorization/locks/read", "Microsoft.Authorization/locks/write"], action)
+      )
+    ])
+    error_message = "The deployer role must not cover storage, vaults, role assignments or the removal of locks."
+  }
+}
+
+run "only_the_sign_in_document_is_public" {
+  command = plan
+
+  assert {
+    condition = (
+      !azurerm_storage_account.state.allow_nested_items_to_be_public
+      && !azurerm_storage_account.backup.allow_nested_items_to_be_public
+      && azurerm_storage_container.oidc.container_access_type == "blob"
+      && !anytrue([for account in [azurerm_storage_account.state, azurerm_storage_account.backup, azurerm_storage_account.oidc] :
+      account.shared_access_key_enabled])
+    )
+    error_message = "Only the sign-in container may be public, and no account may accept keys."
+  }
+}
+
+run "vm_cannot_delete_its_recovery_data" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for action in concat(
+        tolist(azurerm_role_definition.vm_secrets.permissions[0].data_actions),
+        tolist(azurerm_role_definition.vm_blobs.permissions[0].data_actions),
+      ) : can(regex("/(getSecret/action|setSecret/action|blobs/read|blobs/write)$", action))
+    ])
+    error_message = "The VM may only read and write its secrets and blobs."
+  }
+}

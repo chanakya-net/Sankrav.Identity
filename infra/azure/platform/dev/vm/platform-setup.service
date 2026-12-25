@@ -1,0 +1,18 @@
+[Unit]
+Description=Prepare and start the cluster
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/platform.sh setup
+# The first start reads the whole data disk.
+TimeoutStartSec=40min
+Restart=on-failure
+RestartSec=30s
+# The cluster is on hold until the owner releases it.
+RestartPreventExitStatus=3
+
+[Install]
+WantedBy=multi-user.target
