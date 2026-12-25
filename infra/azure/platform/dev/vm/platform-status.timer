@@ -1,0 +1,9 @@
+[Unit]
+Description=Report the state of the disks and backups every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/15
+
+[Install]
+WantedBy=timers.target

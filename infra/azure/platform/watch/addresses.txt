@@ -1,0 +1,2 @@
+# One address per line. Add a product's health page when the product has moved.
+https://platform-check.sankrav.com/

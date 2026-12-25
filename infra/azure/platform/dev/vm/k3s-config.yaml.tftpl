@@ -1,6 +1,6 @@
 write-kubeconfig-mode: "0600"
 # Explicit, because k3s does not reliably reuse the copy it writes itself.
-token-file: /data/k3s/token
+token-file: /data/${cluster_name}/token
 secrets-encryption: true
 cluster-cidr: ${address_ranges.pods}
 service-cidr: ${address_ranges.services}
