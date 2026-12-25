@@ -89,28 +89,50 @@ deploy_products() {
   fi
 }
 
-# Runs one product's database migration with the image of one commit. The product's release then waits for the mark on its namespace.
-deploy_migration() {
-  local mark=platform.sankrav.com/migrated running last
+# The last commit whose migration succeeded.
+migrated_commit() {
+  kubectl get namespace "$PRODUCT" --output json | jq -r '.metadata.annotations["platform.sankrav.com/migrated"] // empty'
+}
+
+# Runs one of the fixed operations in migrations/PRODUCT.yaml with the image of one commit.
+run_on_database() {
+  local operation=$1 running
   : "${AZURE_TENANT_ID:?}" "${PRODUCT:?}" "${COMMIT:?}" "${IMAGE:?}"
   # Helm would delete a job that still runs.
   running=$(kubectl get jobs --namespace "$PRODUCT-ops" --output json | jq '[.items[] | select(.status.active // 0 > 0)] | length')
   if [[ $running != 0 ]]; then
-    echo "A migration of $PRODUCT still runs. Nothing was changed." >&2
+    echo "Another job of $PRODUCT still runs. Nothing was changed." >&2
     return 1
   fi
-  last=$(kubectl get namespace "$PRODUCT" --output json | jq -r --arg mark "$mark" '.metadata.annotations[$mark] // empty')
+  if ! helm upgrade "migration-$PRODUCT" migration --install --namespace platform --values "migrations/$PRODUCT.yaml" --timeout 35m \
+    --set-string "product=$PRODUCT,tenantId=$AZURE_TENANT_ID,commit=$COMMIT,image=$IMAGE,operation=$operation" > /dev/null; then
+    # This log is public, so the job's own output stays in the cluster.
+    echo "$operation failed. As the owner, run: kubectl logs job/migrate --namespace $PRODUCT-ops" >&2
+    return 1
+  fi
+  echo "$operation succeeded."
+}
+
+# The product's release waits for the mark on its namespace.
+deploy_migration() {
+  local last
+  last=$(migrated_commit)
   if [[ -n $last ]] && ! git merge-base --is-ancestor "$last" "$COMMIT"; then
     echo "The database already has the migration of $last, which is not part of $COMMIT. Nothing was changed." >&2
     return 1
   fi
-  if ! helm upgrade "migration-$PRODUCT" migration --install --namespace platform --values "migrations/$PRODUCT.yaml" \
-    --set-string "product=$PRODUCT,tenantId=$AZURE_TENANT_ID,commit=$COMMIT,image=$IMAGE" --timeout 35m > /dev/null; then
-    # This log is public, so the job's own output stays in the cluster.
-    echo "The migration failed. As the owner, run: kubectl logs job/migrate --namespace $PRODUCT-ops" >&2
+  run_on_database migration
+  kubectl annotate namespace "$PRODUCT" --overwrite "platform.sankrav.com/migrated=$COMMIT"
+}
+
+retire_replicas() {
+  local last
+  last=$(migrated_commit)
+  if [[ $last != "$COMMIT" ]]; then
+    echo "Use the commit of the last migration: ${last:-none yet}. Nothing was changed." >&2
     return 1
   fi
-  kubectl annotate namespace "$PRODUCT" --overwrite "$mark=$COMMIT"
+  run_on_database retire-replicas
 }
 
 case ${1:-} in
@@ -119,8 +141,10 @@ case ${1:-} in
   check) deploy_check ;;
   products) deploy_products ;;
   migration) deploy_migration ;;
+  check-database) run_on_database check-database ;;
+  retire-replicas) retire_replicas ;;
   *)
-    echo "Use: deploy.sh services | rules | check | products | migration" >&2
+    echo "Use: deploy.sh services | rules | check | products | migration | check-database | retire-replicas" >&2
     exit 1
     ;;
 esac

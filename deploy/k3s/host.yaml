@@ -6,8 +6,9 @@ metadata:
 spec:
   replicas: 1
   revisionHistoryLimit: 2
+  # Both copies would record themselves under the fixed name below, so an update stops the old one first.
   strategy:
-    type: RollingUpdate
+    type: Recreate
   selector:
     matchLabels:
       platform.sankrav.com/app: host

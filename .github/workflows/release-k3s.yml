@@ -1,14 +1,18 @@
 name: Release Identity on k3s
 
-# Puts the tested images of one main commit on the cluster, after approval on the "dev-k3s" environment. That environment must never
-# get an Azure identity: this job may only change Identity's own apps. The cluster signs in only this workflow file.
+# Changes Identity's apps on the cluster, after approval on the "dev-k3s" environment. That environment must never get an Azure
+# identity: this job may only change Identity's own apps. The cluster signs in only this workflow file.
 # First run the migration of the same commit with Deploy Platform Dev. To put an earlier version back, start this with its commit.
 on:
   workflow_dispatch:
     inputs:
+      change:
+        description: Worker is started and stopped on its own, because it must never run on two hostings
+        type: choice
+        options: [release, start-worker, stop-worker, stop-all]
+        default: release
       commit:
-        description: Full ID of the main commit whose tested images should run
-        required: true
+        description: With "release" and "start-worker", the full ID of the main commit whose tested images should run
         type: string
 
 permissions:
@@ -50,8 +54,19 @@ jobs:
             exit 1
           fi
 
+      - name: Show the approver what to check first
+        env:
+          CHANGE: ${{ inputs.change }}
+        run: |
+          case "$CHANGE" in
+            start-worker) echo "Approve only if the old Worker has no running copy on Azure Container Apps. See deploy/k3s/README.md." ;;
+            stop-worker) echo "This stops Worker on the cluster. Email and events wait until a Worker runs again." ;;
+            stop-all) echo "This stops all of Identity on the cluster. Approve only if sign-in runs elsewhere." ;;
+          esac >> "$GITHUB_STEP_SUMMARY"
+
       - name: Find the images and show them to the approver
         id: find
+        if: inputs.change == 'release' || inputs.change == 'start-worker'
         run: |
           set -euo pipefail
           build=$(infra/azure/platform/cluster/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
@@ -77,7 +92,7 @@ jobs:
       # The settings belong to the images, so both come from the same commit. The history shows whether its migration ran.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -105,8 +120,9 @@ jobs:
           kubectl config use-context platform
           kubectl auth whoami
 
-      - name: Release the apps
+      - name: Change the apps
         env:
+          CHANGE: ${{ inputs.change }}
           API_URL: ${{ vars.K3S_API_URL }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           IMAGES_BASE64: ${{ needs.prepare.outputs.images }}
@@ -114,4 +130,4 @@ jobs:
           set -euo pipefail
           IMAGES=$(base64 --decode <<< "$IMAGES_BASE64")
           export IMAGES
-          deploy/k3s/release.sh
+          deploy/k3s/release.sh "$CHANGE"

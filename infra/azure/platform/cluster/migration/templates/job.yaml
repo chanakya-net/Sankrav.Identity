@@ -32,7 +32,7 @@ spec:
         - name: migrate
           image: {{ .Values.image }}
           command: {{ toJson .Values.command }}
-          args: {{ toJson .Values.args }}
+          args: {{ include "args" . }}
           env:
             {{- include "env" . | nindent 12 }}
           resources:

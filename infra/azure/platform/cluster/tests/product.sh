@@ -153,13 +153,26 @@ accept "Identity's four apps" release
 accept "their four pods" retry pods_exist identity 4
 as_identity patch deployment/host --patch '{ "spec": { "replicas": 2 } }'
 as_identity patch deployment/admin --patch '{ "spec": { "replicas": 2 } }'
-accept "a new copy of Host and Admin beside the old one" retry pods_exist identity 6
+accept "two more copies during an update" retry pods_exist identity 6
 refuse "the old hosting's workflow in the cluster" no kube auth can-i get deployments --namespace identity --as github:1502371390:dev
 
-helm template migration-identity migration --values migrations/identity.yaml --set-string "product=identity,tenantId=test" \
-  --set-string "commit=$(printf 'a%.0s' {1..40}),image=example.com/identity-migrations@sha256:$(printf '0%.0s' {1..64})" |
-  kube apply --filename -
+operation() {
+  helm template migration-identity migration --values migrations/identity.yaml --set-string "product=identity,tenantId=test,operation=$1" \
+    --set-string "commit=$(printf 'a%.0s' {1..40}),image=example.com/identity-migrations@sha256:$(printf '0%.0s' {1..64})"
+}
+refuse "an operation that is not in the file" "no such operation" operation drop-recreate
+operation migration | kube apply --filename -
 accept "the pod of the migration" retry pods_exist identity-ops 1
+kube delete job migrate --namespace identity-ops
+operation retire-replicas | kube apply --filename -
+accept "the pod that forgets old copies" retry pods_exist identity-ops 1
+other_arguments() {
+  kube get job migrate --namespace identity-ops --output json | jq '{
+    apiVersion: "v1", kind: "Pod", metadata: { name: "test", labels: { "platform.sankrav.com/app": "migrate" } },
+    spec: (.spec.template.spec | .containers[0].args = ["retire-replicas", "identity-host", "stranger"])
+  }' | kube create --dry-run=server --namespace identity-ops --filename -
+}
+refuse "the same pod with other arguments" "reviewed command" other_arguments
 for kind in jobs.batch deployments.apps pods; do
   refuse "Identity's own workflow with $kind of the migration" no kube auth can-i create "$kind" --namespace identity-ops \
     --as github:1502371390:dev-k3s

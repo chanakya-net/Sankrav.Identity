@@ -1,7 +1,7 @@
 # Host, Worker, Admin and Publisher. Their settings are in deploy/k3s, and the migration is in ../migrations/identity.yaml.
 githubUser: github:1502371390:dev-k3s
 limits:
-  # Five pods with 100m each: the four apps, and a new copy during an update.
+  # Six pods with 100m each: the four apps, a new copy of Admin during an update, and one that is still stopping.
   cpuRequests: 600m
   cpuLimits: "3"
   memory: 3Gi
@@ -14,11 +14,12 @@ apps:
     images: [ghcr.io/chanakya-net/sankrav-identity-host]
     address: identity.sankrav.com
     port: 8080
-    internet: [443, 5432]
+    # 4318 is telemetry.
+    internet: [443, 4318, 5432]
     secrets: [otlp-headers]
   worker:
     images: [ghcr.io/chanakya-net/sankrav-identity-worker]
-    internet: [443, 587, 5432]
+    internet: [443, 587, 4318, 5432]
     secrets: [otlp-headers, dotplus-smtp-host, dotplus-smtp-username, dotplus-smtp-password, dotplus-smtp-from-email]
   admin:
     images: [ghcr.io/chanakya-net/sankrav-identity-admin]

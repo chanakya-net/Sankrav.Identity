@@ -1,3 +1,6 @@
+{{- define "args" -}}
+{{- get .Values.operations .Values.operation | required "This product has no such operation" | toJson }}
+{{- end }}
 {{- define "env" -}}
 {{- $azure := dict
   "AZURE_AUTHORITY_HOST" "https://login.microsoftonline.com/"
