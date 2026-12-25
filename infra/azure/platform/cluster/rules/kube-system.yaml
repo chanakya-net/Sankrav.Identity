@@ -1,0 +1,77 @@
+# The cluster's own helpers: its DNS server, the source of "kubectl top" and the jobs with which k3s installs its built-in parts.
+# Everything else in kube-system uses no network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nothing-by-default
+  namespace: kube-system
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Every pod may ask it for names. It asks the cluster API for names inside, and the VM's DNS server for all others.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: names
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: kube-dns
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - port: 53
+        - port: 53
+          protocol: UDP
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.40.0.0/24
+      ports:
+        - port: 6443
+    - ports:
+        - port: 53
+        - port: 53
+          protocol: UDP
+---
+# It reads the usage of all pods from the VM. Only the cluster API on the VM asks for its answers, which needs no rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: usage
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: metrics-server
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.40.0.0/24
+      ports:
+        - port: 6443
+        - port: 10250
+---
+# k3s starts these again when an update brings a new version. The cluster API also serves the files.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: k3s-installs
+  namespace: kube-system
+spec:
+  podSelector:
+    matchExpressions:
+      - key: helmcharts.helm.cattle.io/chart
+        operator: Exists
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.40.0.0/24
+      ports:
+        - port: 6443

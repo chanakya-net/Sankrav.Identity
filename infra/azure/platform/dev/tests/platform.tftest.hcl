@@ -98,7 +98,7 @@ run "vm_files_use_the_documented_names" {
 
   assert {
     condition = alltrue([
-      for path in ["/usr/local/lib/platform/azure.sh", "/usr/local/lib/platform/disk.sh"] :
+      for path in [for name in ["azure", "disk", "files"] : "/usr/local/lib/platform/${name}.sh"] :
       strcontains(local.vm_files["/usr/local/sbin/platform.sh"], "source ${path}")
     ])
     error_message = "platform.sh must load its parts from where cloud-init writes them."

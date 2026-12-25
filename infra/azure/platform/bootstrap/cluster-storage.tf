@@ -45,6 +45,20 @@ resource "azurerm_storage_container" "backup" {
   container_access_type = "private"
 }
 
+# Encrypted copies of the products' files. The key is in the vault, with the cluster's credentials.
+resource "azurerm_storage_container" "files" {
+  name                  = "files"
+  storage_account_id    = azurerm_storage_account.backup.id
+  container_access_type = "private"
+}
+
+# One small file from the VM: how full its disks are and when it last saved. watch-platform.yml reads it.
+resource "azurerm_storage_container" "status" {
+  name                  = "status"
+  storage_account_id    = azurerm_storage_account.backup.id
+  container_access_type = "private"
+}
+
 resource "azurerm_storage_management_policy" "backup" {
   storage_account_id = azurerm_storage_account.backup.id
 

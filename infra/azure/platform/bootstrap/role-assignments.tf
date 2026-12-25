@@ -61,6 +61,13 @@ resource "azurerm_role_assignment" "state" {
   principal_type       = "ServicePrincipal"
 }
 
+resource "azurerm_role_assignment" "watch_status" {
+  scope                = azurerm_storage_container.status.id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.github["plan"].principal_id
+  principal_type       = "ServicePrincipal"
+}
+
 # The storage account refuses account keys, and the Owner role alone cannot read or write blobs.
 resource "azurerm_role_assignment" "owner_state" {
   scope                = azurerm_storage_account.state.id
@@ -109,6 +116,8 @@ locals {
 resource "azurerm_role_assignment" "vm" {
   for_each = {
     backup      = { scope = azurerm_storage_container.backup.id, role = local.vm_blobs_role }
+    files       = { scope = azurerm_storage_container.files.id, role = local.vm_blobs_role }
+    status      = { scope = azurerm_storage_container.status.id, role = local.vm_blobs_role }
     credentials = { scope = "${azurerm_key_vault.platform.id}/secrets/k3s-credentials", role = local.vm_secrets_role }
     kubeconfig  = { scope = "${azurerm_key_vault.platform.id}/secrets/k3s-owner-kubeconfig", role = local.vm_secrets_role }
     oidc        = { scope = azurerm_storage_container.oidc.id, role = local.vm_blobs_role }

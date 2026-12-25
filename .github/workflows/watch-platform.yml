@@ -1,0 +1,51 @@
+name: Watch Platform Dev
+
+# Checks the platform from outside, twice an hour. If something is wrong the run fails, and GitHub emails the person who last changed
+# the schedule. It keeps failing until the problem is solved.
+on:
+  schedule:
+    # Not on the hour, when GitHub is busy and may skip runs.
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  addresses:
+    name: Web addresses and certificates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - run: infra/azure/platform/watch/addresses.sh
+
+  vm:
+    name: Disks and backups
+    # The plan identity can only read, and trusts only main.
+    if: vars.AZURE_PLATFORM_PLAN_CLIENT_ID != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_PLATFORM_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Read the VM's status
+        run: |
+          set -euo pipefail
+          az storage blob download --only-show-errors --auth-mode login --account-name stsankravplatformbak \
+            --container-name status --name platform.json --file "$RUNNER_TEMP/status.json" --output none
+          infra/azure/platform/watch/status.sh "$RUNNER_TEMP/status.json"

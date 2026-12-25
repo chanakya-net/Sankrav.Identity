@@ -51,12 +51,13 @@ upload() {
   [[ $status == 201 ]] || fail "Uploading $url failed: HTTP $status"
 }
 
-# Prints the newest backup, or nothing if Azure confirms that there is none. Anything unexpected in the list stops the script.
+# Prints the newest backup in a container, or nothing if Azure confirms that there is none. Their names are TIME-VERSION.SUFFIX.
+# Anything unexpected in the list stops the script.
 newest_backup() {
-  local status
-  status=$(storage "$work/backups.xml" "$BACKUP_URL?restype=container&comp=list")
+  local url=$1 suffix=$2 status
+  status=$(storage "$work/backups.xml" "$url?restype=container&comp=list")
   [[ $status == 200 ]] || fail "Listing the backups failed: HTTP $status"
-  python3 -I - "$work/backups.xml" << 'PYTHON'
+  python3 -I - "$work/backups.xml" "$suffix" << 'PYTHON'
 import re, sys
 import xml.etree.ElementTree as xml
 
@@ -64,7 +65,7 @@ answer = xml.parse(sys.argv[1]).getroot()
 if answer.tag != "EnumerationResults" or answer.find("Blobs") is None or answer.findtext("NextMarker"):
     sys.exit("Azure did not return a complete list of backups.")
 names = sorted(blob.findtext("Name") or "" for blob in answer.findall("Blobs/Blob"))
-if not all(re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{32}\.db\.gz", name) for name in names):
+if not all(re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{32}\." + re.escape(sys.argv[2]), name) for name in names):
     sys.exit("The backup storage holds a file that is not a backup.")
 print(*names[-1:])
 PYTHON

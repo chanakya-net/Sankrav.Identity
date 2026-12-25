@@ -15,7 +15,8 @@ jwt:
       # One line per approved workflow: repository ID, GitHub environment, workflow file.
       - expression: >-
           [claims.repository_id, claims.environment, claims.workflow_ref] in [
-            ['1502371390', 'dev-platform', 'chanakya-net/Sankrav.Identity/.github/workflows/platform.yml@refs/heads/main']
+            ['1502371390', 'dev-platform', 'chanakya-net/Sankrav.Identity/.github/workflows/platform.yml@refs/heads/main'],
+            ['1502371390', 'dev-k3s', 'chanakya-net/Sankrav.Identity/.github/workflows/release-k3s.yml@refs/heads/main']
           ]
         message: This repository, environment and workflow are not approved.
     claimMappings:

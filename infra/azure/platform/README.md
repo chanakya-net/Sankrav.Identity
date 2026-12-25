@@ -166,14 +166,25 @@ full control from `dev/vm/github-access.yaml`.
 
 - **The issuer is permanent.** `https://stsankravoidcdev.blob.core.windows.net/k3s`, without a slash at the end, goes into the trust
   rule of every app identity. Never rename or delete that storage account, and never delete its files.
-- **The signing key is permanent too.** The VM stops if its key is not the published one. Changing the key needs a change to
-  `platform.sh` first.
+- **The signing key is permanent too,** unless it leaks. The VM stops if its key is not the published one. Only the steps under
+  **If the join token or the owner's login leaks** change it.
 - **Any change in `dev/vm/` replaces the VM,** including a k3s update. The address and data disk stay, and the products are down
   meanwhile. For a k3s update, change the version and checksum in `platform.sh` together.
 - **Ubuntu's security updates** install daily. The VM restarts at 02:30 in India, only when an update needs it.
 - **Every day at 02:00 in India** the VM saves the cluster's keys to the vault and its database to backup storage. Backups are deleted
   after 14 days even if no newer one exists, so copy the last one before leaving the VM off for longer.
-- **The alerts cannot see how full a disk is,** or that a daily save failed.
+- **Every day at 01:45 in India** the VM also encrypts the products' files in `/data/products` and uploads them. The key is in the
+  vault, with the cluster's credentials. The same 14 days apply.
+- **Files that change all the time:** SQLite databases are copied safely while the app runs. An app whose files cannot be copied that
+  way, such as RabbitMQ, must export its own copy into a folder `backup` before 01:45. Then only that folder is backed up. For
+  RabbitMQ that means `rabbitmqctl export_definitions`: users, queues and permissions, but not the waiting messages.
+- **A product's files have a disk of fixed size,** which is a file in `/data/disks`, mounted at `/data/products/PRODUCT`. The VM makes it
+  within a minute after `products` ran, and enlarges it when the size in the product's file grows. It never shrinks one. A product that
+  fills its disk stops only itself. If a disk or folder that existed is missing, its app does not start and the watch workflow fails.
+- **Watch Platform Dev** runs twice an hour on GitHub. It fails when an address does not answer for about a minute, a certificate has
+  fewer than 10 days left, a disk is 80% full, a daily save is missing, a part of the platform on the VM failed, or the VM has reported
+  nothing for an hour. GitHub then emails the person who last changed its schedule, if their settings allow emails about failed
+  workflows. GitHub switches the schedule off after 60 days without any change in the repository.
 
 ## Recover
 
@@ -214,12 +225,51 @@ A backup holds the cluster's database, not the files that apps keep on the data 
 create new login keys, an empty message broker or an empty ledger, and send messages based on them. A restored cluster therefore waits,
 through restarts too, and saves nothing until you release it:
 
-1. Restore each product's files to `/data` and check them against their backup.
+1. Run `platform.sh restore-files`. It brings back the newest backup of the products' files and lists their folders.
 2. Make sure that no other copy of an app is running.
 3. Run `platform.sh release`, wait a minute, then run `platform.sh check`.
 
-While the platform has no products there are no files to restore, so go straight to step 3. Replacing the VM with its original data disk
-needs no release.
+While no product keeps files there is nothing to restore, so go straight to step 3. Replacing the VM with its original data disk needs no
+release.
+
+If only a product's files are lost or wrong, `platform.sh restore-files BACKUP` puts a copy next to the live folder and changes nothing
+else. Leave out `BACKUP` for the newest one. Stop the app before you move files into its folder, then delete the copy. If the product's
+whole disk is gone, first stop its apps and run `kubectl annotate persistentvolume PRODUCT-APP platform.sankrav.com/made-` for each of its
+volumes. The VM then makes an empty disk within a minute.
+
+### If the join token or the owner's login leaks
+
+Either one gives full control of the cluster and of every secret in it. Neither can be cancelled, so the cluster gets new keys on a new
+VM. All products are down meanwhile.
+
+1. **Close the door.** This stops every use from outside, GitHub's too, and the products keep running:
+
+   ```bash
+   az network nsg rule update --resource-group Sankrav-dev-Platform --nsg-name nsg-sankrav-platform-dev \
+     --name web-and-cluster-api --destination-port-ranges 80 443
+   ```
+
+2. **See who used the owner's login.** On the VM, this counts the addresses it came from. Only the VM and you should appear. The records
+   go back about 300 MB, or to the VM's last replacement:
+
+   ```bash
+   jq -r 'select(.user.username == "system:admin") | .sourceIPs[0]' /var/log/k3s-audit*.log | sort | uniq -c
+   ```
+
+   The use of the join token is not recorded, so treat it as used.
+3. **Give up the keys.** Run `platform.sh replace-keys` on the VM. The old cluster stays in `/data/k3s.leaked-TIME`, and the products' files
+   stay where they are. This VM will not start a cluster again.
+4. **Replace the VM.** Start **Deploy Platform Dev** with **Replace the VM** ticked. It opens port 6443 again. Wait for `platform.sh check`.
+5. **Tell GitHub.** Put the new `/data/k3s/server/tls/server-ca.crt` into `K3S_CA_CERT` of every environment that uses it.
+6. **Fill the cluster.** Run **Deploy Platform Dev** with `services`, `check`, `rules`, `products` and `migration`,
+   then each product's release.
+7. **Change every secret that was in the cluster,** in each product's vault and at its provider. New cluster keys do not protect the old
+   ones. If step 2 shows a stranger, also restore the products' files from before that day.
+8. Delete `/data/k3s.leaked-TIME` and `/data/k3s-audit*.log` when you no longer need them, and give your account no access to the old
+   `k3s-credentials` versions. Never restore a cluster backup from before the leak.
+
+Azure reads the new public keys by itself. How long it still accepts the old one is not documented, so for a leak that was used, also
+remove the products' trust rules in Azure for a day.
 
 ## Remove the platform
 
