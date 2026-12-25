@@ -7,8 +7,8 @@ limits:
   memory: 3Gi
 vault:
   url: https://kv-sankrav-id-dev.vault.azure.net/
-  # Fill in "cluster_secrets_client_id" from the output of infra/azure/bootstrap. Until then this file is refused.
-  clientId: ""
+  # The output "cluster_secrets_client_id" of infra/azure/bootstrap.
+  clientId: 7f88dcbd-7bad-4896-9b0a-b577662503bb
 apps:
   host:
     images: [ghcr.io/chanakya-net/sankrav-identity-host]
