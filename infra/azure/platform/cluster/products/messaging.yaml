@@ -1,0 +1,37 @@
+# Admin and Worker. Their settings are in deploy/k3s of the repository Sankrav.Messages. RabbitMQ is the product "broker".
+githubUser: github:1290173233:dev-k3s
+limits:
+  # Admin 160m, also twice during an update, and Worker 100m. The memory is exactly what these three pods may use.
+  cpuRequests: 450m
+  cpuLimits: "3"
+  memory: 3840Mi
+  files: 1Gi
+vault:
+  url: https://kv-sankrav-msg-dev.vault.azure.net/
+  # The output "client_ids" of .tofu/bootstrap/cluster in Sankrav.Messages. While it is empty, "products" refuses to start.
+  clientId: 6d46fc7e-f35f-4885-94b0-94916a11ca1e
+apps:
+  admin:
+    images:
+      - ghcr.io/chanakya-net/sankrav.messages/admin
+      - ghcr.io/chanakya-net/sankrav.messages/webhooks
+      - docker.io/nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    address: messages.sankrav.com
+    # Identity sends its events there.
+    aliases: [messages-receiver.sankrav.com]
+    port: 8080
+    internet: [443, 5432]
+    secrets: [local-tls-cert, local-tls-key, meta-access-token, meta-app-id, meta-phone-id, meta-waba-id, meta-webhook-secret,
+      meta-webhook-verify, sender-digest, workload-cert, workload-key]
+    # The keys that protect sign-ins.
+    files: live
+  worker:
+    images:
+      - ghcr.io/chanakya-net/sankrav.messages/worker
+      - docker.io/nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    internet: [443, 5432]
+    calls: { broker/rabbitmq: [5671] }
+    secrets: [meta-access-token, meta-phone-id, meta-waba-id, rabbitmq-agent-key, rabbitmq-agent-uri, rabbitmq-connection-string,
+      sender-digest]
+    # The keys that protect stored messages.
+    files: live

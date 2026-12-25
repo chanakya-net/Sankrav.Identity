@@ -1,0 +1,15 @@
+# Same settings as the job "migrate" in .tofu/envs/dev/messaging/database.tf of Sankrav.Messages.
+repository: chanakya-net/Sankrav.Messages
+clientId: bfbbf741-99bc-4f47-b3b6-470f5d8109c7
+command: [/app/migrate]
+operations:
+  # Applies what is missing. Without anything missing it only proves that the namespace reaches the database and may sign in.
+  migration: [--no-color]
+env:
+  Database__Database: sankrav_messaging
+  Database__Host: psql-sankrav-common-dev.postgres.database.azure.com
+  Database__ManagedIdentityClientId: bfbbf741-99bc-4f47-b3b6-470f5d8109c7
+  Database__MaxPoolSize: "2"
+  Database__Port: "5432"
+  Database__UseEntraAuth: "true"
+  Database__Username: messaging_migrator

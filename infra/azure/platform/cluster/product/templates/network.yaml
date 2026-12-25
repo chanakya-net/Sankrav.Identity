@@ -28,7 +28,8 @@ spec:
         - port: 53
           protocol: UDP
 {{- range $app, $settings := .Values.apps }}
-{{- if $settings.address }}
+{{- /* An app with "callers" has an address only for its certificate, so Traefik must not reach it. */ -}}
+{{- if and $settings.address (not $settings.callers) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -49,14 +50,15 @@ spec:
         - port: {{ $settings.port }}
 {{- end }}
 {{- range $caller, $ports := $settings.callers }}
-{{- if not (hasKey $.Values.apps $caller) }}
+{{- $other := contains "/" $caller }}
+{{- if not (or $other (hasKey $.Values.apps $caller)) }}
 {{- fail (printf "%s lists the caller %s, which is not an app of this product" $app $caller) }}
 {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ $app }}-from-{{ $caller }}
+  name: {{ $app }}-from-{{ replace "/" "-" $caller }}
   namespace: {{ $.Values.name }}
 spec:
   podSelector:
@@ -67,11 +69,17 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              platform.sankrav.com/app: {{ $caller }}
+              platform.sankrav.com/app: {{ base $caller }}
+          {{- if $other }}
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ dir $caller }}
+          {{- end }}
       ports:
         {{- range $ports }}
         - port: {{ . }}
         {{- end }}
+{{- if not $other }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -88,6 +96,33 @@ spec:
         - podSelector:
             matchLabels:
               platform.sankrav.com/app: {{ $app }}
+      ports:
+        {{- range $ports }}
+        - port: {{ . }}
+        {{- end }}
+{{- end }}
+{{- end }}
+{{- range $callee, $ports := $settings.calls }}
+---
+# The other product must list this app in "callers" too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $app }}-to-{{ replace "/" "-" $callee }}
+  namespace: {{ $.Values.name }}
+spec:
+  podSelector:
+    matchLabels:
+      platform.sankrav.com/app: {{ $app }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              platform.sankrav.com/app: {{ base $callee }}
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ dir $callee }}
       ports:
         {{- range $ports }}
         - port: {{ . }}

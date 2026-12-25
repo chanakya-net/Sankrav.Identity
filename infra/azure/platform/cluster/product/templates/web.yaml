@@ -3,13 +3,16 @@
 {{- range $app, $settings := .Values.apps }}
 {{- if $settings.callers }}
 ---
-# Only for the callers inside the product, as http://{{ $app }}:PORT.
+# Only for the callers, as http://{{ $app }}:PORT, or with the app's own encryption.
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ $app }}
   namespace: {{ $.Values.name }}
 spec:
+  {{- with $settings.clusterIP }}
+  clusterIP: {{ . }}
+  {{- end }}
   selector:
     platform.sankrav.com/app: {{ $app }}
   ports:
@@ -26,6 +29,7 @@ spec:
 {{- $addresses := prepend (default list $settings.aliases) $settings.address }}
 {{- $name := printf "%s-%s" $.Values.name $app }}
 {{- $certificate := ternary (printf "%s-certificate" $app) $name (default false $settings.passthrough) }}
+{{- if not $settings.callers }}
 ---
 apiVersion: v1
 kind: Service
@@ -37,6 +41,7 @@ spec:
     platform.sankrav.com/app: {{ $app }}
   ports:
     - port: {{ $settings.port }}
+{{- end }}
 {{- if not $settings.passthrough }}
 ---
 # Leads to the Service above, because a route can only name a Service in its own namespace.
