@@ -240,8 +240,9 @@ Do this once, in this order. It changes nothing for users. The move itself is in
 7. Set the repository variable `K3S_RELEASES` to `on`.
 
 GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in
-`dev/vm/github-authentication.yaml`. Signing in alone allows nothing: each user also needs a role in the cluster. The platform workflow gets
-full control from `dev/vm/github-access.yaml`.
+`dev/vm/github-authentication.yaml`: the platform's own, and `release-k3s.yml` in any repository of the owner. Signing in alone allows
+nothing: each user also needs a role in the cluster. A product gets one for its own namespace from `cluster/products/`, by its repository
+ID, and the platform workflow gets full control from `dev/vm/github-access.yaml`.
 
 ## Good to know
 
