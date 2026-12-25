@@ -14,66 +14,45 @@ readonly room_for_system=$((2 * 1024 ** 3))
 
 # Writes the names of all file backups, oldest first.
 list_file_backups() {
-  list_blobs "$FILES_URL" '[a-z0-9-]+/\d{8}T\d{6}Z-\d+[MG]i-[0-9a-f]{32}\.tar\.gz\.age' > "$work/file-backups"
+  list_blobs "$FILES_URL" '[a-z0-9-]+/\d{8}T\d{6}Z-[1-9]\d*Gi-[0-9a-f]{32}\.tar\.gz\.age' > "$work/file-backups"
 }
 
 save_files() {
-  local failed="" product status version=""
   if [[ -e $on_hold ]]; then
     echo "The cluster is on hold, so no files were saved."
     return
   fi
   mountpoint --quiet /data || fail "The data disk is not mounted."
-  require_known_files
-  if [[ -s $work/volumes ]]; then
+  list_volumes
+  require_known_products
+  if ((${#listed_products[@]} > 0)); then
     [[ -e $files_key ]] || age-keygen -o "$files_key" 2> /dev/null
-    version=$(save_secret files-key "$files_key")
+    save_secret files-key "$files_key" > "$work/files-key-version"
   fi
-
-  while read -r product; do
-    # One product must not stop the backup of the others. Not part of a condition, because bash would then ignore errors inside.
-    set +e
-    (
-      set -e
-      save_product "$product" "$version"
-    )
-    status=$?
-    set -e
-    ((status == 0)) || failed+=" $product"
-  done < <(cut -f1 "$work/volumes" | uniq)
-  [[ -z $failed ]] || fail "The files of these products were not saved:$failed"
+  for_each_product save_product "${listed_products[@]}"
   touch "$last_file_save"
   echo "Saved the files of every product."
 }
 
 # The volumes say what must be there. A disk or a backup without a volume means that something was lost.
-require_known_files() {
-  local image product
-  list_volumes
+require_known_products() {
+  local product
   list_file_backups
-  for image in "$disks"/*.img; do
-    [[ -e $image ]] || continue
-    require_volume "$(basename "$image" .img)"
-  done
   while read -r product; do
-    require_volume "$product"
-  done < <(cut -d/ -f1 "$work/file-backups" | uniq)
-}
-
-require_volume() {
-  grep -q "^$1"$'\t' "$work/volumes" || fail "$1 has a disk or a backup, but no volume. Run the platform workflow with products."
+    [[ -n $(volumes_of "$product") ]] || fail "$product has a disk or a backup, but no volume. Run the platform workflow with products."
+  done < <(list_disks; cut -d/ -f1 "$work/file-backups" | uniq)
 }
 
 save_product() {
-  local product=$1 version=$2 app apps=() copy name size volumes
+  local product=$1 app apps=() copy name
   local target=$work/copy archive=$work/files.age
   require_mounted_disk "$product"
-  volumes=$(grep "^$product"$'\t' "$work/volumes")
+  require_listed_size "$product"
+  require_no_unlisted_folder "$product"
   while read -r _ app _ copy _; do
     require_folder "$product" "$app"
     apps+=("$app:$copy")
-  done <<< "$volumes"
-  size=$(awk 'NR == 1 { print $3 }' <<< "$volumes")
+  done < <(volumes_of "$product")
 
   rm -rf "$target" "$archive"
   mkdir "$target"
@@ -82,11 +61,12 @@ save_product() {
   for app in "${apps[@]}"; do
     [[ -d $target/${app%%:*} ]] || fail "The backup of $product misses ${app%%:*}."
   done
-  tar -C "$target" --numeric-owner -cz . | age --encrypt --recipient "$(age-keygen -y "$files_key")" -o "$archive"
+  # A file can be larger than the room that it uses. "sparse" keeps it so, or it might not fit when it is restored.
+  tar -C "$target" --sparse --numeric-owner -cz . | age --encrypt --recipient "$(age-keygen -y "$files_key")" -o "$archive"
   confirm_archive "$archive" "$files_key" "$target"
   (($(stat --format %s "$archive") <= largest_backup)) || fail "The backup of $product is too large for one upload."
 
-  name=$product/$(date -u +%Y%m%dT%H%M%SZ)-$size-$version.tar.gz.age
+  name=$product/$(date -u +%Y%m%dT%H%M%SZ)-$(listed_size "$product")-$(< "$work/files-key-version").tar.gz.age
   upload "$archive" "$FILES_URL/$name" application/octet-stream
   rm -rf "$target" "$archive"
   echo "Saved $name."
@@ -126,7 +106,7 @@ restore_files() {
   image=$disks/$product.img
   mountpoint --quiet /data || fail "The data disk is not mounted."
   [[ ! -e $image ]] || fail "$image exists. Set it aside first. See the README."
-  ! mountpoint --quiet "$products/$product" || fail "$products/$product is still mounted. Unmount it first."
+  require_free_folder "$product"
 
   list_file_backups
   if [[ -z $backup ]]; then
@@ -135,9 +115,10 @@ restore_files() {
   if [[ $backup != "$product"/* ]] || ! grep -qxF "$backup" "$work/file-backups"; then
     fail "There is no backup $backup of $product."
   fi
-  [[ $backup =~ -([0-9]+[MG]i)-([0-9a-f]{32})\.tar\.gz\.age$ ]]
+  [[ $backup =~ -([0-9]+Gi)-([0-9a-f]{32})\.tar\.gz\.age$ ]]
   size=$(numfmt --from=iec-i "${BASH_REMATCH[1]}")
   version=${BASH_REMATCH[2]}
+  remove_unfinished_disks
   require_room "$image" "$size"
   read_secret "files-key/$version" "$work/files-key"
   [[ -e $work/files-key ]] || fail "The vault does not have the key for $backup."
@@ -152,12 +133,9 @@ restore_files() {
 
 unpack_on_new_disk() {
   local image=$1 size=$2
-  if mountpoint --quiet "$restore_mount"; then
-    umount "$restore_mount"
-  fi
   make_disk_image "$image.new" "$size"
   mkdir -p "$restore_mount"
-  mount -o loop,nodev,nosuid "$image.new" "$restore_mount"
+  mount -o "$disk_options" "$image.new" "$restore_mount"
   rmdir "$restore_mount/lost+found"
   age --decrypt --identity "$work/files-key" "$work/files.age" |
     tar -xzp --same-owner --numeric-owner -C "$restore_mount"
@@ -165,15 +143,29 @@ unpack_on_new_disk() {
   sync --file-system "$restore_mount"
   umount "$restore_mount"
   reserve_room "$image.new"
+  # The folders are compared with the cluster's list before any app gets a new one.
+  touch "${image%.img}.restored"
   mv "$image.new" "$image"
   sync --file-system "$disks"
 }
 
-# Before a restored cluster starts, every product with a backup needs its files.
-require_restored_files() {
+# Before a restored cluster starts, the disks must hold exactly the folders that the owner names, as PRODUCT/APP.
+require_approved_files() {
   local product
-  list_file_backups
+  mount_product_disks
   while read -r product; do
     require_mounted_disk "$product"
+    folders_of "$product" | sed "s|^|$product/|"
+  done < <(list_disks) > "$work/found"
+  printf '%s\n' "$@" | sed '/^$/d' | sort > "$work/named"
+  sort -o "$work/found" "$work/found"
+  if ! diff "$work/named" "$work/found" > "$work/difference"; then
+    sed -n -e 's/^</Named, but not on a disk:/p' -e 's/^>/On a disk, but not named:/p' "$work/difference" >&2
+    fail "Nothing was started. See After a restore in the README."
+  fi
+
+  list_file_backups
+  while read -r product; do
+    [[ -e $disks/$product.img ]] || fail "There is a backup of the files of $product, but no disk. Restore its files."
   done < <(cut -d/ -f1 "$work/file-backups" | uniq)
 }

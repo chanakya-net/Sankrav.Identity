@@ -25,4 +25,7 @@ spec:
         {{- if $settings.passthrough }}
         - {{ $app }}-certificate
         {{- end }}
+      {{- if $settings.files }}
+      volumeClaims: [{{ $app }}]
+      {{- end }}
     {{- end }}

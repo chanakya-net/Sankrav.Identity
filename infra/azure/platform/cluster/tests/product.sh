@@ -40,7 +40,14 @@ render shop tests/product-shop.yaml | kube apply --filename -
 render other tests/product-shop.yaml --set apps.web.address=other.sankrav.com --set githubUser=github:2:dev | kube apply --filename -
 render identity products/identity.yaml --set vault.clientId=test | kube apply --filename -
 refuse "a misspelled setting" "additional properties" render shop tests/product-shop.yaml --set apps.web.adress=shop.sankrav.com
-refuse "files, because their size has no limit yet" "additional properties" render shop tests/product-shop.yaml --set apps.web.files=1Gi
+refuse "files without saying how they are copied" "must be one of" render shop tests/product-shop.yaml --set apps.web.files=true \
+  --set limits.files=1Gi
+refuse "a disk size that is not in whole Gi" "does not match pattern" render shop tests/product-shop.yaml --set apps.web.files=live \
+  --set limits.files=500Mi
+refuse "files without a size for the product's disk" "limits.files is missing" render shop tests/product-shop.yaml --set apps.web.files=live
+render shop tests/product-shop.yaml --set apps.web.files=live --set limits.files=1Gi | kube apply --filename -
+accept "the app's own folder on the product's disk" kube wait persistentvolumeclaim/web --namespace shop \
+  --for=jsonpath='{.spec.volumeName}'=shop-web --timeout=1m
 refuse "a product without the identity that reads its vault" "clientId" render shop tests/product-shop.yaml --set vault.clientId=
 
 accept "the certificate that an app keeps itself" kube get certificate/door-certificate --namespace shop

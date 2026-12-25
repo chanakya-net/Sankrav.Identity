@@ -6,7 +6,8 @@
 #   prepare-folders  Every minute: makes the disks and folders for the files of new products.
 #   status       Every 15 minutes: writes how full the disks are, when the last save worked and what does not run, for watch-platform.yml.
 #   check        For the owner: confirms that the last start and save worked.
-#   release      For the owner: starts a cluster that was restored from a backup, once the apps' files are back too.
+#   release [PRODUCT/APP...]  For the owner: starts a cluster that was restored from a backup, once the named apps' files are back too.
+#   set-aside PRODUCT  For the owner: takes a product's disk away, so that its files can be restored.
 #   restore-files PRODUCT [BACKUP]  For the owner: brings a product's files back from its newest backup, or from the given one.
 #   start-empty  For the owner: continues with the cluster's keys but without its contents, when no backup exists.
 #
@@ -234,7 +235,14 @@ setup() {
   fi
 
   check_state
-  mount_product_disks
+  # A damaged disk stops only its own product: its folder is missing, so its apps wait, and platform-folders.service reports it. Not part
+  # of a condition, because bash would then ignore errors inside.
+  set +e
+  (
+    set -e
+    mount_product_disks
+  )
+  set -e
   systemctl start k3s.service
   rm -f "$no_database_yet"
   k3s kubectl apply -f /etc/platform/github-access.yaml
@@ -296,7 +304,7 @@ check() {
 
 release() {
   [[ -e $on_hold ]] || fail "The cluster is not on hold."
-  require_restored_files
+  require_approved_files "$@"
   rm "$on_hold"
   systemctl restart --no-block platform-setup.service
 }
@@ -374,7 +382,8 @@ case ${1:-} in
   prepare-folders) prepare_folders ;;
   restore-files) restore_files "${2:-}" "${3:-}" ;;
   check) check ;;
-  release) release ;;
+  release) release "${@:2}" ;;
+  set-aside) set_aside "${2:-}" ;;
   start-empty) start_empty ;;
   *) fail "Use one of the commands at the top of this file." ;;
 esac

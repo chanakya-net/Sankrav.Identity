@@ -172,8 +172,14 @@ network rules, web addresses and a permission for the product's own workflow. Fo
 | `passthrough` | The app ends the encryption itself and is the only one that may open its certificate. Its route is in `services/traefik.yaml` |
 | `internet` | The ports that it may reach on the internet. 443 includes the other products. Without this it reaches nothing |
 | `secrets` | Names in the product's vault. They become a Secret with the app's name |
+| `files` | It gets the folder `/data/products/PRODUCT/APP` as a volume claim with the app's name. The value says how the daily backup copies it: `live` or `export` |
 
-An app cannot keep files yet, because nothing would limit their size.
+With `limits.files`, such as `5Gi`, the product gets its own disk of that size. It can grow later. A smaller size is refused by the VM, and
+the daily save fails until it is corrected. To remove an app with files, also delete its volume and its folder on the disk.
+
+- `live` is for ordinary files and SQLite databases. The backup copies them while the app runs.
+- `export` is for an app whose files cannot be copied while it runs, such as RabbitMQ. Before 01:45 in India it must write a complete copy of
+  its data every day, then rename that folder to `backup/YYYYMMDDTHHMMSSZ` (UTC), and delete older ones. Only the newest one is backed up.
 
 The product's workflow may only change its Deployments, Jobs and ConfigMaps. Whoever approves a release of a product can therefore use
 everything that the product's ordinary apps can use, but not the migration and no other product.
@@ -249,13 +255,14 @@ full control from `dev/vm/github-access.yaml`.
 - **Every day at 02:00 in India** the VM saves the cluster's keys to the vault and its database to backup storage. Backups are deleted
   after 14 days even if no newer one exists, so copy the last one before leaving the VM off for longer.
 - **Every day at 01:45 in India** it also saves the files of the products, encrypted, one archive for each product. The key is in the
-  vault as `files-key`. The save fails if a disk or folder that a product should have is missing, and it leaves older backups alone. One archive may
-  have at most 4,900 MB after compression.
+  vault as `files-key`. The save fails unless each disk holds exactly the folders and has the size that the cluster
+  lists, and it leaves older backups alone. One archive may have at most 4,900 MB after compression.
 - **A product's files are on its own disk,** `/data/disks/PRODUCT.img`, mounted at `/data/products/PRODUCT`. The VM makes it within a minute
   after `products` has run, and never makes it a second time. Until its disk is there, the product's apps wait.
 - **Watch Platform Dev** runs twice an hour on GitHub. It fails when an address does not answer for about a minute, a certificate has
-  fewer than 10 days left, a disk is 80% full, also one of a product, a daily save is missing, a part of the platform on the VM does not run, or the VM has
-  reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can fail once.
+  fewer than 10 days left, a disk is 80% full, also one of a product, a daily save is missing, a part of the platform on the VM does not
+  run, or the VM has reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can
+  fail once.
 - **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
   email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, until
   the first 12 runs are done.
@@ -302,10 +309,15 @@ A backup holds the cluster's database, not the files that apps keep on the data 
 create new login keys, an empty message broker or an empty ledger, and send messages based on them. A restored cluster therefore waits,
 through restarts too, and saves nothing until you release it:
 
-1. Follow **Restore a product's files** for each product that has some. A product without a backup has none.
+1. If the disks of the products are still on the data disk, keep them: they are newer than any backup. Follow **Restore a product's files**
+   only for a product whose disk is missing or damaged. If a product has files but no backup, find out why before you go on.
 2. Make sure that no other copy of an app is running. For Identity, that is Worker on Container Apps: see the commands for the old side in
    `deploy/k3s/README.md`.
-3. Run `platform.sh release`, wait a minute, then run `platform.sh check`. It refuses while a product has a backup of files but no disk.
+3. Run `platform.sh release` and name every app that has `files` in `cluster/products/`, such as
+   `platform.sh release messaging/rabbitmq messaging/web`. It starts nothing if the disks hold other folders than these, or if a product has
+   a backup of files but no disk. If an app has really never kept files, leave it out. Without any such app, run it without names.
+4. Wait a minute, then run `platform.sh check`. If the restored cluster is older than a product, run **Deploy Platform Dev** with
+   `products`. Until then `platform-folders.service` fails, because it finds folders that the cluster does not list.
 
 Replacing the VM with its original data disk needs no release.
 
@@ -315,18 +327,19 @@ This replaces all files of one product with those of a backup. Everything that t
 
 1. If the cluster runs, stop the product's apps: `kubectl scale deployment --all --replicas=0 --namespace PRODUCT`. Wait until its pods are
    gone.
-2. If the product still has a disk, set it aside on the VM. It keeps its room until you delete it:
-
-   ```bash
-   umount /data/products/PRODUCT
-   mv /data/disks/PRODUCT.img "/data/disks/PRODUCT.set-aside-$(date -u +%Y%m%dT%H%M%SZ)"
-   ```
-
+2. If the product still has a disk, run `platform.sh set-aside PRODUCT`. It refuses while an app uses the disk. The disk keeps its room as
+   `/data/disks/PRODUCT.set-aside-TIME` until you delete it.
 3. Run `platform.sh restore-files PRODUCT`. It takes the newest backup and makes a disk of the same size. For an older backup, add its name
-   from the container `files`, such as `PRODUCT/20270101T201500Z-5Gi-VERSION.tar.gz.age`. If it fails, nothing was changed. If the data disk
-   has no room for both, copy the disk that you set aside to another place, delete it, and run the command again.
-4. For an app with `export`, such as RabbitMQ, only its export came back. Import it as that app describes, before the app starts.
+   from the container `files`, such as `PRODUCT/20270101T201500Z-5Gi-VERSION.tar.gz.age`. If it fails, run it again: it removes what the
+   first attempt left. If it then says that the disk exists, the first attempt had finished. If the data disk has no room for both, copy the
+   disk that you set aside to another place, delete it, and run the command again.
+4. For an app with `export`, such as RabbitMQ, only its export came back. Import it as that app describes, before the app starts. Rehearse
+   this before the app moves here, because the platform cannot tell whether an export is complete.
 5. Release the product again, which starts its apps, and check them. Then delete the disk that you set aside.
+
+If the backup is older than one of the product's apps, that app's folder is missing. No empty one is made, because the app would start
+without its data: `platform-folders.service` fails, and the product's new apps wait. If that app may really start empty, make its folder
+yourself: `install -d -m 755 /data/products/PRODUCT/APP`.
 
 To remove a product with files for good, delete its volumes in the cluster, its disk, and its backups in the container `files`. While one of
 them is left, the daily save fails, because it cannot tell a removed product from a lost one.
@@ -335,7 +348,8 @@ them is left, the daily save fails, because it cannot tell a removed product fro
 
 Either one gives full control of the cluster, of every secret in it, and possibly of the VM. k3s cannot cancel them, so treat the leak as
 used, whatever the logs say. The cluster gets a new name, and with it new keys, secrets, backups and a new issuer. Azure has never read
-keys at the new address, so a stolen key is worth nothing there. All products are down until step 9. The owner does every step.
+keys at the new address, so a stolen key is worth nothing there. All products are down until step 9, and those with files until
+step 10. The owner does every step.
 
 Use Bash. If a command fails, stop and solve that before the next step. If you continue later, repeat the checks of steps 1 and 2 first.
 Until step 6, nobody may start **Deploy Platform Dev** or approve a product release. Cancel the ones that wait for approval.
@@ -395,7 +409,8 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
 4. **Wait until the logins that Azure already gave out have ended, then change every secret that was in the cluster.** Such a login can
    work for a day after step 2, and could read a new secret too. To go on sooner, first remove the permissions of the identities from
    step 2 on the products' vaults and databases, and check that none is left. Until the day is over, do not trust the platform's status
-   report or the `acme.sankrav.com` zone. Change each secret at its provider and in the product's vault.
+   report or the `acme.sankrav.com` zone. Change each secret at its provider and in the product's vault. If a product has files, always
+   wait the whole day: the old VM could still change their backups and read their key.
 5. **Give the cluster a new name.** In one reviewed pull request, change the default of `cluster_name` to `k3s-2` in
    `bootstrap/variables.tf` and `dev/variables.tf`, and the issuer in the tests and in each product's trust rules. `git grep` finds them:
    `git grep -n 'windows.net/k3s'`.
@@ -418,8 +433,27 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
 8. **Tell GitHub and the products.** Put the new `/data/k3s-2/server/tls/server-ca.crt` into `K3S_CA_CERT` of every environment that uses
    it. Then apply each product's own trust rules.
 9. **Fill the cluster.** Run **Deploy Platform Dev** with `services`, `check` and `rules`, and everything after them, as on the first day.
-   Products with files wait until you restore them. Choose a backup from before the leak and name it, because later ones may have been
-   changed: `platform.sh restore-files PRODUCT BACKUP`. The new cluster makes a new key for its own backups.
+   Products with files wait until you restore them, as in the next step. The new cluster makes a new key for its own backups.
+10. **Restore the products' files from before the leak.** The old VM could write over a backup without changing its name, so only the time
+    that Azure recorded counts. Give yourself "Storage Blob Data Contributor" on `stsankravplatformbak` for this. For each product:
+
+    ```bash
+    files=(--auth-mode login --account-name stsankravplatformbak)
+    az storage blob list "${files[@]}" --container-name files --prefix PRODUCT/ --include sd \
+      --query "[].{name:name, changed:properties.lastModified, snapshot:snapshot, deleted:deleted}" -o table
+    ```
+
+    Take the newest backup without a snapshot whose `changed` is before the earliest time at which the leak can have happened. Run
+    `platform.sh restore-files PRODUCT BACKUP` with its name. If all of them changed later, Azure keeps what was written over for seven
+    days, as a deleted snapshot with its own `changed`. Bring a good one back under its name:
+
+    ```bash
+    az storage blob undelete "${files[@]}" --container-name files --name BACKUP
+    az storage blob copy start "${files[@]}" --source-container files --source-blob BACKUP --source-snapshot SNAPSHOT \
+      --destination-container files --destination-blob BACKUP
+    ```
+
+    If there is no backup from before the leak, stop: nothing proves that the files are good. Remove your permission afterwards.
 
 From then on, read `k3s-2` wherever this file says `k3s` in a folder, secret, container or issuer. Never use a backup or secret of the old
 cluster again, except such a backup of files.
