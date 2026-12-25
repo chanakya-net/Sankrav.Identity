@@ -1,7 +1,8 @@
 # Same settings as the jobs in infra/azure/envs/dev/jobs.tf. A workflow can choose an operation, but never its arguments.
 repository: chanakya-net/Sankrav.Identity
 clientId: d611e75b-ad87-42e5-b5b4-85f3a52af329
-command: [dotnet, Sankrav.Identity.Migrations.dll]
+# The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.
+command: [/bin/sh, -c, 'sleep 2 && exec "$@"', sh, dotnet, Sankrav.Identity.Migrations.dll]
 operations:
   migration: [deploy]
   # Reads the switches and changes nothing. It proves that the namespace reaches the database and may sign in.

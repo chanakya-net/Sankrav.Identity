@@ -1,7 +1,8 @@
 # Same settings as the job in infra/azure/envs/dev/migrate.tf of Sankrav.Garage.
 repository: chanakya-net/Sankrav.Garage
 clientId: 1f9cc9d8-e002-44c3-b2a8-d31671312891
-command: [/app/apply-dev-migration.sh]
+# The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.
+command: [/bin/sh, -c, 'sleep 2 && exec "$@"', sh, /app/apply-dev-migration.sh]
 operations:
   # Migrates, then resets and checks what the API's login may do.
   migration: [migrate]
