@@ -1,0 +1,8 @@
+[Unit]
+Description=Make the folders for the products' files
+# Only while the cluster runs normally, never while a restored cluster waits for the owner.
+ConditionPathExists=/run/platform-setup-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/platform.sh prepare-folders

@@ -47,16 +47,22 @@ save_secret() {
 
 upload() {
   local file=$1 url=$2 type=$3 status
-  status=$(storage "$work/answer" -X PUT -H 'x-ms-blob-type: BlockBlob' -H "Content-Type: $type" --data-binary "@$file" "$url")
+  status=$(storage "$work/answer" -X PUT -H 'x-ms-blob-type: BlockBlob' -H "Content-Type: $type" --upload-file "$file" "$url")
   [[ $status == 201 ]] || fail "Uploading $url failed: HTTP $status"
 }
 
-# Prints the newest backup, or nothing if Azure confirms that there is none. Anything unexpected in the list stops the script.
+# Prints the newest backup of the cluster, or nothing if Azure confirms that there is none.
 newest_backup() {
-  local status
-  status=$(storage "$work/backups.xml" "$BACKUP_URL?restype=container&comp=list")
+  list_blobs "$BACKUP_URL" '\d{8}T\d{6}Z-[0-9a-f]{32}\.db\.gz' > "$work/backups"
+  tail -n 1 "$work/backups"
+}
+
+# Prints the sorted names in a container. A name that does not match the pattern, or anything else unexpected, stops the script.
+list_blobs() {
+  local url=$1 pattern=$2 status
+  status=$(storage "$work/list.xml" "$url?restype=container&comp=list")
   [[ $status == 200 ]] || fail "Listing the backups failed: HTTP $status"
-  python3 -I - "$work/backups.xml" << 'PYTHON'
+  python3 -I - "$work/list.xml" "$pattern" << 'PYTHON'
 import re, sys
 import xml.etree.ElementTree as xml
 
@@ -64,8 +70,9 @@ answer = xml.parse(sys.argv[1]).getroot()
 if answer.tag != "EnumerationResults" or answer.find("Blobs") is None or answer.findtext("NextMarker"):
     sys.exit("Azure did not return a complete list of backups.")
 names = sorted(blob.findtext("Name") or "" for blob in answer.findall("Blobs/Blob"))
-if not all(re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{32}\.db\.gz", name) for name in names):
+if not all(re.fullmatch(sys.argv[2], name) for name in names):
     sys.exit("The backup storage holds a file that is not a backup.")
-print(*names[-1:])
+for name in names:
+    print(name)
 PYTHON
 }

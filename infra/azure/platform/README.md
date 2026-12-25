@@ -173,8 +173,13 @@ full control from `dev/vm/github-access.yaml`.
 - **Ubuntu's security updates** install daily. The VM restarts at 02:30 in India, only when an update needs it.
 - **Every day at 02:00 in India** the VM saves the cluster's keys to the vault and its database to backup storage. Backups are deleted
   after 14 days even if no newer one exists, so copy the last one before leaving the VM off for longer.
+- **Every day at 01:45 in India** it also saves the files of the products, encrypted, one archive for each product. The key is in the
+  vault as `files-key`. The save fails if a disk or folder that a product should have is missing, and it leaves older backups alone. One archive may
+  have at most 4,900 MB after compression.
+- **A product's files are on its own disk,** `/data/disks/PRODUCT.img`, mounted at `/data/products/PRODUCT`. The VM makes it within a minute
+  after `products` has run, and never makes it a second time. Until its disk is there, the product's apps wait.
 - **Watch Platform Dev** runs twice an hour on GitHub. It fails when an address does not answer for about a minute, a certificate has
-  fewer than 10 days left, a disk is 80% full, the daily save is missing, a part of the platform on the VM does not run, or the VM has
+  fewer than 10 days left, a disk is 80% full, also one of a product, a daily save is missing, a part of the platform on the VM does not run, or the VM has
   reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can fail once.
 - **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
   email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, which proves that it
@@ -194,6 +199,7 @@ Commands that start with `platform.sh` run on the VM, with `az vm run-command in
 | `k3s-credentials` is missing from the vault | `az keyvault secret recover --vault-name kv-sankrav-platform-dev --name k3s-credentials` |
 | There are keys but no backup | Find a copy of a backup and upload it under its old name. To give up the cluster's contents instead, run `platform.sh start-empty` |
 | The database on the data disk is missing or damaged | Follow **Set a damaged cluster aside**, then **After a restore** |
+| A product's disk is missing or damaged, or its files are wrong | Follow **Restore a product's files** |
 | The public keys are missing but the sign-in document is there | Give yourself "Storage Blob Data Contributor" on `stsankravoidcdev`, then `az storage blob undelete --auth-mode login --account-name stsankravoidcdev --container-name k3s --name openid/v1/jwks`. Possible for 30 days |
 
 Until the cause is gone, the VM tries again every 30 seconds and changes nothing in the vault, the backups or the public keys. Never
@@ -221,12 +227,33 @@ A backup holds the cluster's database, not the files that apps keep on the data 
 create new login keys, an empty message broker or an empty ledger, and send messages based on them. A restored cluster therefore waits,
 through restarts too, and saves nothing until you release it:
 
-1. Restore each product's files to `/data` and check them against their backup.
+1. Follow **Restore a product's files** for each product that has some. A product without a backup has none.
 2. Make sure that no other copy of an app is running.
-3. Run `platform.sh release`, wait a minute, then run `platform.sh check`.
+3. Run `platform.sh release`, wait a minute, then run `platform.sh check`. It refuses while a product has a backup of files but no disk.
 
-While the platform has no products there are no files to restore, so go straight to step 3. Replacing the VM with its original data disk
-needs no release.
+Replacing the VM with its original data disk needs no release.
+
+### Restore a product's files
+
+This replaces all files of one product with those of a backup. Everything that the product stored after that backup is lost.
+
+1. If the cluster runs, stop the product's apps: `kubectl scale deployment --all --replicas=0 --namespace PRODUCT`. Wait until its pods are
+   gone.
+2. If the product still has a disk, set it aside on the VM. It keeps its room until you delete it:
+
+   ```bash
+   umount /data/products/PRODUCT
+   mv /data/disks/PRODUCT.img "/data/disks/PRODUCT.set-aside-$(date -u +%Y%m%dT%H%M%SZ)"
+   ```
+
+3. Run `platform.sh restore-files PRODUCT`. It takes the newest backup and makes a disk of the same size. For an older backup, add its name
+   from the container `files`, such as `PRODUCT/20270101T201500Z-5Gi-VERSION.tar.gz.age`. If it fails, nothing was changed. If the data disk
+   has no room for both, copy the disk that you set aside to another place, delete it, and run the command again.
+4. For an app with `export`, such as RabbitMQ, only its export came back. Import it as that app describes, before the app starts.
+5. Release the product again, which starts its apps, and check them. Then delete the disk that you set aside.
+
+To remove a product with files for good, delete its volumes in the cluster, its disk, and its backups in the container `files`. While one of
+them is left, the daily save fails, because it cannot tell a removed product from a lost one.
 
 ### If the join token or the owner's login leaks
 
@@ -277,8 +304,8 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
    )
    ```
 
-3. **Delete the data disk.** Whoever controlled the VM could have changed anything on it. Never restore it or an old backup. The last
-   command must fail with `ResourceNotFound`:
+3. **Delete the data disk.** Whoever controlled the VM could have changed anything on it. Never restore it or an old backup of the
+   cluster. The last command must fail with `ResourceNotFound`:
 
    ```bash
    group=Sankrav-dev-Platform
@@ -315,9 +342,11 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
 8. **Tell GitHub and the products.** Put the new `/data/k3s-2/server/tls/server-ca.crt` into `K3S_CA_CERT` of every environment that uses
    it. Then apply each product's own trust rules.
 9. **Fill the cluster.** Run **Deploy Platform Dev** with `services`, `check` and `rules`, and everything after them, as on the first day.
+   Products with files wait until you restore them. Choose a backup from before the leak and name it, because later ones may have been
+   changed: `platform.sh restore-files PRODUCT BACKUP`. The new cluster makes a new key for its own backups.
 
 From then on, read `k3s-2` wherever this file says `k3s` in a folder, secret, container or issuer. Never use a backup or secret of the old
-cluster again.
+cluster again, except such a backup of files.
 
 ## Remove the platform
 

@@ -45,6 +45,13 @@ resource "azurerm_storage_container" "backup" {
   container_access_type = "private"
 }
 
+# The products' encrypted files. A new cluster after a leak keeps this container, so that files from before the leak can return.
+resource "azurerm_storage_container" "files" {
+  name                  = "files"
+  storage_account_id    = azurerm_storage_account.backup.id
+  container_access_type = "private"
+}
+
 # One small file from the VM: how full its disks are, when it last saved and what does not run. watch-platform.yml reads it.
 resource "azurerm_storage_container" "status" {
   name                  = "status"

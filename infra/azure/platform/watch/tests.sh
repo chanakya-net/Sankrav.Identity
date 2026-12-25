@@ -25,7 +25,7 @@ expect() {
 
 # Applies a change to a healthy status and checks the result.
 status() {
-  jq -n 'now | floor | { time: ., disk_percent: { system: 20, data: 5 }, saved: { cluster: . }, broken: [""] }' |
+  jq -n 'now | floor | { time: ., disk_percent: { system: 20, data: 5 }, saved: { cluster: ., files: . }, broken: [""] }' |
     jq "$3" > "$work/status"
   expect "$1" "$2" ./status.sh "$work/status"
 }
@@ -35,9 +35,11 @@ status "a silent VM" "reported nothing for 61 minutes" '.time -= 3660'
 status "a time in the future" "in the future" '.time += 3600'
 status "a save in the future" "in the future" '.saved.cluster += 3600'
 status "an old save" "daily save" '.saved.cluster -= 27 * 3600'
+status "an old save of the files" "product files" '.saved.files -= 27 * 3600'
+status "a full disk of a product" "shop-files disk is 90% full" '.disk_percent["shop-files"] = 90'
 status "a full disk" "data disk is 80% full" '.disk_percent.data = 80'
 status "a part that does not run" "k3s.service" '.broken = ["k3s.service"]'
-for path in .time .saved .saved.cluster .disk_percent .disk_percent.system .disk_percent.data .broken; do
+for path in .time .saved .saved.cluster .saved.files .disk_percent .disk_percent.system .disk_percent.data .broken; do
   status "no $path" incomplete "del($path)"
 done
 status "text instead of a number" incomplete '.saved.cluster = "today"'
