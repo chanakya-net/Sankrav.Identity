@@ -177,7 +177,8 @@ full control from `dev/vm/github-access.yaml`.
   fewer than 10 days left, a disk is 80% full, the daily save is missing, a part of the platform on the VM does not run, or the VM has
   reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can fail once.
 - **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
-  email when the workflow or the VM has been silent for most of a day. It sends one in the first day too, until it has counted enough.
+  email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, which proves that it
+  works.
 - **After every change of the alarms,** start **Watch Platform Dev** with **Fail on purpose** and make sure that the email arrives. Your
   GitHub settings must allow emails about failed workflows.
 
@@ -233,11 +234,11 @@ Either one gives full control of the cluster, of every secret in it, and possibl
 used, whatever the logs say. The cluster gets a new name, and with it new keys, secrets, backups and a new issuer. Azure has never read
 keys at the new address, so a stolen key is worth nothing there. All products are down until step 9. The owner does every step.
 
-If you stop after any step, the old cluster cannot come back: its disk is gone and the VM has no identity. Until step 5, nobody may start
-**Deploy Platform Dev**.
+Use Bash. If a command fails, stop and solve that before the next step. If you continue later, repeat the checks of steps 1 and 2 first.
+Until step 6, nobody may start **Deploy Platform Dev** or approve a product release. Cancel the ones that wait for approval.
 
-1. **Stop the VM now, without waiting for the apps.** Closing its port is not enough, because open connections and running containers
-   would stay. The answer must be `PowerState/stopped`:
+1. **Stop the VM now, without waiting for the apps, and keep it off.** Closing its port is not enough, because open connections and
+   running containers would stay. The answer must be `PowerState/stopped`:
 
    ```bash
    vm=(--resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev)
@@ -245,36 +246,53 @@ If you stop after any step, the old cluster cannot come back: its disk is gone a
    az vm get-instance-view "${vm[@]}" --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code" -o tsv
    ```
 
-2. **Delete the data disk.** Whoever controlled the VM could have changed anything on it. The last command must say that it was not found:
+2. **Cut the VM and the apps off from Azure.** This deletes the VM's identity and every trust rule for the old cluster, also the one of
+   cert-manager. Run it in every subscription that holds product identities. It must end with `OK`. Note the identities that it prints:
 
    ```bash
-   disk=(--resource-group Sankrav-dev-Platform --name disk-sankrav-platform-data-dev)
-   az vm disk detach --resource-group Sankrav-dev-Platform --vm-name vm-sankrav-platform-dev --name "${disk[3]}"
-   az lock delete --name keep-data-disk --resource-group Sankrav-dev-Platform --resource-type Microsoft.Compute/disks \
-     --resource-name "${disk[3]}"
-   az disk delete "${disk[@]}" --yes
-   az disk show "${disk[@]}"
+   (
+     set -euo pipefail
+     issuer=https://stsankravoidcdev.blob.core.windows.net/k3s
+     find_trust() {
+       local identities group identity rules rule
+       identities=$(az identity list --query "[].[resourceGroup, name]" -o tsv) || return 1
+       [[ -n $identities ]] || return 1
+       while read -r group identity; do
+         rules=$(az identity federated-credential list -g "$group" --identity-name "$identity" \
+           --query "[?issuer=='$issuer'].name" -o tsv < /dev/null) || return 1
+         for rule in $rules; do echo "$group $identity $rule"; done
+       done <<< "$identities"
+     }
+     az account show --query name -o tsv
+     az identity delete --resource-group Sankrav-dev-Platform --name id-platform-vm-dev --subscription "POC Deployments"
+     found=$(find_trust) || { echo "The trust rules could not be read."; exit 1; }
+     while read -r group identity rule; do
+       [[ -n $rule ]] || continue
+       echo "Removing $rule from $identity"
+       az identity federated-credential delete -g "$group" --identity-name "$identity" --name "$rule" --yes < /dev/null
+     done <<< "$found"
+     found=$(find_trust) || { echo "The trust rules could not be read."; exit 1; }
+     [[ -z $found ]] || { echo "Still trusted: $found"; exit 1; }
+     echo OK
+   )
    ```
 
-3. **Cut the VM and the apps off from Azure.** This deletes the VM's identity and every trust rule for the old cluster. The last command
-   must print nothing:
+3. **Delete the data disk.** Whoever controlled the VM could have changed anything on it. Never restore it or an old backup. The last
+   command must fail with `ResourceNotFound`:
 
    ```bash
-   az identity delete --resource-group Sankrav-dev-Platform --name id-platform-vm-dev
-   trust_rules() {
-     az identity list --query "[].[resourceGroup, name]" -o tsv | while read -r group identity; do
-       az identity federated-credential list -g "$group" --identity-name "$identity" -o tsv < /dev/null \
-         --query "[?issuer=='https://stsankravoidcdev.blob.core.windows.net/k3s'].['$group', '$identity', name]"
-     done
-   }
-   trust_rules | while read -r group identity rule; do
-     az identity federated-credential delete -g "$group" --identity-name "$identity" --name "$rule" --yes < /dev/null
-   done
-   trust_rules
+   group=Sankrav-dev-Platform
+   disk_name=disk-sankrav-platform-data-dev
+   az vm disk detach --resource-group "$group" --vm-name vm-sankrav-platform-dev --name "$disk_name"
+   az lock delete --name keep-data-disk --resource-group "$group" --resource-type Microsoft.Compute/disks --resource-name "$disk_name"
+   az disk delete --resource-group "$group" --name "$disk_name" --yes
+   az disk show --resource-group "$group" --name "$disk_name"
    ```
 
-   Logins that Azure already gave out to an app can keep working for up to a day. Look at the products' databases and vaults again then.
-4. **Change every secret that was in the cluster,** at its provider and in the product's vault.
+4. **Wait until the logins that Azure already gave out have ended, then change every secret that was in the cluster.** Such a login can
+   work for a day after step 2, and could read a new secret too. To go on sooner, first remove the permissions of the identities from
+   step 2 on the products' vaults and databases, and check that none is left. Until the day is over, do not trust the platform's status
+   report or the `acme.sankrav.com` zone. Change each secret at its provider and in the product's vault.
 5. **Give the cluster a new name.** In one reviewed pull request, change the default of `cluster_name` to `k3s-2` in
    `bootstrap/variables.tf` and `dev/variables.tf`, and the issuer in the tests and in each product's trust rules. `git grep` finds them:
    `git grep -n 'windows.net/k3s'`.

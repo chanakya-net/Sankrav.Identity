@@ -170,8 +170,13 @@ run "a_stopped_watch_raises_an_alarm" {
   assert {
     condition = (
       azurerm_monitor_metric_alert.watch.criteria[0].operator == "LessThan"
-      && azurerm_monitor_metric_alert.watch.criteria[0].dimension[0].values == tolist(["OAuth"])
+      && azurerm_monitor_metric_alert.watch.criteria[0].threshold == 12
+      && { for dimension in azurerm_monitor_metric_alert.watch.criteria[0].dimension : dimension.name => join(",", dimension.values) } == {
+        ApiName        = "GetBlob"
+        Authentication = "OAuth"
+        ResponseType   = "Success"
+      }
     )
-    error_message = "Only signed-in requests may count, or strangers could hide that the watch stopped."
+    error_message = "Only successful signed-in downloads may count, or other requests could hide that the watch stopped."
   }
 }
