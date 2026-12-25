@@ -435,7 +435,9 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
 9. **Fill the cluster.** Run **Deploy Platform Dev** with `services`, `check` and `rules`, and everything after them, as on the first day.
    Products with files wait until you restore them, as in the next step. The new cluster makes a new key for its own backups.
 10. **Restore the products' files from before the leak.** The old VM could write over a backup without changing its name, so only the time
-    that Azure recorded counts. Give yourself "Storage Blob Data Contributor" on `stsankravplatformbak` for this. For each product:
+    that Azure recorded counts. Give yourself "Storage Blob Data Contributor" on `stsankravplatformbak` for this. Keep the apps of these
+    products stopped, as in **Restore a product's files**, until you have checked the restored files and imported every export. For each
+    product:
 
     ```bash
     files=(--auth-mode login --account-name stsankravplatformbak)
@@ -451,9 +453,15 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
     az storage blob undelete "${files[@]}" --container-name files --name BACKUP
     az storage blob copy start "${files[@]}" --source-container files --source-blob BACKUP --source-snapshot SNAPSHOT \
       --destination-container files --destination-blob BACKUP
+    az storage blob show "${files[@]}" --container-name files --name BACKUP --query properties.copy.status
     ```
 
-    If there is no backup from before the leak, stop: nothing proves that the files are good. Remove your permission afterwards.
+    Wait until the last command says `success`, then restore it. If there is no backup from before the leak, stop: nothing proves that the
+    files are good.
+
+    A later restore without a name takes the newest name, which could be a changed backup. So when all products are restored, move every
+    backup that you do not trust from `files` to another private container. Then run `platform.sh save-files`, and check that `files` holds
+    the new backups that it names. They use the new key. Remove your permission afterwards.
 
 From then on, read `k3s-2` wherever this file says `k3s` in a folder, secret, container or issuer. Never use a backup or secret of the old
 cluster again, except such a backup of files.

@@ -12,9 +12,10 @@ readonly largest_backup=$((4900 * 1024 ** 2))
 # Stays free on the system disk while files are copied there.
 readonly room_for_system=$((2 * 1024 ** 3))
 
-# Writes the names of all file backups, oldest first.
+# Writes the names of all file backups, oldest first, and the products that have one.
 list_file_backups() {
   list_blobs "$FILES_URL" '[a-z0-9-]+/\d{8}T\d{6}Z-[1-9]\d*Gi-[0-9a-f]{32}\.tar\.gz\.age' > "$work/file-backups"
+  cut -d/ -f1 "$work/file-backups" | sort -u > "$work/saved-products"
 }
 
 save_files() {
@@ -36,23 +37,27 @@ save_files() {
 
 # The volumes say what must be there. A disk or a backup without a volume means that something was lost.
 require_known_products() {
-  local product
+  local unlisted
   list_file_backups
-  while read -r product; do
-    [[ -n $(volumes_of "$product") ]] || fail "$product has a disk or a backup, but no volume. Run the platform workflow with products."
-  done < <(list_disks; cut -d/ -f1 "$work/file-backups" | uniq)
+  list_disks
+  sort -u "$work/disks" "$work/saved-products" > "$work/known-products"
+  unlisted=$(comm -23 "$work/known-products" "$work/listed-products")
+  if [[ -n $unlisted ]]; then
+    fail "These have a disk or a backup, but no volume: ${unlisted//$'\n'/, }. Run the platform workflow with products."
+  fi
 }
 
 save_product() {
-  local product=$1 app apps=() copy name
+  local product=$1 app apps=() copy name size
   local target=$work/copy archive=$work/files.age
+  select_volumes "$product"
   require_mounted_disk "$product"
   require_listed_size "$product"
   require_no_unlisted_folder "$product"
   while read -r _ app _ copy _; do
     require_folder "$product" "$app"
     apps+=("$app:$copy")
-  done < <(volumes_of "$product")
+  done < "$work/product-volumes"
 
   rm -rf "$target" "$archive"
   mkdir "$target"
@@ -66,7 +71,8 @@ save_product() {
   confirm_archive "$archive" "$files_key" "$target"
   (($(stat --format %s "$archive") <= largest_backup)) || fail "The backup of $product is too large for one upload."
 
-  name=$product/$(date -u +%Y%m%dT%H%M%SZ)-$(listed_size "$product")-$(< "$work/files-key-version").tar.gz.age
+  size=$(listed_size "$product")
+  name=$product/$(date -u +%Y%m%dT%H%M%SZ)-$size-$(< "$work/files-key-version").tar.gz.age
   upload "$archive" "$FILES_URL/$name" application/octet-stream
   rm -rf "$target" "$archive"
   echo "Saved $name."
@@ -156,7 +162,7 @@ require_approved_files() {
   while read -r product; do
     require_mounted_disk "$product"
     folders_of "$product" | sed "s|^|$product/|"
-  done < <(list_disks) > "$work/found"
+  done < "$work/disks" > "$work/found"
   printf '%s\n' "$@" | sed '/^$/d' | sort > "$work/named"
   sort -o "$work/found" "$work/found"
   if ! diff "$work/named" "$work/found" > "$work/difference"; then
@@ -167,5 +173,5 @@ require_approved_files() {
   list_file_backups
   while read -r product; do
     [[ -e $disks/$product.img ]] || fail "There is a backup of the files of $product, but no disk. Restore its files."
-  done < <(cut -d/ -f1 "$work/file-backups" | uniq)
+  done < "$work/saved-products"
 }

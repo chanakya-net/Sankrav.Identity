@@ -14,6 +14,8 @@ readonly disk_options=loop,nodev,nosuid,noatime,noinit_itable
 # Stays free for the cluster's database when a product gets a disk.
 readonly room_for_cluster=$((5 * 1024 ** 3))
 
+# Every list goes into a file before it is used. Bash does not notice when a command inside <(...) fails, and half a list looks complete.
+
 # Runs a step for each product. One with a problem does not stop the others, but the result is a failure.
 for_each_product() {
   local step=$1 failed="" product status
@@ -40,17 +42,21 @@ list_volumes() {
       $notes["platform.sankrav.com/disk"], $notes["platform.sankrav.com/copy"], .metadata.name, ($notes[$made] // "no")
     ] | if all(type == "string" and . != "") then @tsv else error("A volume is incomplete: \(.)") end' \
     "$work/volumes.json" > "$work/volumes"
-  mapfile -t listed_products < <(cut -f1 "$work/volumes" | sort -u)
+  cut -f1 "$work/volumes" | sort -u > "$work/listed-products"
+  mapfile -t listed_products < "$work/listed-products"
 }
 
-volumes_of() {
-  awk -v product="$1" '$1 == product' "$work/volumes"
+# Writes the lines of one product, and the names of its apps. The steps for a product start with this.
+select_volumes() {
+  awk -v product="$1" '$1 == product' "$work/volumes" > "$work/product-volumes"
+  [[ -s $work/product-volumes ]] || fail "The cluster lists no volumes of $1."
+  cut -f2 "$work/product-volumes" | sort > "$work/product-apps"
 }
 
 # All volumes of a product name the size of its one disk.
 listed_size() {
   local sizes
-  sizes=$(volumes_of "$1" | cut -f3 | sort -u)
+  sizes=$(cut -f3 "$work/product-volumes" | sort -u)
   [[ $sizes =~ ^[1-9][0-9]*Gi$ ]] || fail "The volumes of $1 do not agree on one size: ${sizes//$'\n'/, }"
   echo "$sizes"
 }
@@ -61,7 +67,7 @@ list_disks() {
     if [[ -e $image ]]; then
       basename "$image" .img
     fi
-  done
+  done > "$work/disks"
 }
 
 require_room() {
@@ -110,14 +116,18 @@ make_disk_image() {
 
 # Files in the folder of a disk that is not mounted would be hidden by it.
 require_free_folder() {
+  local content=""
   ! mountpoint --quiet "$products/$1" || fail "$products/$1 is still mounted. Set the disk aside first."
-  if [[ -L $products/$1 || (-e $products/$1 && -n $(ls -A "$products/$1")) ]]; then
-    fail "$products/$1 already holds files that are not on a disk of $1."
+  if [[ -e $products/$1 ]]; then
+    content=$(ls -A "$products/$1")
   fi
+  [[ ! -L $products/$1 && -z $content ]] || fail "$products/$1 already holds files that are not on a disk of $1."
 }
 
 require_unused() {
-  [[ -z $(losetup --associated "$1") ]] || fail "$1 is still in use."
+  local devices
+  devices=$(losetup --associated "$1")
+  [[ -z $devices ]] || fail "$1 is still in use."
 }
 
 mount_product_disk() {
@@ -138,7 +148,8 @@ mount_product_disk() {
 
 mount_product_disks() {
   local names
-  mapfile -t names < <(list_disks)
+  list_disks
+  mapfile -t names < "$work/disks"
   for_each_product mount_product_disk "${names[@]}"
 }
 
@@ -213,7 +224,8 @@ folders_of() {
 # Fails if the disk holds anything that the cluster does not list. Its files would be in no backup.
 require_no_unlisted_folder() {
   local product=$1 unlisted
-  unlisted=$(comm -23 <(folders_of "$product") <(volumes_of "$product" | cut -f2 | sort))
+  folders_of "$product" > "$work/product-folders"
+  unlisted=$(comm -23 "$work/product-folders" "$work/product-apps")
   [[ -z $unlisted ]] || fail "The disk of $product holds what the cluster does not list: ${unlisted//$'\n'/, }"
 }
 
@@ -222,7 +234,7 @@ require_complete_restore() {
   local app
   while read -r app; do
     [[ -d $products/$1/$app ]] || fail "The restored files of $1 have no folder $app. See Restore a product's files in the README."
-  done < <(volumes_of "$1" | cut -f2)
+  done < "$work/product-apps"
 }
 
 make_product_disk() {
@@ -230,7 +242,7 @@ make_product_disk() {
   size=$(listed_size "$product")
   require_free_folder "$product"
   list_file_backups
-  if grep -q "^$product/" "$work/file-backups"; then
+  if grep -qxF "$product" "$work/saved-products"; then
     fail "There is a backup of the files of $product, but no disk. Restore its files."
   fi
   remove_unfinished_disks
@@ -242,8 +254,10 @@ make_product_disk() {
 
 prepare_product() {
   local app made_before product=$1 volume
+  select_volumes "$product"
   if [[ ! -e $disks/$product.img ]]; then
-    [[ -z $(volumes_of "$product" | awk '$6 != "no"') ]] || fail "The disk of $product is missing. Restore its files."
+    made_before=$(awk '$6 != "no"' "$work/product-volumes")
+    [[ -z $made_before ]] || fail "The disk of $product is missing. Restore its files."
     make_product_disk "$product"
   fi
   mount_product_disk "$product"
@@ -262,7 +276,7 @@ prepare_product() {
     if [[ $made_before == no ]]; then
       k3s kubectl annotate persistentvolume "$volume" "$made=$(date -u +%Y-%m-%d)" > /dev/null < /dev/null
     fi
-  done < <(volumes_of "$product")
+  done < "$work/product-volumes"
   rm -f "$disks/$product.restored"
 }
 
@@ -275,7 +289,7 @@ prepare_folders() {
 
 # Makes room for a restore. The disk stays on the data disk under another name.
 set_aside() {
-  local product=${1:-} image target
+  local product=${1:-} image mounts target
   [[ $product =~ ^[a-z0-9-]+$ ]] || fail "Use: platform.sh set-aside PRODUCT"
   image=$disks/$product.img
   target=$disks/$product.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
@@ -284,9 +298,8 @@ set_aside() {
   if mountpoint --quiet "$products/$product"; then
     require_mounted_disk "$product"
     # Each pod has its own mount of the disk.
-    if (($(grep -c " $(mountpoint --fs-devno "$products/$product") " /proc/self/mountinfo) > 1)); then
-      fail "An app of $product still uses the disk. Stop it first."
-    fi
+    mounts=$(grep -c " $(mountpoint --fs-devno "$products/$product") " /proc/self/mountinfo)
+    ((mounts == 1)) || fail "An app of $product still uses the disk. Stop it first."
     umount "$products/$product"
   fi
   require_unused "$image"
