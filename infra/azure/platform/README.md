@@ -319,6 +319,10 @@ you, do not approve one.
 - **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
   email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, until
   the first 12 runs are done.
+- **Azure's own alarms need a confirmed address.** Azure sends a code that is valid for 30 minutes. Until it is entered, no alarm arrives.
+  For a new code, open the action group in the Azure portal and choose **Resend**. `verificationStatus` shows whether it is done.
+- **Every morning at about 08:30 in India** Azure emails the month's costs per day and service. The emails stop on the `end_date` in
+  `bootstrap/spending.tf`, at most one year ahead.
 - **After every change of the alarms,** start **Watch Platform Dev** with **Fail on purpose** and make sure that the email arrives. Your
   GitHub settings must allow emails about failed workflows.
 
