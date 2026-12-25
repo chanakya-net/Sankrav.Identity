@@ -113,11 +113,24 @@ run_on_database() {
   echo "$operation succeeded."
 }
 
+# Whether the first commit is part of the second. This checkout only has Identity's history. For another product it downloads the
+# history of its main branch, without the files. If that fails, the answer is no and nothing changes.
+is_part_of() (
+  history=.
+  if [[ $REPOSITORY != chanakya-net/Sankrav.Identity ]]; then
+    history=$(mktemp -d)
+    trap 'rm -rf "$history"' EXIT
+    git clone --quiet --bare --filter=tree:0 --single-branch --branch main "https://github.com/$REPOSITORY.git" "$history" || exit 1
+  fi
+  git -C "$history" merge-base --is-ancestor "$1" "$2"
+)
+
 # The product's release waits for the mark on its namespace.
 deploy_migration() {
   local last
+  : "${REPOSITORY:?}"
   last=$(migrated_commit)
-  if [[ -n $last ]] && ! git merge-base --is-ancestor "$last" "$COMMIT"; then
+  if [[ -n $last ]] && ! is_part_of "$last" "$COMMIT"; then
     echo "The database already has the migration of $last, which is not part of $COMMIT. Nothing was changed." >&2
     return 1
   fi

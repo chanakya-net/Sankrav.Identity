@@ -1,0 +1,16 @@
+# Same settings as the job in .tofu of Sankrav.Retail. A workflow can choose an operation, but never its arguments.
+repository: chanakya-net/Sankrav.Retail
+clientId: 536cf5d8-2406-41e0-97b7-5b25b57c360e
+command: [/app/apply-dev-migration.sh]
+operations:
+  # Runs the new migrations, then sets again what the API's own login may do.
+  migration: [merchant]
+  # Counts the migrations and changes nothing. It proves that the namespace reaches the database and may sign in.
+  check-database: [check-database]
+env:
+  Database__Database: sankrav_retail
+  Database__Host: psql-sankrav-common-dev.postgres.database.azure.com
+  Database__MaxPoolSize: "6"
+  Database__Port: "5432"
+  Database__UseEntraAuth: "true"
+  Database__Username: retail_migrator

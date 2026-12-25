@@ -48,6 +48,51 @@ spec:
       ports:
         - port: {{ $settings.port }}
 {{- end }}
+{{- range $caller, $ports := $settings.callers }}
+{{- if not (hasKey $.Values.apps $caller) }}
+{{- fail (printf "%s lists the caller %s, which is not an app of this product" $app $caller) }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $app }}-from-{{ $caller }}
+  namespace: {{ $.Values.name }}
+spec:
+  podSelector:
+    matchLabels:
+      platform.sankrav.com/app: {{ $app }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              platform.sankrav.com/app: {{ $caller }}
+      ports:
+        {{- range $ports }}
+        - port: {{ . }}
+        {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $caller }}-to-{{ $app }}
+  namespace: {{ $.Values.name }}
+spec:
+  podSelector:
+    matchLabels:
+      platform.sankrav.com/app: {{ $caller }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              platform.sankrav.com/app: {{ $app }}
+      ports:
+        {{- range $ports }}
+        - port: {{ . }}
+        {{- end }}
+{{- end }}
 {{- if $settings.internet }}
 ---
 apiVersion: networking.k8s.io/v1

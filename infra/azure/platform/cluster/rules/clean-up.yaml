@@ -14,12 +14,14 @@ spec:
       - apiGroups: [batch]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        resources: [jobs]
+        resources: [jobs, cronjobs]
   validations:
     - expression: object.kind != 'Deployment' || object.spec.revisionHistoryLimit <= 2
       message: Set revisionHistoryLimit to 2 or less.
     - expression: object.kind != 'Job' || object.spec.?ttlSecondsAfterFinished.orValue(604801) <= 604800
       message: Set ttlSecondsAfterFinished to a week (604800) or less.
+    - expression: object.kind != 'CronJob' || object.spec.jobTemplate.spec.?ttlSecondsAfterFinished.orValue(604801) <= 604800
+      message: Set ttlSecondsAfterFinished in the jobTemplate to a week (604800) or less.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

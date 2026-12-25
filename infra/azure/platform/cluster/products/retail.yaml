@@ -1,0 +1,49 @@
+# The API, Web, the HSN finder and the audit job. Their settings are in deploy/k3s of Sankrav.Retail, and the migration is in
+# ../migrations/retail.yaml.
+githubUser: github:1192608839:dev-k3s
+limits:
+  # The API with 250m, Web with 50m and a new copy of it during an update, the HSN finder and the audit job with 50m each. The rest
+  # is for pods that are still stopping.
+  cpuRequests: 600m
+  cpuLimits: "3"
+  memory: 4Gi
+  files: 1Gi
+vault:
+  url: https://kv-sankrav-retail-dev.vault.azure.net/
+  # The output "cluster_secrets_client_id" of .tofu/bootstrap in Sankrav.Retail.
+  clientId: cbbe24d8-697c-45dd-9118-5fafc7ba705a
+apps:
+  api:
+    images: [ghcr.io/chanakya-net/sankrav.retail/api]
+    # 8081 takes the signed messages from Identity.
+    callers: { web: [8080, 8081] }
+    # 4318 is telemetry. Retail sends no email itself.
+    internet: [443, 4318, 5432]
+    # The keys that protect a sign-in while it is under way.
+    files: live
+    secrets:
+      - hsn-service-api-key
+      - new-relic-api-key
+      - retail-publisher-client-certificate
+      - retail-publisher-client-private-key
+  audit:
+    # The same image as in deploy/k3s/audit.yaml of Sankrav.Retail.
+    images: [mcr.microsoft.com/azure-cli@sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a]
+    internet: [443]
+  hsn-finder:
+    images: [ghcr.io/chanakya-net/sankrav.retail/hsn-finder]
+    callers: { api: [8080] }
+    internet: [443]
+    secrets:
+      - hsn-ai-api-key
+      - hsn-ai-endpoint
+      - hsn-ai-model
+      - hsn-gst-gstinapi-api-key
+      - hsn-gst-indiacos-api-key
+      - hsn-service-api-key
+  web:
+    images: [ghcr.io/chanakya-net/sankrav.retail/web]
+    address: retail.sankrav.com
+    # Identity sends its signed messages here. Web only lets those through to the API.
+    aliases: [retail-receiver.sankrav.com]
+    port: 4000

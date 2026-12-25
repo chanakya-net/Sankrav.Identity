@@ -39,6 +39,8 @@ render() {
 render shop tests/product-shop.yaml | kube apply --filename -
 render other tests/product-shop.yaml --set apps.web.address=other.sankrav.com --set githubUser=github:2:dev | kube apply --filename -
 render identity products/identity.yaml --set vault.clientId=test | kube apply --filename -
+render retail products/retail.yaml --set vault.clientId=test | kube apply --filename -
+render garage products/garage.yaml --set vault.clientId=test | kube apply --filename -
 refuse "a misspelled setting" "additional properties" render shop tests/product-shop.yaml --set apps.web.adress=shop.sankrav.com
 refuse "files without saying how they are copied" "must be one of" render shop tests/product-shop.yaml --set apps.web.files=true \
   --set limits.files=1Gi
@@ -48,8 +50,18 @@ refuse "files without a size for the product's disk" "limits.files is missing" r
 render shop tests/product-shop.yaml --set apps.web.files=live --set limits.files=1Gi | kube apply --filename -
 accept "the app's own folder on the product's disk" kube wait persistentvolumeclaim/web --namespace shop \
   --for=jsonpath='{.spec.volumeName}'=shop-web --timeout=1m
+refuse "a caller that the product does not have" "not an app of this product" render shop tests/product-shop.yaml \
+  --set 'apps.worker.callers.stranger={9000}'
+refuse "an app with an address that also has callers" "'not' failed" render shop tests/product-shop.yaml --set 'apps.web.callers.door={8080}'
 refuse "a product without the identity that reads its vault" "clientId" render shop tests/product-shop.yaml --set vault.clientId=
 
+same() {
+  [[ $(kube get "$1" --namespace "$2" --output "jsonpath=$3") == "$4" ]]
+}
+accept "both addresses in one certificate" same certificate/shop-web web '{.spec.dnsNames}' '["shop.sankrav.com","www.shop.sankrav.com"]'
+accept "both addresses in the route" same ingress/shop-web web '{.spec.rules[*].host}' "shop.sankrav.com www.shop.sankrav.com"
+accept "each port of an inner app once" same service/worker shop '{.spec.ports[*].port}' "9000 9001"
+accept "a caller's own ports, and no others" same networkpolicy/worker-from-door shop '{.spec.ingress[0].ports[*].port}' 9000
 accept "the certificate that an app keeps itself" kube get certificate/door-certificate --namespace shop
 refuse "a route of Traefik for that app" "not found" kube get ingress/shop-door --namespace web
 door_rules=$(kube get apprules/apps --namespace shop --output 'jsonpath={.spec.apps.door.secrets} {.spec.apps.web.secrets}')
@@ -64,7 +76,7 @@ may() {
   as_workflow auth can-i "$@"
 }
 
-for kind in deployments.apps jobs.batch configmaps; do
+for kind in deployments.apps jobs.batch cronjobs.batch configmaps; do
   accept "the workflow with its own $kind" may create "$kind" --namespace shop
 done
 accept "the workflow looking at its pods" may list pods --namespace shop
@@ -135,6 +147,13 @@ job() {
 refuse "an app that keeps its old versions" "Set revisionHistoryLimit" workload test 'del(.spec.revisionHistoryLimit)'
 refuse "a job that stays forever" "Set ttlSecondsAfterFinished" job 'del(.spec.ttlSecondsAfterFinished)'
 accept "a job that is removed later" job
+scheduled() {
+  job "${1:-.} | { apiVersion: \"batch/v1\", kind: \"CronJob\", metadata: .metadata,
+    spec: { schedule: \"0 0 * * *\", jobTemplate: { spec: .spec } } }"
+}
+refuse "a scheduled job whose runs stay forever" "Set ttlSecondsAfterFinished in the jobTemplate" \
+  scheduled 'del(.spec.ttlSecondsAfterFinished)'
+accept "a scheduled job whose runs are removed later" scheduled
 for number in {1..20}; do
   workload "empty-$number" > /dev/null
 done
@@ -183,6 +202,21 @@ refuse "the same pod with other arguments" "reviewed command" other_arguments
 for kind in jobs.batch deployments.apps pods; do
   refuse "Identity's own workflow with $kind of the migration" no kube auth can-i create "$kind" --namespace identity-ops \
     --as github:1502371390:dev-k3s
+done
+# The other products use the same template with their own files. Garage's commit IDs are longer.
+other_migration() {
+  helm template "migration-$1" migration --values "migrations/$1.yaml" \
+    --set-string "product=$1,tenantId=test,operation=$3,commit=$(printf 'a%.0s' $(seq "$2"))" \
+    --set-string "image=ghcr.io/chanakya-net/sankrav.$1/migrate@sha256:$(printf '0%.0s' {1..64})" | kube apply --filename -
+}
+for work in check-database migration; do
+  for product in "retail 40 1192608839" "garage 64 1499445644"; do
+    read -r name length id <<< "$product"
+    other_migration "$name" "$length" "$work"
+    accept "the pod for $work of $name" retry pods_exist "$name-ops" 1
+    kube delete job migrate --namespace "$name-ops"
+    refuse "the workflow of $name with its migration" no kube auth can-i create jobs.batch --namespace "$name-ops" --as "github:$id:dev-k3s"
+  done
 done
 kube create serviceaccount migrate --namespace identity
 refuse "the migration's identity in an ordinary app" "do not list the service account migrate" \

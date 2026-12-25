@@ -10,6 +10,32 @@ so an Identity release can never change it.
 | `dev/vm/` | Everything placed on the VM. `platform.sh` installs, starts, saves and restores the cluster | The VM, at every start |
 | `cluster/` | What the platform runs in the cluster, and its safety rules | `platform.yml`, after approval |
 
+## What is shared and what each app keeps
+
+Retail, Garage and Messages are released from their own repositories. This repository only holds what belongs to the shared VM.
+
+| Part | Where | Why there |
+| --- | --- | --- |
+| Code, image builds, settings, release script and release workflow of an app | The app's repository, in `deploy/k3s/` and `.github/workflows/` | A release needs nothing from another repository |
+| `find-images.sh`: finds the images that the tested main build of a commit published | A copy in each repository | Correct a mistake in every copy. The original is `cluster/find-images.sh` |
+| `github-token.sh`: signs the release in to the cluster with a token of five minutes | A copy in each repository | The same. The original is `cluster/github-token.sh` |
+| VM, web routing, certificates, secrets, safety rules and backups | Here | All apps use the same ones. Two copies would overwrite each other |
+| An app's web address, network rules, limits and list of secrets | Here, `cluster/products/PRODUCT.yaml` | Otherwise an app's release could give itself more rights on the VM |
+| Starting an app's database migration | Here, `cluster/migrations/PRODUCT.yaml` | An app's release must not be able to change its database structure |
+
+So use this repository only when an app needs something new on the VM, or a migration.
+
+### Before a repository becomes private
+
+Solve these first. Today they work because all four repositories are public:
+
+- **Approval:** On GitHub's plans below Enterprise, only public repositories can require a reviewer for an environment. Without that rule the
+  release workflows stop, so nothing is released without approval, but nothing can be released either.
+- **Migrations:** **Deploy Platform Dev** here reads the app's builds and its history on main. For a private app it needs its own read access
+  to that repository.
+- **Images:** The VM downloads them without a login. An image package that becomes private needs a login on the VM.
+- **Cost:** GitHub builds public repositories for free. Private ones have a limited number of free minutes each month.
+
 ## Set it up once
 
 These steps create billable resources and change access. The owner does all of them.
@@ -170,6 +196,8 @@ network rules, web addresses and a permission for the product's own workflow. Fo
 | `images` | What the app's service account may run, as in `AppRules` |
 | `address`, `port` | Its web address, with a certificate, and the port on which it listens. Add both DNS records first |
 | `passthrough` | The app ends the encryption itself and is the only one that may open its certificate. Its route is in `services/traefik.yaml` |
+| `aliases` | More web addresses for the same app and port. They share its certificate, so all their DNS records must exist first |
+| `callers` | For an app without a web address: which apps of the product may call it, and on which ports. They reach it as `http://APP:PORT` |
 | `internet` | The ports that it may reach on the internet. 443 includes the other products. Without this it reaches nothing |
 | `secrets` | Names in the product's vault. They become a Secret with the app's name |
 | `files` | It gets the folder `/data/products/PRODUCT/APP` as a volume claim with the app's name. The value says how the daily backup copies it: `live` or `export` |
@@ -181,7 +209,7 @@ the daily save fails until it is corrected. To remove an app with files, also de
 - `export` is for an app whose files cannot be copied while it runs, such as RabbitMQ. Before 01:45 in India it must write a complete copy of
   its data every day, then rename that folder to `backup/YYYYMMDDTHHMMSSZ` (UTC), and delete older ones. Only the newest one is backed up.
 
-The product's workflow may only change its Deployments, Jobs and ConfigMaps. Whoever approves a release of a product can therefore use
+The product's workflow may only change its Deployments, Jobs, CronJobs and ConfigMaps. Whoever approves a release of a product can therefore use
 everything that the product's ordinary apps can use, but not the migration and no other product.
 
 **Stop using an app** in this order. A change of `AppRules` does not stop pods that already run:
@@ -216,7 +244,8 @@ For a release:
 
 An earlier version is put back with the product's release alone. The database stays as it is.
 
-Only add a product to the workflow's list if its main build stores its image digests in the same way as Identity's.
+Only add a product to the workflow's list if its main build stores its image digests in the same way as Identity's: an artifact
+`image-digests-COMMIT` with `images.tfvars.json`. `repository` in `cluster/migrations/PRODUCT.yaml` says where that build is.
 
 ### Release Identity here
 

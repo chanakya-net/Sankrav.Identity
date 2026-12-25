@@ -11,6 +11,7 @@ apps:
   web:
     images: [docker.io/traefik/whoami]
     address: shop.sankrav.com
+    aliases: [www.shop.sankrav.com]
     port: 8080
     internet: [443, 5432]
     secrets: [demo]
@@ -21,3 +22,4 @@ apps:
     passthrough: true
   worker:
     images: [docker.io/library/busybox]
+    callers: { web: [9000, 9001], door: [9000] }
