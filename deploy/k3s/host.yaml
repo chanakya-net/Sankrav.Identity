@@ -1,0 +1,86 @@
+# Sign-in and the customer portal. Only Traefik can reach it, so the visitor address that Traefik adds can be trusted.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: host
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  # Both copies would record themselves under the fixed name below, so an update stops the old one first.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: host
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: host
+    spec:
+      serviceAccountName: host
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Identity records each copy by this name. A fixed one leaves no old copies behind after an update.
+      hostname: identity-host
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: host
+          image: ${HOST_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: f3ce1d5b-c1d5-497c-bbb9-d1eafe3e2558 }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - { name: Accounts__BreachFile, value: /app/blocked-passwords.sha256 }
+            - { name: AllowedHosts, value: identity.sankrav.com }
+            - name: ConnectionStrings__IdentityDb
+              value: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+                Database=sankrav_identity;Username=identity_host_runtime;SSL Mode=VerifyFull"
+            - { name: CredentialRefresh__FullVerificationSeconds, value: "3600" }
+            - { name: IdentityPlatform__HostDbPoolMaxSize, value: "10" }
+            - { name: IdentityPlatform__IssuerUri, value: "https://identity.sankrav.com" }
+            - { name: IdentityPlatform__TrustedProxyCidrs__0, value: 10.42.0.0/24 }
+            - { name: IdentityPlatform__UseEntraDatabaseAuth, value: "true" }
+            - { name: IdentityPlatform__DeploymentName, value: dev }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "https://otlp.eu01.nr-data.net:4318" }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+            - { name: SecretStore__ActiveDataProtectionKeyId, value: dp-dev-2026-12 }
+            - { name: SecretStore__ActiveEncryptionKeyId, value: enc-dev-2026-12 }
+            - { name: SecretStore__ActiveSigningKeyId, value: kid-dev-2026-12 }
+            - { name: SecretStore__KeyVaultUri, value: "https://kv-sankrav-id-dev.vault.azure.net/" }
+            - { name: SecretStore__ProductVaultUri, value: "https://kv-sankrav-id-host-dev.vault.azure.net/" }
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef: { name: host, key: otlp-headers }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: { path: /health/live, port: 8080, httpHeaders: [{ name: Host, value: identity.sankrav.com }] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8080, httpHeaders: [{ name: Host, value: identity.sankrav.com }] }
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080, httpHeaders: [{ name: Host, value: identity.sankrav.com }] }
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token

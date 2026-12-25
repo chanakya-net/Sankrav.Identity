@@ -1,0 +1,28 @@
+{{- range $app, $settings := .Values.apps }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $app }}
+  namespace: {{ $.Values.name }}
+automountServiceAccountToken: false
+{{- end }}
+---
+apiVersion: platform.sankrav.com/v1
+kind: AppRules
+metadata:
+  name: apps
+  namespace: {{ .Values.name }}
+spec:
+  apps:
+    {{- range $app, $settings := .Values.apps }}
+    {{ $app }}:
+      images: {{ toJson $settings.images }}
+      secrets:
+        {{- if $settings.secrets }}
+        - {{ $app }}
+        {{- end }}
+        {{- if $settings.passthrough }}
+        - {{ $app }}-certificate
+        {{- end }}
+    {{- end }}

@@ -1,0 +1,4 @@
+# The database migration of one product. Each file in ../migrations is one product. deploy.sh adds the image and the commit.
+apiVersion: v2
+name: migration
+version: 1.0.0

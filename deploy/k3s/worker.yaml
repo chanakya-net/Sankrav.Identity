@@ -1,0 +1,98 @@
+# Sends email, events and sign-out notices. Two copies could send some of them twice, so an update stops the old one first, and
+# release.sh starts Worker only after an approved "start-worker".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: worker
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: worker
+    spec:
+      serviceAccountName: worker
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Identity records each copy by this name. A fixed one leaves no old copies behind after an update.
+      hostname: identity-worker
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ${WORKER_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: 995cf22d-9500-4945-a544-52eb136b7f83 }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - name: ConnectionStrings__IdentityDb
+              value: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+                Database=sankrav_identity;Username=identity_worker_runtime;SSL Mode=VerifyFull"
+            - { name: Delivery__ForwardToExternalSinks, value: "true" }
+            - { name: Delivery__SmtpPasswordFile, value: /mnt/smtp/dotplus-smtp-password }
+            - { name: Delivery__SmtpPort, value: "587" }
+            - { name: Delivery__SmtpSecurity, value: StartTls }
+            - { name: IdentityPlatform__IssuerUri, value: "https://identity.sankrav.com" }
+            - { name: IdentityPlatform__UseEntraDatabaseAuth, value: "true" }
+            - { name: IdentityPlatform__DeploymentName, value: dev }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "https://otlp.eu01.nr-data.net:4318" }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+            - { name: SecretStore__KeyVaultUri, value: "https://kv-sankrav-id-dev.vault.azure.net/" }
+            - { name: SecretStore__ProductVaultUri, value: "https://kv-sankrav-id-worker-dev.vault.azure.net/" }
+            - { name: SessionsEvents__AllowPublicReceivers, value: "true" }
+            - name: Delivery__FromAddress
+              valueFrom:
+                secretKeyRef: { name: worker, key: dotplus-smtp-from-email }
+            - name: Delivery__SmtpHost
+              valueFrom:
+                secretKeyRef: { name: worker, key: dotplus-smtp-host }
+            - name: Delivery__SmtpUsername
+              valueFrom:
+                secretKeyRef: { name: worker, key: dotplus-smtp-username }
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef: { name: worker, key: otlp-headers }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: { path: /health/live, port: 8081, httpHeaders: [{ name: Host, value: localhost }] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8081, httpHeaders: [{ name: Host, value: localhost }] }
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8081, httpHeaders: [{ name: Host, value: localhost }] }
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+            - { name: smtp, mountPath: /mnt/smtp, readOnly: true }
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token
+        - name: smtp
+          secret:
+            secretName: worker
+            items:
+              - { key: dotplus-smtp-password, path: dotplus-smtp-password }

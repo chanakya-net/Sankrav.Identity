@@ -36,6 +36,12 @@ variable "audit_storage_account_name" {
   }
 }
 
+variable "key_vault_name" {
+  description = "Existing vault with Identity's keys and secrets. envs/dev uses the same name."
+  type        = string
+  default     = "kv-sankrav-id-dev"
+}
+
 variable "owner_object_id" {
   description = "Microsoft Entra object ID of the person who applies this root and keeps its state. Supplied outside Git."
   type        = string

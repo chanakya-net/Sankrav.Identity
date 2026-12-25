@@ -1,0 +1,85 @@
+# Connects products. Without a trusted proxy it opens port 8443 and asks every caller for a certificate. Port 8080 is only for these checks.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: publisher
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: publisher
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: publisher
+    spec:
+      serviceAccountName: publisher
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: publisher
+          image: ${PUBLISHER_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: f5334700-eda5-4544-a839-c0fe3dfcf31b }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - { name: AllowedHosts, value: identity-publisher.sankrav.com }
+            - name: ConnectionStrings__Publisher
+              value: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+                Database=sankrav_identity;Username=identity_publisher;SSL Mode=VerifyFull"
+            - { name: IdentityPlatform__IssuerUri, value: "https://identity.sankrav.com" }
+            - { name: IdentityPlatform__UseEntraDatabaseAuth, value: "true" }
+            - { name: Kestrel__Certificates__Default__KeyPath, value: /certificate/tls.key }
+            - { name: Kestrel__Certificates__Default__Path, value: /certificate/tls.crt }
+            - { name: Publishing__AllowPublicReceivers, value: "true" }
+            - { name: Publishing__Enabled, value: "true" }
+            - { name: Publishing__Environment, value: production }
+            - { name: Publishing__HostVault, value: "https://kv-sankrav-id-host-dev.vault.azure.net/" }
+            - { name: Publishing__PublicNetwork, value: 0.0.0.0/0 }
+            - { name: Publishing__ReceiverNetwork, value: 0.0.0.0/0 }
+            - { name: Publishing__WorkerVault, value: "https://kv-sankrav-id-worker-dev.vault.azure.net/" }
+            - { name: Publishing__Zone, value: sankrav.com }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 30
+          # Publisher reads its certificate only when it starts, so a renewed one must restart it.
+          command: [sh, -c, "cp /certificate/tls.crt /tmp/certificate-in-use && exec dotnet Sankrav.Identity.Publisher.dll"]
+          livenessProbe:
+            exec:
+              command: [sh, -c, "cmp /certificate/tls.crt /tmp/certificate-in-use && curl -s -o /dev/null http://localhost:8080/"]
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080, httpHeaders: [{ name: Host, value: identity-publisher.sankrav.com }] }
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+            - { name: certificate, mountPath: /certificate, readOnly: true }
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token
+        - name: certificate
+          secret:
+            secretName: publisher-certificate

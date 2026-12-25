@@ -1,0 +1,60 @@
+# Runs once and is never repeated by itself. As a hook, Helm starts it last and waits for its result.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: {{ .Values.product }}-ops
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    platform.sankrav.com/commit: {{ .Values.commit }}
+spec:
+  parallelism: 1
+  completions: 1
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  # A week to read its output.
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: migrate
+    spec:
+      serviceAccountName: migrate
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ .Values.image }}
+          command: {{ toJson .Values.command }}
+          args: {{ include "args" . }}
+          env:
+            {{- include "env" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: azure
+              mountPath: /var/run/secrets/azure
+              readOnly: true
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token

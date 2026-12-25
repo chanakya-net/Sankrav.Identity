@@ -105,6 +105,12 @@ jobs:
       - name: Check which pods the cluster rules refuse
         run: infra/azure/platform/cluster/tests/rules.sh
 
+      - name: Check what a product may do in the cluster
+        run: infra/azure/platform/cluster/tests/product.sh
+
+      - name: Check which builds a migration may come from
+        run: infra/azure/platform/cluster/tests/find-images.sh
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "24"

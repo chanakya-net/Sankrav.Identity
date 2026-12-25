@@ -7,10 +7,18 @@ on:
   workflow_dispatch:
     inputs:
       change:
-        description: What to change. "vm" is Azure, the others are folders in infra/azure/platform/cluster
+        description: What to change. "vm" is Azure. See the README next to infra/azure/platform/cluster for the others
         type: choice
-        options: [vm, services, rules, check]
+        options: [vm, services, rules, check, products, check-database, migration, retire-replicas]
         default: vm
+      product:
+        description: With the last three, the product whose database is used
+        type: choice
+        options: [identity]
+        default: identity
+      commit:
+        description: With the last three, the full ID of the main commit whose tested build provides the image
+        type: string
       replace_vm:
         description: With "vm", replace the VM even if nothing changed. The data disk and the address stay
         type: boolean
@@ -214,10 +222,48 @@ jobs:
         if: steps.inspect.outputs.moves_disk != 'false'
         run: az vm start --resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev --only-show-errors --output none
 
+  database:
+    name: Choose the image for the database
+    needs: gate
+    if: contains(fromJSON('["check-database", "migration", "retire-replicas"]'), inputs.change)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      image: ${{ steps.find.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Find the image and show it to the approver
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGE: ${{ inputs.change }}
+          PRODUCT: ${{ inputs.product }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          build=$(infra/azure/platform/cluster/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
+          image=$(jq -er .images.migrations <<< "$build")
+          run=$(jq -er .run <<< "$build")
+          {
+            echo "### $CHANGE on the database of $PRODUCT"
+            echo "- Commit: \`$COMMIT\`"
+            echo "- Built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            echo "- Image: \`$image\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
   cluster:
     name: Change the cluster after approval (${{ inputs.change }})
-    needs: gate
-    if: inputs.change != 'vm'
+    needs: [gate, database]
+    if: >-
+      !cancelled() && inputs.change != 'vm' && needs.gate.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.database.result)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: dev-platform
@@ -230,6 +276,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          # The whole history tells whether a migration is newer than the last one.
+          fetch-depth: 0
 
       - name: Install kubectl and helm
         working-directory: ${{ runner.temp }}
@@ -264,4 +312,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           AZURE_PLATFORM_DNS_CLIENT_ID: ${{ vars.AZURE_PLATFORM_DNS_CLIENT_ID }}
           CHANGE: ${{ inputs.change }}
+          PRODUCT: ${{ inputs.product }}
+          COMMIT: ${{ inputs.commit }}
+          IMAGE: ${{ needs.database.outputs.image }}
         run: infra/azure/platform/cluster/deploy.sh "$CHANGE"
