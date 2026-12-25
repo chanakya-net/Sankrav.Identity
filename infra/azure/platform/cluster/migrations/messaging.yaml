@@ -1,6 +1,7 @@
 # Same settings as the job "migrate" in .tofu/envs/dev/messaging/database.tf of Sankrav.Messages.
 repository: chanakya-net/Sankrav.Messages
 clientId: bfbbf741-99bc-4f47-b3b6-470f5d8109c7
+# This image has no shell, so it cannot wait for the network as the others do. The program is slow enough to start without that.
 command: [/app/migrate]
 operations:
   # Applies what is missing. Without anything missing it only proves that the namespace reaches the database and may sign in.

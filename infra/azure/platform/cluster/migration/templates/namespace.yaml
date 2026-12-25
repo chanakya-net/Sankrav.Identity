@@ -35,7 +35,7 @@ spec:
     migrate:
       images: [{{ .Values.image | quote }}]
       exactly:
-        command: {{ include "command" . }}
+        command: {{ .Values.command | toJson }}
         args: {{ include "args" . }}
         env:
           {{- include "env" . | nindent 10 }}
