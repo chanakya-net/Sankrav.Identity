@@ -16,6 +16,12 @@ mock_provider "azurerm" {
     }
   }
 
+  mock_resource "azurerm_monitor_action_group" {
+    defaults = {
+      id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.Insights/actionGroups/test"
+    }
+  }
+
   mock_resource "azurerm_key_vault" {
     defaults = {
       id = "/subscriptions/test/resourceGroups/test/providers/Microsoft.KeyVault/vaults/test"
@@ -137,5 +143,35 @@ run "cert_manager_can_only_write_checks_in_the_acme_zone" {
       data.azurerm_resources.acme_zone.resources[0].id
     ]
     error_message = "cert-manager may only change the acme.sankrav.com zone."
+  }
+}
+
+run "after_a_leak_the_vm_reaches_nothing_of_the_old_cluster" {
+  command = plan
+
+  variables {
+    cluster_name = "k3s-2"
+  }
+
+  assert {
+    condition = (
+      azurerm_storage_container.backup.name == "k3s-2"
+      && azurerm_storage_container.oidc.name == "k3s-2"
+      && endswith(azurerm_federated_identity_credential.cert_manager.issuer, "/k3s-2")
+      && alltrue([for secret in ["credentials", "kubeconfig"] : strcontains(azurerm_role_assignment.vm[secret].scope, "/secrets/k3s-2-")])
+    )
+    error_message = "A new cluster name must change every address, secret and backup that the VM uses."
+  }
+}
+
+run "a_stopped_watch_raises_an_alarm" {
+  command = plan
+
+  assert {
+    condition = (
+      azurerm_monitor_metric_alert.watch.criteria[0].operator == "LessThan"
+      && azurerm_monitor_metric_alert.watch.criteria[0].dimension[0].values == tolist(["OAuth"])
+    )
+    error_message = "Only signed-in requests may count, or strangers could hide that the watch stopped."
   }
 }

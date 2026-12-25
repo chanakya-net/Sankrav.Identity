@@ -40,19 +40,12 @@ resource "azurerm_storage_account" "backup" {
 }
 
 resource "azurerm_storage_container" "backup" {
-  name                  = "k3s"
+  name                  = var.cluster_name
   storage_account_id    = azurerm_storage_account.backup.id
   container_access_type = "private"
 }
 
-# Encrypted copies of the products' files. The key is in the vault, with the cluster's credentials.
-resource "azurerm_storage_container" "files" {
-  name                  = "files"
-  storage_account_id    = azurerm_storage_account.backup.id
-  container_access_type = "private"
-}
-
-# One small file from the VM: how full its disks are and when it last saved. watch-platform.yml reads it.
+# One small file from the VM: how full its disks are, when it last saved and what does not run. watch-platform.yml reads it.
 resource "azurerm_storage_container" "status" {
   name                  = "status"
   storage_account_id    = azurerm_storage_account.backup.id
@@ -102,7 +95,7 @@ resource "azurerm_storage_account" "oidc" {
 }
 
 resource "azurerm_storage_container" "oidc" {
-  name                  = "k3s"
+  name                  = var.cluster_name
   storage_account_id    = azurerm_storage_account.oidc.id
   container_access_type = "blob"
 

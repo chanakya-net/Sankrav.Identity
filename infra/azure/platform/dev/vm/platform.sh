@@ -2,17 +2,13 @@
 # Runs as root on the platform VM. Every step can run again.
 #   setup        At every start: mounts the data disk, installs k3s, recovers the cluster if needed, starts it and saves it.
 #   save         Every day: stores the cluster's keys in the vault, publishes its public keys and backs up its database.
-#   save-files   Every day: backs up the products' files.
-#   status       Every 15 minutes: writes how full the disks are and when the last saves worked, for watch-platform.yml.
-#   prepare-folders  Every minute: makes the disks and folders for the files of new products.
+#   status       Every 15 minutes: writes how full the disks are, when the last save worked and what does not run, for watch-platform.yml.
 #   check        For the owner: confirms that the last start and save worked.
 #   release      For the owner: starts a cluster that was restored from a backup, once the apps' files are back too.
 #   start-empty  For the owner: continues with the cluster's keys but without its contents, when no backup exists.
-#   restore-files [BACKUP]  For the owner: brings the products' files back.
-#   replace-keys For the owner: gives up a cluster whose keys leaked. A new VM then starts a new cluster with new keys.
 #
-# Every app identity in Azure trusts the cluster's signing key. The script therefore stops, and changes nothing outside the VM,
-# whenever it cannot prove which cluster this is. Only replace-keys publishes another key.
+# The cluster's signing key must never change, because every app identity in Azure trusts it. The script therefore stops, and
+# changes nothing outside the VM, whenever it cannot prove which cluster this is.
 set -euo pipefail
 shopt -s inherit_errexit
 umask 077
@@ -23,24 +19,29 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 readonly K3S_VERSION=v1.37.4+k3s1
 readonly K3S_SHA256=ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107
 
-readonly state=/data/k3s
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+# BACKUP_URL, CLUSTER, DATA_DISK, IDENTITY_ID, ISSUER, PUBLIC_IP, STATUS_URL and VAULT_URL
+# shellcheck source=/dev/null
+source /etc/platform/settings.env
+
+# After a leak the cluster gets another name, and with it new keys. Nothing here then opens what the old one left behind.
+readonly state=/data/$CLUSTER
 readonly database=$state/server/db/state.db
 readonly signing_key=$state/server/tls/service.key
 # A recovered cluster is built here and then renamed to $state, so $state never holds half of one.
-readonly staging=/data/k3s.staging
+readonly staging=$state.staging
 # Present until k3s has created the database of a cluster that starts without one.
 readonly no_database_yet=$state/no-database-yet
 readonly on_hold=/data/on-hold
 readonly may_start_empty=/data/may-start-empty
-# Present from the moment the owner gives up the keys until the new ones are saved and published.
-readonly replacing_keys=/data/replacing-keys
-# On the system disk, so a new VM does not have it.
-readonly given_up_here=/etc/platform/keys-given-up
 readonly last_save=/data/last-save
 readonly setup_done=/run/platform-setup-done
 # With these and a database backup, a new VM continues as the same cluster: same signing keys, certificates and join token.
 readonly credentials=(
-  files-key
   node/password
   server/cred/encryption-config.json
   server/tls/{client-ca,request-header-ca,server-ca}.{crt,key}
@@ -48,22 +49,10 @@ readonly credentials=(
   token
 )
 
-fail() {
-  echo "$1" >&2
-  exit 1
-}
-
-# BACKUP_URL, DATA_DISK, FILES_URL, IDENTITY_ID, ISSUER, PUBLIC_IP, STATUS_URL and VAULT_URL
-# shellcheck source=/dev/null
-source /etc/platform/settings.env
 # shellcheck source=azure.sh
 source /usr/local/lib/platform/azure.sh
 # shellcheck source=disk.sh
 source /usr/local/lib/platform/disk.sh
-# shellcheck source=files.sh
-source /usr/local/lib/platform/files.sh
-# shellcheck source=product-disks.sh
-source /usr/local/lib/platform/product-disks.sh
 
 work=$(mktemp -d)
 readonly work
@@ -71,11 +60,11 @@ trap 'rm -rf "$work"' EXIT
 
 install_tools() {
   # azure-vm-utils gives the data disk its fixed name. Azure's Ubuntu images normally include it.
-  if hash age azure-nvme-id jq nft sqlite3 2> /dev/null; then
+  if hash azure-nvme-id jq nft sqlite3 2> /dev/null; then
     return
   fi
   apt-get -o DPkg::Lock::Timeout=300 -qq update
-  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq install age azure-vm-utils jq nftables sqlite3
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq install azure-vm-utils jq nftables sqlite3
 }
 
 install_k3s() {
@@ -115,9 +104,6 @@ published_status() {
 # Compares a signing key with the one that Azure trusts, and changes nothing.
 check_signing_key() {
   local key=$1 discovery keys modulus number
-  if [[ -e $replacing_keys ]]; then
-    return
-  fi
   discovery=$(published_status .well-known/openid-configuration)
   keys=$(published_status openid/v1/jwks)
   case "$discovery $keys" in
@@ -129,7 +115,7 @@ check_signing_key() {
       ;;
     "404 404")
       # The first save did not get as far as publishing.
-      read_secret k3s-credentials "$work/newest"
+      read_secret "$CLUSTER-credentials" "$work/newest"
       if [[ ! -e $work/newest ]]; then
         require_no_earlier_cluster
         return
@@ -144,16 +130,13 @@ check_signing_key() {
 # Only a cluster that never existed may get new keys.
 require_no_earlier_cluster() {
   local backup discovery keys
-  if [[ -e $replacing_keys ]]; then
-    return
-  fi
-  read_secret k3s-credentials "$work/earlier-credentials"
-  read_secret k3s-owner-kubeconfig "$work/earlier-kubeconfig"
-  backup=$(newest_backup "$BACKUP_URL" db.gz)
+  read_secret "$CLUSTER-credentials" "$work/earlier-credentials"
+  read_secret "$CLUSTER-owner-kubeconfig" "$work/earlier-kubeconfig"
+  backup=$(newest_backup)
   discovery=$(published_status .well-known/openid-configuration)
   keys=$(published_status openid/v1/jwks)
   if [[ -e $work/earlier-credentials || -e $work/earlier-kubeconfig || -n $backup || "$discovery $keys" != "404 404" ]]; then
-    fail "A cluster existed before, but its keys are not in the vault. Recover k3s-credentials."
+    fail "A cluster existed before, but its keys are not in the vault. Recover $CLUSTER-credentials."
   fi
 }
 
@@ -161,42 +144,27 @@ require_no_earlier_cluster() {
 recover() {
   local backup
   rm -rf "$staging"
-  if [[ -e $replacing_keys ]]; then
-    if [[ -e $given_up_here ]]; then
-      echo "The keys were given up on this VM. Replace the VM to continue."
-      exit 3
-    fi
-    prepare_new_cluster
-    return
-  fi
-
-  backup=$(newest_backup "$BACKUP_URL" db.gz)
+  backup=$(newest_backup)
   if [[ -n $backup ]]; then
     restore "$backup"
     return
   fi
 
-  read_secret k3s-credentials "$work/credentials"
+  read_secret "$CLUSTER-credentials" "$work/credentials"
   if [[ -e $work/credentials ]]; then
     [[ -e $may_start_empty ]] || fail "The vault has this cluster's keys, but there is no backup. See start-empty in the README."
     unpack_credentials "$work/credentials" "$staging"
     check_signing_key "$staging/server/tls/service.key"
     rm "$may_start_empty"
     echo "The cluster starts empty with its existing keys."
-    touch "$staging/${no_database_yet##*/}"
-    install_staging
   else
     require_no_earlier_cluster
-    prepare_new_cluster
+    mkdir -p "$staging/node" "$staging/server"
+    openssl rand -hex 32 > "$staging/token"
+    echo "This is the first start. k3s creates a new cluster."
   fi
-}
-
-prepare_new_cluster() {
-  mkdir -p "$staging/node" "$staging/server"
-  openssl rand -hex 32 > "$staging/token"
   touch "$staging/${no_database_yet##*/}"
   install_staging
-  echo "k3s creates a new cluster."
 }
 
 # The name of a backup holds the version of the keys that belong to it: TIME-VERSION.db.gz
@@ -204,8 +172,8 @@ restore() {
   local backup=$1 staged_database=$staging/server/db/state.db status version
   version=${backup#*-}
   version=${version%.db.gz}
-  read_secret "k3s-credentials/$version" "$work/credentials"
-  [[ -e $work/credentials ]] || fail "The vault does not have the keys for backup $backup. Recover k3s-credentials first."
+  read_secret "$CLUSTER-credentials/$version" "$work/credentials"
+  [[ -e $work/credentials ]] || fail "The vault does not have the keys for backup $backup. Recover $CLUSTER-credentials first."
   unpack_credentials "$work/credentials" "$staging"
   check_signing_key "$staging/server/tls/service.key"
 
@@ -259,20 +227,11 @@ setup() {
   fi
 
   check_state
-  mount_product_disks
   systemctl start k3s.service
   rm -f "$no_database_yet"
   k3s kubectl apply -f /etc/platform/github-access.yaml
-  create_files_key
   save
-  rm -f "$replacing_keys"
   touch "$setup_done"
-  systemctl start --no-block platform-save-files.service
-}
-
-mark_saved() {
-  mkdir -p "$last_save"
-  touch "$last_save/$1"
 }
 
 save() {
@@ -291,16 +250,16 @@ save() {
 
   tar -C "$state" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -c "${credentials[@]}" | gzip -n |
     base64 -w0 > "$work/credentials"
-  version=$(save_secret k3s-credentials "$work/credentials")
+  version=$(save_secret "$CLUSTER-credentials" "$work/credentials")
   sed "s/127\.0\.0\.1/$PUBLIC_IP/" /etc/rancher/k3s/k3s.yaml > "$work/kubeconfig"
-  save_secret k3s-owner-kubeconfig "$work/kubeconfig" > /dev/null
+  save_secret "$CLUSTER-owner-kubeconfig" "$work/kubeconfig" > /dev/null
 
   for document in openid/v1/jwks .well-known/openid-configuration; do
     k3s kubectl get --raw "/$document" > "$work/document"
     upload "$work/document" "$ISSUER/$document" application/json
   done
   upload "$work/state.db.gz" "$BACKUP_URL/$(date -u +%Y%m%dT%H%M%SZ)-$version.db.gz" application/gzip
-  mark_saved cluster
+  touch "$last_save"
   echo "Saved the cluster."
 }
 
@@ -321,7 +280,7 @@ check() {
     cmp -s "$work/current" "$work/public" || fail "The public $document is not current."
   done
 
-  newest=$(newest_backup "$BACKUP_URL" db.gz)
+  newest=$(newest_backup)
   [[ $newest > $(date -u -d '26 hours ago' +%Y%m%dT%H%M%SZ) ]] || fail "The newest backup is too old."
   echo "OK: setup finished, node ready, public keys current, newest backup $newest."
 }
@@ -339,46 +298,34 @@ start_empty() {
   systemctl restart --no-block platform-setup.service
 }
 
-# The old cluster stays on the disk, for finding out what happened. Its programs may have been changed too, so only a new VM
-# continues from here.
-replace_keys() {
-  mountpoint --quiet /data || fail "The data disk is not mounted."
-  touch "$given_up_here" "$replacing_keys"
-  rm -f "$setup_done"
-  systemctl stop k3s.service
-  if [[ -e $state ]]; then
-    mv "$state" "/data/k3s.leaked-$(date -u +%Y%m%dT%H%M%SZ)"
-  fi
-  rm -f "$on_hold" "$may_start_empty"
-  cp /var/log/k3s-audit*.log /data/ 2> /dev/null || true
-  echo "The cluster is given up. Now replace the VM."
-}
-
 # How full a disk is, in percent. A disk is also full when it has no room for more file names.
 used() {
   df --output=pcent,ipcent "$1" | tail -n 1 | tr -d '%' | xargs -n 1 | sort -n | tail -n 1
 }
 
-saved_at() {
-  stat -c %Y "$last_save/$1" 2> /dev/null || echo 0
+# What failed, and what does not run although it should.
+broken_parts() {
+  local unit
+  systemctl list-units --failed --plain --no-legend 'platform-*' k3s.service | cut -d' ' -f1
+  for unit in k3s.service platform-save.timer platform-status.timer; do
+    if ! systemctl is-active --quiet "$unit"; then
+      echo "$unit"
+    fi
+  done
+  if [[ ! -e $setup_done ]]; then
+    echo platform-setup.service
+  fi
 }
 
 report_status() {
-  local mount
+  local broken data saved system
   mountpoint --quiet /data || fail "The data disk is not mounted."
-  {
-    echo "system $(used /)"
-    echo "data $(used /data)"
-    for mount in "$products"/*; do
-      if mountpoint --quiet "$mount"; then
-        echo "${mount##*/} $(used "$mount")"
-      fi
-    done
-  } | jq --raw-input 'split(" ") | { (.[0]): (.[1] | tonumber) }' | jq --slurp add > "$work/disks"
-  jq -n --argjson time "$(date +%s)" --slurpfile disks "$work/disks" \
-    --argjson cluster "$(saved_at cluster)" --argjson files "$(saved_at files)" \
-    --arg failed "$(systemctl list-units --failed --plain --no-legend 'platform-*' k3s.service | cut -d' ' -f1)" \
-    '{ time: $time, disk_percent: $disks[0], saved: { cluster: $cluster, files: $files }, failed: ($failed | split("\n")) }' \
+  system=$(used /)
+  data=$(used /data)
+  saved=$(stat -c %Y "$last_save" 2> /dev/null || echo 0)
+  broken=$(broken_parts | sort -u)
+  jq -n --argjson time "$(date +%s)" --argjson system "$system" --argjson data "$data" --argjson saved "$saved" --arg broken "$broken" \
+    '{ time: $time, disk_percent: { system: $system, data: $data }, saved: { cluster: $saved }, broken: ($broken | split("\n")) }' \
     > "$work/status"
   upload "$work/status" "$STATUS_URL/platform.json" application/json
 }
@@ -396,12 +343,8 @@ flock --wait 2400 9 || fail "Another run is still busy."
 case ${1:-} in
   setup) setup ;;
   save) save ;;
-  save-files) save_files ;;
   check) check ;;
   release) release ;;
   start-empty) start_empty ;;
-  restore-files) restore_files "${2:-}" ;;
-  replace-keys) replace_keys ;;
-  prepare-folders) prepare_folders ;;
-  *) fail "Use one of the commands at the top of this file." ;;
+  *) fail "Use: platform.sh setup | save | status | check | release | start-empty" ;;
 esac

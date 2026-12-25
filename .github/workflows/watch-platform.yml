@@ -7,6 +7,11 @@ on:
     # Not on the hour, when GitHub is busy and may skip runs.
     - cron: "13,43 * * * *"
   workflow_dispatch:
+    inputs:
+      test_alarm:
+        description: Fail on purpose, to see whether the email arrives
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,10 +28,16 @@ jobs:
 
       - run: infra/azure/platform/watch/addresses.sh
 
+      - name: Fail on purpose
+        if: inputs.test_alarm
+        run: |
+          echo "::error::This is only a test of the alarm."
+          exit 1
+
   vm:
-    name: Disks and backups
-    # The plan identity can only read, and trusts only main.
-    if: vars.AZURE_PLATFORM_PLAN_CLIENT_ID != '' && github.ref == 'refs/heads/main'
+    name: The VM's own report
+    # The plan identity can only read, and trusts only main. Without its settings the sign-in below fails, and so does the run.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

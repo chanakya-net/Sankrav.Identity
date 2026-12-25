@@ -96,8 +96,8 @@ jobs:
             tofu -chdir="$root" test
           done
 
-      - name: Test the backup of product files
-        run: python3 -m unittest discover -s infra/azure/platform/dev/tests
+      - name: Test the alarms
+        run: infra/azure/platform/watch/tests.sh
 
       - name: Check which pods the cluster rules refuse
         run: infra/azure/platform/cluster/tests/rules.sh
