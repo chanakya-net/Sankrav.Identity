@@ -1,0 +1,17 @@
+# Same settings as the jobs in infra/azure/envs/dev/jobs.tf. A workflow can choose an operation, but never its arguments.
+clientId: d611e75b-ad87-42e5-b5b4-85f3a52af329
+command: [dotnet, Sankrav.Identity.Migrations.dll]
+operations:
+  migration: [deploy]
+  # Reads the switches and changes nothing. It proves that the namespace reaches the database and may sign in.
+  check-database: [list-switches]
+  # Forgets every recorded copy of Host and Worker except the ones on this cluster, whose names are fixed in deploy/k3s.
+  retire-replicas: [retire-replicas, identity-host, identity-worker]
+env:
+  ASPNETCORE_ENVIRONMENT: Production
+  IDENTITY_DEPLOY_ADMIN: "true"
+  IDENTITY_DEPLOY_PUBLISHER: "true"
+  IDENTITY_MIGRATIONS_CONNECTION: "Host=psql-sankrav-identity-dev.postgres.database.azure.com;Port=5432;\
+    Database=sankrav_identity;Username=identity_deployer;SSL Mode=VerifyFull"
+  IdentityPlatform__UseEntraDatabaseAuth: "true"
+  SecretStore__ActiveSigningKeyId: kid-dev-2026-12

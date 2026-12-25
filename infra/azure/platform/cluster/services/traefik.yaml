@@ -27,15 +27,34 @@ global:
   checkNewVersion: false
   aliasHeadersStrategy: delete
 
-# It may read routes and certificates only in these namespaces. A route needs the annotation "kubernetes.io/ingress.class: traefik",
-# because Traefik without cluster-wide rights ignores ingressClassName.
+# It may read routes and certificates only in these namespaces, never where an app keeps secrets. In "web" each route goes to a
+# Service that only names the product's own Service, which Traefik calls an external name. A route needs the annotation
+# "kubernetes.io/ingress.class: traefik", because Traefik without cluster-wide rights ignores ingressClassName.
 providers:
   kubernetesCRD:
     enabled: false
   kubernetesIngress:
-    namespaces: [check]
+    namespaces: [check, web]
+    allowExternalNameServices: true
     publishedService:
       enabled: false
+  # Publisher checks its callers' certificates itself, so its traffic passes through still encrypted.
+  file:
+    enabled: true
+    content:
+      tcp:
+        routers:
+          identity-publisher:
+            entryPoints: [websecure]
+            rule: HostSNI(`identity-publisher.sankrav.com`)
+            service: identity-publisher
+            tls:
+              passthrough: true
+        services:
+          identity-publisher:
+            loadBalancer:
+              servers:
+                - address: publisher.identity.svc.cluster.local:8443
 rbac:
   namespaced: true
 ingressClass:

@@ -44,6 +44,12 @@ variable "container_apps_outbound_ips" {
   default     = []
 }
 
+variable "cluster_ip_address" {
+  description = "Public address of the VM that runs the k3s cluster. Identity's apps there use the same database."
+  type        = string
+  default     = "20.207.103.206"
+}
+
 variable "allow_all_azure_to_database" {
   description = "Temporary: lets every Azure address reach PostgreSQL until container_apps_outbound_ips is complete. Then set it to false."
   type        = bool

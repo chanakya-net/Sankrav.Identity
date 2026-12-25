@@ -1,0 +1,4 @@
+# What the platform sets up for one product. Each file in ../products is one product.
+apiVersion: v2
+name: product
+version: 1.0.0
