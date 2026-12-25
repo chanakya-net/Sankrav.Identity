@@ -19,7 +19,8 @@ apps:
     secrets: [otlp-headers]
   worker:
     images: [ghcr.io/chanakya-net/sankrav-identity-worker]
-    internet: [443, 587, 4318, 5432]
+    # 80 is for checking that the mail server's certificate was not revoked. Without it no email is sent.
+    internet: [80, 443, 587, 4318, 5432]
     secrets: [otlp-headers, dotplus-smtp-host, dotplus-smtp-username, dotplus-smtp-password, dotplus-smtp-from-email]
   admin:
     images: [ghcr.io/chanakya-net/sankrav-identity-admin]
