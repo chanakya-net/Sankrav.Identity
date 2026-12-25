@@ -1,3 +1,7 @@
+{{- define "command" -}}
+{{- /* The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address. */ -}}
+{{- concat (list "/bin/sh" "-c" "sleep 2 && exec \"$@\"" "sh") .Values.command | toJson }}
+{{- end }}
 {{- define "args" -}}
 {{- get .Values.operations .Values.operation | required "This product has no such operation" | toJson }}
 {{- end }}
