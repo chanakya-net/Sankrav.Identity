@@ -198,7 +198,9 @@ network rules, web addresses and a permission for the product's own workflow. Fo
 | `address`, `port` | Its web address, with a certificate, and the port on which it listens. Add both DNS records first |
 | `passthrough` | The app ends the encryption itself and is the only one that may open its certificate. Its route is in `services/traefik.yaml` |
 | `aliases` | More web addresses for the same app and port. They share its certificate, so all their DNS records must exist first |
-| `callers` | For an app without a web address: which apps of the product may call it, and on which ports. They reach it as `http://APP:PORT` |
+| `callers` | For an app without a web address, or with `passthrough`: which apps may call it, and on which ports. They reach it as `http://APP:PORT`. An app of another product is written as `PRODUCT/APP` |
+| `clusterIP` | With `callers`: a fixed address inside the cluster, from `10.43.0.2` to `10.43.0.255` and used only once. Callers that check the certificate put it with the name into their `hostAliases` |
+| `calls` | The apps of other products that it calls, as `PRODUCT/APP`, and on which ports. They must list it in `callers` too |
 | `internet` | The ports that it may reach on the internet. 443 includes the other products. Without this it reaches nothing |
 | `secrets` | Names in the product's vault. They become a Secret with the app's name |
 | `files` | It gets the folder `/data/products/PRODUCT/APP` as a volume claim with the app's name. The value says how the daily backup copies it: `live` or `export` |
@@ -223,8 +225,8 @@ Only then may another app use the same name.
 
 **CPU.** The VM has four cores, and the platform's own pods reserve about 0.4. `cpuRequests` is kept free for a product, so all products
 together must stay below 3.5 cores, which `cluster/tests/product.sh` checks. `cpuLimits` may add up to more, because the products are
-rarely busy at the same time. Planned: Identity 0.6 and its migration 0.1, Garage 0.6, Retail 0.6, Messaging with RabbitMQ 0.9. That
-leaves about 0.7 for more products.
+rarely busy at the same time. Planned: Identity 0.6 and its migration 0.1, Garage 0.6, Retail 0.6, Messaging 0.45 and its
+migration 0.1, RabbitMQ 0.25. That leaves about 0.6 for more products.
 
 ### Migrations and other work on a database
 
@@ -233,7 +235,7 @@ with the fixed settings in `cluster/migrations/`. That file also lists the other
 
 | Choice | What it does |
 |---|---|
-| `check-database` | Only reads. It proves that the namespace reaches the database and may sign in. The product's tables must exist already |
+| `check-database` | Only reads. It proves that the namespace reaches the database and may sign in. The product's tables must exist already. Messages has none: its `migration` with nothing to apply proves the same |
 | `migration` | Changes the database, and records the commit for the product's release |
 | `retire-replicas` | Identity only: forgets every recorded copy of Host and Worker outside this cluster. It needs the commit of the last migration, and fails while another copy still reports |
 
@@ -270,9 +272,29 @@ Do this once, in this order. It changes nothing for users. The move itself is in
 7. Set the repository variable `K3S_RELEASES` to `on`.
 
 GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in
-`dev/vm/github-authentication.yaml`: the platform's own, and `release-k3s.yml` in any repository of the owner. Signing in alone allows
-nothing: each user also needs a role in the cluster. A product gets one for its own namespace from `cluster/products/`, by its repository
-ID, and the platform workflow gets full control from `dev/vm/github-access.yaml`.
+`dev/vm/github-authentication.yaml`: the platform's own, and `release-k3s.yml` in any repository of the owner, in its environment
+`dev-k3s` or, for RabbitMQ, `dev-k3s-broker`. Signing in alone allows nothing: each user also needs a role in the cluster. A product
+gets one for its own namespace from `cluster/products/`, by its repository ID, and the platform workflow gets full control from
+`dev/vm/github-access.yaml`.
+
+### Change who may sign in, without replacing the VM
+
+k3s reads `dev/vm/github-authentication.yaml` again when the file changes on the VM. Merge the change first. Then, as the owner, with both
+commits:
+
+```bash
+file=infra/azure/platform/dev/vm/github-authentication.yaml
+{
+  echo "before=$(git show OLD_COMMIT:$file | shasum -a 256 | cut -d' ' -f1) contents=$(git show NEW_COMMIT:$file | base64 | tr -d '\n')"
+  cat infra/azure/platform/dev/change-sign-in.sh
+} > /tmp/change-sign-in.sh
+az vm run-command invoke --resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev --command-id RunShellScript \
+  --scripts @/tmp/change-sign-in.sh --query 'value[0].message' --output tsv
+```
+
+It must end with `change-sign-in: OK`. If k3s refuses the new file, the old one comes back. Then approve one run of a workflow that could
+sign in before and one of the new kind. The next `vm` run still replaces the VM, because the file is part of its setup. Until that suits
+you, do not approve one.
 
 ## Good to know
 
@@ -340,13 +362,17 @@ A backup holds the cluster's database, not the files that apps keep on the data 
 create new login keys, an empty message broker or an empty ledger, and send messages based on them. A restored cluster therefore waits,
 through restarts too, and saves nothing until you release it:
 
+Some products have steps of their own before the release, because what the disks and the cluster say can be from different times. For
+Messages and RabbitMQ, follow **After a restored cluster** in `deploy/k3s/README.md` of Sankrav.Messages together with these steps:
+
 1. If the disks of the products are still on the data disk, keep them: they are newer than any backup. Follow **Restore a product's files**
    only for a product whose disk is missing or damaged. If a product has files but no backup, find out why before you go on.
 2. Make sure that no other copy of an app is running. For Identity, that is Worker on Container Apps: see the commands for the old side in
    `deploy/k3s/README.md`.
 3. Run `platform.sh release` and name every app that has `files` in `cluster/products/`, such as
-   `platform.sh release messaging/rabbitmq messaging/web`. It starts nothing if the disks hold other folders than these, or if a product has
-   a backup of files but no disk. If an app has really never kept files, leave it out. Without any such app, run it without names.
+   `platform.sh release broker/rabbitmq messaging/admin messaging/worker` and those of the other products. It
+   starts nothing if the disks hold other folders than these, or if a product has a backup of files but no disk. If an app has really
+   never kept files, leave it out. Without any such app, run it without names.
 4. Wait a minute, then run `platform.sh check`. If the restored cluster is older than a product, run **Deploy Platform Dev** with
    `products`. Until then `platform-folders.service` fails, because it finds folders that the cluster does not list.
 

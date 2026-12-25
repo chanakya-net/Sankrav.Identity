@@ -14,7 +14,7 @@ on:
       product:
         description: With the last three, the product whose database is used
         type: choice
-        options: [identity, retail, garage]
+        options: [identity, retail, garage, messaging]
         default: identity
       commit:
         description: With the last three, the full ID of the main commit whose tested build provides the image

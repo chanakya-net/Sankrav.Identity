@@ -13,9 +13,9 @@ jwt:
       - expression: claims.repository_owner_id == '43135504' && claims.ref == 'refs/heads/main'
         message: Only main branches of the Sankrav owner may sign in.
       # Every product releases with a workflow of the same name, so that a new product does not replace the VM. Which namespace it may
-      # change is set by its repository ID in cluster/products.
+      # change is set by its repository ID in cluster/products. RabbitMQ has an environment of its own in the repository of Messages.
       - expression: >-
-          (claims.environment == 'dev-k3s'
+          (claims.environment in ['dev-k3s', 'dev-k3s-broker']
             && claims.workflow_ref == claims.repository + '/.github/workflows/release-k3s.yml@refs/heads/main')
           || (claims.environment == 'dev-platform' && claims.repository_id == '1502371390'
             && claims.workflow_ref == 'chanakya-net/Sankrav.Identity/.github/workflows/platform.yml@refs/heads/main')

@@ -41,6 +41,8 @@ render other tests/product-shop.yaml --set apps.web.address=other.sankrav.com --
 render identity products/identity.yaml --set vault.clientId=test | kube apply --filename -
 render retail products/retail.yaml --set vault.clientId=test | kube apply --filename -
 render garage products/garage.yaml --set vault.clientId=test | kube apply --filename -
+render messaging products/messaging.yaml --set vault.clientId=test | kube apply --filename -
+render broker products/broker.yaml --set vault.clientId=test | kube apply --filename -
 refuse "a misspelled setting" "additional properties" render shop tests/product-shop.yaml --set apps.web.adress=shop.sankrav.com
 refuse "files without saying how they are copied" "must be one of" render shop tests/product-shop.yaml --set apps.web.files=true \
   --set limits.files=1Gi
@@ -62,6 +64,25 @@ accept "both addresses in one certificate" same certificate/shop-web web '{.spec
 accept "both addresses in the route" same ingress/shop-web web '{.spec.rules[*].host}' "shop.sankrav.com www.shop.sankrav.com"
 accept "each port of an inner app once" same service/worker shop '{.spec.ports[*].port}' "9000 9001"
 accept "a caller's own ports, and no others" same networkpolicy/worker-from-door shop '{.spec.ingress[0].ports[*].port}' 9000
+accept "RabbitMQ's certificate next to its callers" same certificate/rabbitmq-certificate broker '{.spec.dnsNames[0]}' \
+  rabbitmq-dev.sankrav.com
+accept "one port of RabbitMQ" same service/rabbitmq broker '{.spec.ports[*].port}' 5671
+# The other app of a rule between two products: NAMESPACE APP.
+between() {
+  local peer='.namespaceSelector.matchLabels.kubernetes\.io/metadata\.name'
+  same "networkpolicy/$1" "$2" "{.spec.$3$peer} {.spec.$3.podSelector.matchLabels.platform\.sankrav\.com/app}" "$4"
+}
+accept "only Worker as its caller" between rabbitmq-from-messaging-worker broker 'ingress[*].from[*]' "messaging worker"
+accept "Worker's way to it" between worker-to-broker-rabbitmq messaging 'egress[*].to[*]' "broker rabbitmq"
+accept "its fixed address" same service/rabbitmq broker '{.spec.clusterIP}' 10.43.0.71
+refuse "Traefik at RabbitMQ, which has an address only for its certificate" "not found" \
+  kube get networkpolicy/rabbitmq-from-traefik --namespace broker
+accept "Traefik at Identity's Publisher" kube get networkpolicy/publisher-from-traefik --namespace identity
+refuse "Messages' workflow at RabbitMQ" no kube auth can-i create deployments.apps --namespace broker --as github:1290173233:dev-k3s
+refuse "RabbitMQ's workflow at Messages" no kube auth can-i create deployments.apps --namespace messaging \
+  --as github:1290173233:dev-k3s-broker
+refuse "a call to another product without its name" "does not match pattern" render shop tests/product-shop.yaml \
+  --set 'apps.worker.calls.rabbitmq={5671}'
 accept "the certificate that an app keeps itself" kube get certificate/door-certificate --namespace shop
 refuse "a route of Traefik for that app" "not found" kube get ingress/shop-door --namespace web
 door_rules=$(kube get apprules/apps --namespace shop --output 'jsonpath={.spec.apps.door.secrets} {.spec.apps.web.secrets}')
@@ -210,7 +231,9 @@ other_migration() {
     --set-string "image=ghcr.io/chanakya-net/sankrav.$1/migrate@sha256:$(printf '0%.0s' {1..64})" | kube apply --filename -
 }
 for work in check-database migration; do
-  for product in "retail 40 1192608839" "garage 64 1499445644"; do
+  for product in "retail 40 1192608839" "garage 64 1499445644" "messaging 40 1290173233"; do
+    # The migration of Messages has no check of its own.
+    if [[ $product == messaging* && $work == check-database ]]; then continue; fi
     read -r name length id <<< "$product"
     other_migration "$name" "$length" "$work"
     accept "the pod for $work of $name" retry pods_exist "$name-ops" 1

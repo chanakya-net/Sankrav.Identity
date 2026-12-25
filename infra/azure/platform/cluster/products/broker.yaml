@@ -1,0 +1,26 @@
+# RabbitMQ and its agent. Their settings are in deploy/k3s/rabbitmq.yaml of the repository Sankrav.Messages. They are released with an
+# approval of their own, so whoever releases Admin and Worker cannot reach the messages, the accounts or the administrator.
+githubUser: github:1290173233:dev-k3s-broker
+limits:
+  # One pod. It is never updated with a second one next to it.
+  cpuRequests: 250m
+  cpuLimits: "2"
+  memory: 1280Mi
+  files: 3Gi
+vault:
+  url: https://kv-sankrav-msg-dev.vault.azure.net/
+  # The output "client_ids" of .tofu/bootstrap/cluster in Sankrav.Messages. While it is empty, "products" refuses to start.
+  clientId: c632492a-885f-4c68-a33d-3d0d3b46fdb8
+apps:
+  rabbitmq:
+    images:
+      - ghcr.io/chanakya-net/sankrav.messages/agent
+      - docker.io/library/rabbitmq@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
+    # Only for its certificate. No route leads here from outside. Its callers find it with "hostAliases", so the address never changes.
+    clusterIP: 10.43.0.71
+    address: rabbitmq-dev.sankrav.com
+    port: 5671
+    passthrough: true
+    callers: { messaging/worker: [5671] }
+    secrets: [rabbitmq-agent-key]
+    files: export
