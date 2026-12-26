@@ -61,13 +61,20 @@ variables {
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPQ3JD9oiXTT93H8NfZ+QVLu6Z8wijfujkairVWTg97O"
 }
 
-run "only_web_and_cluster_api_ports_are_open" {
+run "only_pilot_ports_are_open" {
   command = plan
 
   assert {
-    condition = [for rule in azurerm_network_security_group.platform.security_rule : rule.destination_port_ranges] == [
-      toset(["80", "443", "6443"])
-    ]
+    condition = length(azurerm_network_security_group.platform.security_rule) == 2 && alltrue([
+      for rule in azurerm_network_security_group.platform.security_rule :
+      rule.direction == "Inbound" && rule.access == "Allow" && rule.source_address_prefix == "Internet" &&
+      rule.source_port_range == "*" && rule.destination_address_prefix == "*" && (
+        (rule.name == "web-and-cluster-api" && rule.protocol == "Tcp" && rule.priority == 100 &&
+        rule.destination_port_ranges == toset(["80", "443", "6443"])) ||
+        (rule.name == "wireguard" && rule.protocol == "Udp" && rule.priority == 110 &&
+        rule.destination_port_ranges == toset(["51820"]))
+      )
+    ])
     error_message = "SSH and every other port must stay closed."
   }
 }

@@ -17,6 +17,8 @@ on:
           - Maintenance - start again
           - Maintenance - stop Worker
           - Maintenance - start Worker
+          - Verify public connection
+          - Verify private connection
         default: Release newest version
 
 permissions:
@@ -70,6 +72,7 @@ jobs:
           set -euo pipefail
           note=""
           case "$CHANGE" in
+            "Verify public connection"|"Verify private connection") command=verify ;;
             "Release newest version") command=release ;;
             "Roll back to previous version") command=roll-back ;;
             "Maintenance - stop everything")
@@ -101,7 +104,7 @@ jobs:
         run: infra/azure/platform/cluster/prepare-release.sh "$COMMAND"
 
   release:
-    name: Change Identity after approval
+    name: ${{ needs.prepare.outputs.command == 'verify' && 'Verify' || 'Change' }} Identity after approval
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -110,7 +113,6 @@ jobs:
       contents: read
       id-token: write
     env:
-      KUBECONFIG: ${{ github.workspace }}/kubeconfig
       RECORD_FILE: ${{ github.workspace }}/release-record.json
     steps:
       # The settings belong to the images, so both come from the same commit. The history shows whether the database is newer.
@@ -130,21 +132,104 @@ jobs:
           EOF
           sudo install kubectl /usr/local/bin/
 
+      # A release can select an older build. Compare actual script bytes before exposing the peer key.
+      - name: Check release scripts against the approved main revision
+        if: vars.K3S_PRIVATE_API_URL != ''
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD "$GITHUB_SHA"
+          for script in deploy/k3s/release.sh infra/azure/platform/cluster/{release-lib,github-token}.sh; do
+            if [[ ! -f "$script" || -L "$script" ]] || ! git cat-file blob "$GITHUB_SHA:$script" | cmp -s - "$script"; then
+              echo "::error::Release scripts differ from reviewed main. Review the selected build before deploying."
+              exit 1
+            fi
+          done
+
+      # Always from reviewed main, including when an older application was selected.
+      - name: Select Kubernetes route
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 1
+        env:
+          CHANGE: ${{ inputs.change }}
+          API_URL: ${{ vars.K3S_API_URL }}
+          PRIVATE_URL: ${{ vars.K3S_PRIVATE_API_URL }}
+          SERVER_KEY: ${{ vars.WG_SERVER_PUBLIC_KEY }}
+          WG_PRIVATE_KEY: ${{ secrets.WG_PRIVATE_KEY }}
+          PEER: 11
+        run: |
+          set -euo pipefail
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          case "$CHANGE" in
+            "Verify private "*) test -n "$PRIVATE_URL" ;;
+            "Verify public "*) test -z "$PRIVATE_URL" ;;
+          esac
+          if [[ -z "$PRIVATE_URL" ]]; then exit 0; fi
+          [[ "$PRIVATE_URL" == https://10.250.64.1:6443 && "$API_URL" =~ ^https://([0-9.]+):6443$ ]]
+          host=${BASH_REMATCH[1]}
+          key=$WG_PRIVATE_KEY
+          unset WG_PRIVATE_KEY
+          [[ -n "$key" && -n "$SERVER_KEY" ]]
+          test -z "$(ip -4 route show exact 10.250.64.1/32)"
+          # Ubuntu Noble package verified against the signed Ubuntu index.
+          if ! command -v wg >/dev/null; then
+            echo "Using pinned WireGuard tools"
+            curl -fsSL --max-time 12 -o wg.deb https://archive.ubuntu.com/ubuntu/pool/main/w/wireguard/wireguard-tools_1.0.20210914-1ubuntu4_amd64.deb
+            echo '19790a3203a12791bfaf622ea000780a7558de858766100d52f802079d44c400  wg.deb' | sha256sum -c -
+            dpkg-deb -x wg.deb wg-tools
+            sudo install wg-tools/usr/bin/wg /usr/local/bin/wg
+          fi
+          sudo ip link add wg-k3s type wireguard
+          touch "$RUNNER_TEMP/wg-created"
+          printf '%s\n' "$key" | sudo -n wg set wg-k3s private-key /dev/stdin peer "$SERVER_KEY" \
+            endpoint "$host:51820" allowed-ips 10.250.64.1/32 persistent-keepalive 25
+          sudo ip address add "10.250.64.$PEER/32" dev wg-k3s
+          sudo ip link set wg-k3s mtu 1380 up
+          sudo ip route add 10.250.64.1/32 dev wg-k3s
+          ip route get 10.250.64.1 | grep 'dev wg-k3s '
+
       - name: Sign in to the cluster
         env:
+          PRIVATE_URL: ${{ vars.K3S_PRIVATE_API_URL }}
+          GATE_NAME: dev-k3s
           API_URL: ${{ vars.K3S_API_URL }}
           CA_CERT: ${{ vars.K3S_CA_CERT }}
         run: |
           set -euo pipefail
           printf '%s\n' "$CA_CERT" > "$RUNNER_TEMP/ca.crt"
-          kubectl config set-cluster platform --server="$API_URL" --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
+          server=$API_URL
+          if [[ -n "$PRIVATE_URL" ]]; then
+            server=$PRIVATE_URL
+          fi
+          host=${API_URL#https://}
+          kubectl config set-cluster platform --server="$server" --tls-server-name="${host%:6443}" \
+            --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
           kubectl config set-credentials github --exec-api-version=client.authentication.k8s.io/v1 \
             --exec-interactive-mode=Never --exec-command="$GITHUB_WORKSPACE/infra/azure/platform/cluster/github-token.sh"
           kubectl config set-context platform --cluster=platform --user=github
           kubectl config use-context platform
-          kubectl auth whoami
+          identity=$(timeout 25s kubectl --request-timeout=15s auth whoami -o jsonpath='{.status.userInfo.username}')
+          test "$identity" = "github:$GITHUB_REPOSITORY_ID:$GATE_NAME"
+          if [[ -n "$PRIVATE_URL" ]]; then
+            sudo wg show wg-k3s latest-handshakes | awk '$2 > 0 { ok=1 } END { exit !ok }'
+          fi
+          echo "Verified $identity on $server"
+
+      - name: Verify permissions without deploying
+        if: startsWith(inputs.change, 'Verify ')
+        timeout-minutes: 1
+        env:
+          SCOPE: identity
+        run: |
+          set -euo pipefail
+          kubectl auth can-i get pods -n "$SCOPE" --quiet
+          kubectl auth can-i patch deployments -n "$SCOPE" --quiet
+          denied=$(kubectl auth can-i get secrets -n kube-system) || test "$?" = 1
+          test "$denied" = no
+          denied=$(kubectl auth can-i patch deployments -n garage) || test "$?" = 1
+          test "$denied" = no
 
       - name: Change the apps
+        if: contains(fromJSON('["release","roll-back","stop-all","start","stop-worker","start-worker"]'), needs.prepare.outputs.command)
         env:
           COMMAND: ${{ needs.prepare.outputs.command }}
           API_URL: ${{ vars.K3S_API_URL }}
@@ -163,10 +248,18 @@ jobs:
 
       # The next run shows it before the approval, because it cannot look into the cluster by then.
       - name: Keep the record of the versions
-        if: always() && hashFiles('release-record.json') != ''
+        if: always() && contains(fromJSON('["release","roll-back","stop-all","start","stop-worker","start-worker"]'), needs.prepare.outputs.command) && hashFiles('release-record.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-record
           path: release-record.json
           overwrite: true
           retention-days: 90
+
+      - name: Remove the private route
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/ca.crt"
+          if [[ -f "$RUNNER_TEMP/wg-created" ]]; then sudo ip link delete wg-k3s; fi

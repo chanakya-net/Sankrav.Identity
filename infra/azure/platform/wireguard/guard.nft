@@ -1,0 +1,22 @@
+# Replace only our table in a single transaction. Filter before Service DNAT.
+add table inet sankrav_wg
+delete table inet sankrav_wg
+table inet sankrav_wg {
+  chain inbound {
+    ip daddr 10.250.64.1 tcp dport 6443 accept
+    counter drop
+  }
+  chain early {
+    type filter hook prerouting priority -310; policy accept;
+    iifname "wg-k3s" jump inbound
+  }
+  chain local {
+    type filter hook input priority -10; policy accept;
+    iifname "wg-k3s" jump inbound
+  }
+  chain transit {
+    type filter hook forward priority -10; policy accept;
+    iifname "wg-k3s" counter drop
+    oifname "wg-k3s" counter drop
+  }
+}
