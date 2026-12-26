@@ -21,18 +21,19 @@ Retail, Garage and Messages are released from their own repositories. This repos
 | `github-token.sh`: signs the release in to the cluster with a token of five minutes | A copy in each repository | The same. The original is `cluster/github-token.sh` |
 | VM, web routing, certificates, secrets, safety rules and backups | Here | All apps use the same ones. Two copies would overwrite each other |
 | An app's web address, network rules, limits and list of secrets | Here, `cluster/products/PRODUCT.yaml` | Otherwise an app's release could give itself more rights on the VM |
-| Starting an app's database migration | Here, `cluster/migrations/PRODUCT.yaml` | An app's release must not be able to change its database structure |
+| `release-lib.sh` and `prepare-release.sh`: how every product releases and rolls back | A copy in each repository | The same. The originals are in `cluster/`, with their tests |
+| The command and settings that update an app's database | Here, `cluster/migrations/PRODUCT.yaml` | An app's release starts the update, but cannot choose what it runs |
 
-So use this repository only when an app needs something new on the VM, or a migration.
+So use this repository only when an app needs something new on the VM.
 
 ### Before a repository becomes private
 
 Solve these first. Today they work because all four repositories are public:
 
-- **Approval:** On GitHub's plans below Enterprise, only public repositories can require a reviewer for an environment. Without that rule the
-  release workflows stop, so nothing is released without approval, but nothing can be released either.
-- **Migrations:** **Deploy Platform Dev** here reads the app's builds and its history on main. For a private app it needs its own read access
-  to that repository.
+- **Approval:** On GitHub's plans below Enterprise, only public repositories can require a reviewer for an environment. Without that rule
+  the release workflows stop, so nothing is released without approval, but nothing can be released either.
+- **Database checks:** `check-database` of **Deploy Platform Dev** reads the app's builds. For a private app it needs its own read access to
+  that repository.
 - **Images:** The VM downloads them without a login. An image package that becomes private needs a login on the VM.
 - **Cost:** GitHub builds public repositories for free. Private ones have a limited number of free minutes each month.
 
@@ -158,8 +159,7 @@ Start **Deploy Platform Dev** on `main` and choose what to change. Each choice a
 | `services` | Installs Traefik (web traffic), cert-manager (certificates) and External Secrets (copies from Key Vault), with its limits |
 | `check` | Puts up `https://platform-check.sankrav.com`, first with a test certificate and then with a real one |
 | `rules` | Limits which pods may start, what they may open and which connections they may use. Then restarts the check page and tests it |
-| `products` | Sets up a namespace for every file in `cluster/products/`, without its apps, and updates its `AppRules`. Needs `rules` |
-| `migration` | Runs one product's database migration with the image that the tested main build of a commit published |
+| `products` | Sets up a namespace for every file in `cluster/products/`, without its apps, and one for its work on the database. Updates their `AppRules`. Needs `rules` |
 
 The first time, use them in this order. Before that:
 
@@ -177,8 +177,7 @@ Then remember:
   because Traefik can read every secret in the namespaces it watches.
 - **Each service account has rules.** The `AppRules` of a namespace list the images, secrets and volumes that it may use. Without
   `AppRules` no pod starts there. `cluster/tests/rules.sh` shows what is refused.
-- **Images that we do not build are listed with their digest,** so an update changes the app and its `AppRules`. For a
-  migration, `migration` does both with the image that you approve.
+- **Images that we do not build are listed with their digest,** so an update changes the app and its `AppRules`.
 - **Every pod carries the label `platform.sankrav.com/app`** with the name of its service account. Services and network rules choose pods
   by it, because no pod can carry another app's name.
 - **If wrong rules keep pods from starting,** correct the `AppRules` and run `rules` again. The rules never apply to the platform's own
@@ -209,11 +208,12 @@ With `limits.files`, such as `5Gi`, the product gets its own disk of that size. 
 the daily save fails until it is corrected. To remove an app with files, also delete its volume and its folder on the disk.
 
 - `live` is for ordinary files and SQLite databases. The backup copies them while the app runs.
-- `export` is for an app whose files cannot be copied while it runs, such as RabbitMQ. Before 01:45 in India it must write a complete copy of
-  its data every day, then rename that folder to `backup/YYYYMMDDTHHMMSSZ` (UTC), and delete older ones. Only the newest one is backed up.
+- `export` is for an app whose files cannot be copied while it runs, such as RabbitMQ. Before 01:45 in India it must write a complete copy
+  of its data every day, then rename that folder to `backup/YYYYMMDDTHHMMSSZ` (UTC), and delete older ones. Only the newest one is backed
+  up.
 
-The product's workflow may only change its Deployments, Jobs, CronJobs and ConfigMaps. Whoever approves a release of a product can therefore use
-everything that the product's ordinary apps can use, but not the migration and no other product.
+The product's workflow may only change its Deployments, Jobs, CronJobs and ConfigMaps. Whoever approves a release of a product can therefore
+use everything that the product's ordinary apps can use, and update its database as described below, but reach no other product.
 
 **Stop using an app** in this order. A change of `AppRules` does not stop pods that already run:
 
@@ -228,33 +228,38 @@ together must stay below 3.5 cores, which `cluster/tests/product.sh` checks. `cp
 rarely busy at the same time. Planned: Identity 0.6 and its migration 0.1, Garage 0.6, Retail 0.6, Messaging 0.45 and its
 migration 0.1, RabbitMQ 0.25. That leaves about 0.6 for more products.
 
-### Migrations and other work on a database
+### Work on a database
 
-A migration may change the whole database, so the product's own workflow cannot start it. It runs in the namespace `PRODUCT-ops`, once,
-with the fixed settings in `cluster/migrations/`. That file also lists the other operations and their arguments:
+An account that updates a database may change all of it. So it has a namespace of its own, `PRODUCT-ops`, and the product's workflow may
+only start jobs there. The `AppRules` let such a job run nothing but the product's own migration image, with the settings and one of the
+operations in `cluster/migrations/PRODUCT.yaml`. The workflow cannot read a job's output, change these rules, or reach the database of
+another product. `cluster/tests/product.sh` shows what is refused.
 
-| Choice | What it does |
-|---|---|
-| `check-database` | Only reads. It proves that the namespace reaches the database and may sign in. The product's tables must exist already. Messages has none: its `migration` with nothing to apply proves the same |
-| `migration` | Changes the database, and records the commit for the product's release |
-| `retire-replicas` | Identity only: forgets every recorded copy of Host and Worker outside this cluster. It needs the commit of the last migration, and fails while another copy still reports |
+What protects the database is therefore the approval of the release, and that only the main build of the product's repository can publish
+its migration image.
 
-For a release:
+| Operation | Started by | What it does |
+|---|---|---|
+| `migration` | Every release, before it changes the apps | Changes the database. The release remembers the commit, and refuses an older one later |
+| `check-database` | **Deploy Platform Dev** | Only reads, with the image of the newest build. It proves that the namespace reaches the database and may sign in. The product's tables must exist already. Messages has none: its `migration` with nothing to apply proves the same |
+| `retire-replicas` | **Deploy Platform Dev**. The rules allow it only while that runs, and Identity's workflow has no access meanwhile. If the run breaks off, run `products` | Identity only: forgets every recorded copy of Host and Worker outside this cluster, and fails while another copy still reports |
 
-1. Wait until the main build of the commit is green.
-2. Start **Deploy Platform Dev** with `migration` and the full commit ID. Compare the commit, build and image that it shows, then approve.
-3. Start the product's release with the same commit. It stops if the migration of that commit has not succeeded.
+After a change in `cluster/migrations/`, run `products`. A product needs a main build that stores its image digests in the same way as
+Identity's: an artifact `image-digests-COMMIT` with `images.tfvars.json`.
 
-An earlier version is put back with the product's release alone. The database stays as it is.
+### Releases and rollbacks
 
-Only add a product to the workflow's list if its main build stores its image digests in the same way as Identity's: an artifact
-`image-digests-COMMIT` with `images.tfvars.json`. `repository` in `cluster/migrations/PRODUCT.yaml` says where that build is.
+Every product has a workflow with the file name `release-k3s.yml` and the same two main choices: release the newest version, and roll back
+to the previous one. The ConfigMap `release` in the product's namespace holds the current and the previous version, each with the exact
+settings of its apps. So a rollback needs nothing from GitHub, and it works even after GitHub deleted the build. If a run breaks off, the
+record says which version may run in part, and a rollback returns to the one before it. After a newer release instead, nothing older is
+saved. Each release also leaves a small artifact `release-record`, only so that the next run can show the versions before its approval.
 
 ### Release Identity here
 
-`release-k3s.yml` changes Identity's apps on the cluster. A release leaves Worker out until `start-worker` has started it, because two
-Workers could send messages twice. If a release fails, the versions from before come back, and an app that did not run before is removed.
-Releases, checks, stops and starts are in [`deploy/k3s/README.md`](../../../deploy/k3s/README.md).
+`release-k3s.yml` changes Identity's apps on the cluster. A release leaves Worker out until **Maintenance - start Worker** has started it,
+because two Workers could send messages twice. If a release fails, the versions from before come back, and an app that did not run before is
+removed. Releases, checks, stops and starts are in [`deploy/k3s/README.md`](../../../deploy/k3s/README.md).
 
 On a new cluster, do this once, in this order.
 
@@ -267,8 +272,8 @@ On a new cluster, do this once, in this order.
 4. At the DNS provider, add `_acme-challenge.NAME` as `CNAME` to `NAME.acme.sankrav.com` for `identity`, `identity-admin` and
    `identity-publisher`. Add `A` records with the VM's address for all three.
 5. Run `services`, `rules` and `products`.
-6. Run `check-database` with a commit whose main build is green. If it fails, stop: neither a migration nor a release can work. Only a
-   database that is certainly new and empty has nothing to check yet. There, run `migration` first.
+6. Run `check-database`. If it fails, stop: a release cannot work either. Only a database that is certainly new and empty has nothing to
+   check yet. There, the first release makes the tables.
 7. Set the repository variable `K3S_RELEASES` to `on`.
 
 GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in

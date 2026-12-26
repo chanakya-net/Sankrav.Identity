@@ -32,8 +32,8 @@ spec:
                     type: object
                     required: [images]
                     x-kubernetes-validations:
-                      - rule: "!has(self.exactly) || (size(self.images) == 1 && self.images[0].contains('@'))"
-                        message: An account with "exactly" needs one image, written as NAME@sha256:DIGEST.
+                      - rule: "!has(self.exactly) || size(self.images) == 1"
+                        message: An account with "exactly" needs one image.
                     properties:
                       images:
                         description: >-
@@ -57,16 +57,21 @@ spec:
                       exactly:
                         description: >-
                           For an account with special rights, such as a migration. The pod must have one container with exactly
-                          this command and input. Its only file from outside the image is the Azure token.
+                          this command, the arguments of one of the operations, and this input. Its only file from outside the
+                          image is the Azure token.
                         type: object
-                        required: [command, args, env]
+                        required: [command, operations, env]
                         properties:
                           command:
                             type: array
                             items: { type: string }
-                          args:
+                          operations:
+                            description: The arguments of each piece of work that the account may do.
                             type: array
-                            items: { type: string }
+                            minItems: 1
+                            items:
+                              type: array
+                              items: { type: string }
                           env:
                             type: array
                             items:

@@ -1,5 +1,7 @@
-# How Identity changes its database. A workflow can choose an operation, but never its arguments.
+# How Identity changes its database. A release can choose an operation, but never its arguments.
 repository: chanakya-net/Sankrav.Identity
+# Only the main build of this repository publishes it. A job adds the digest of its build.
+image: ghcr.io/chanakya-net/sankrav-identity-migrations
 clientId: d611e75b-ad87-42e5-b5b4-85f3a52af329
 # The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.
 command: [/bin/sh, -c, 'sleep 2 && exec "$@"', sh, dotnet, Sankrav.Identity.Migrations.dll]
@@ -7,6 +9,8 @@ operations:
   migration: [deploy]
   # Reads the switches and changes nothing. It proves that the namespace reaches the database and may sign in.
   check-database: [list-switches]
+# Only Deploy Platform Dev can start these. A release cannot.
+platformOperations:
   # Forgets every recorded copy of Host and Worker except the ones on this cluster, whose names are fixed in deploy/k3s.
   retire-replicas: [retire-replicas, identity-host, identity-worker]
 env:

@@ -4,14 +4,13 @@
   "required": [
     "product",
     "tenantId",
-    "commit",
+    "githubUser",
     "repository",
     "image",
     "clientId",
     "command",
     "operations",
-    "env",
-    "operation"
+    "env"
   ],
   "additionalProperties": false,
   "properties": {
@@ -26,17 +25,17 @@
       "type": "string",
       "minLength": 1
     },
+    "githubUser": {
+      "type": "string",
+      "pattern": "^github:[0-9]+:[a-z0-9-]+$"
+    },
     "repository": {
       "type": "string",
       "pattern": "^chanakya-net/[A-Za-z0-9.-]+$"
     },
-    "commit": {
-      "type": "string",
-      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
-    },
     "image": {
       "type": "string",
-      "pattern": "^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$"
+      "pattern": "^[a-z0-9./_-]+$"
     },
     "clientId": {
       "type": "string",
@@ -56,10 +55,6 @@
         "type": "string"
       }
     },
-    "operation": {
-      "type": "string",
-      "minLength": 1
-    },
     "operations": {
       "type": "object",
       "minProperties": 1,
@@ -71,6 +66,21 @@
           "minLength": 1
         }
       }
+    },
+    "platformOperations": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "withPlatformOperations": {
+      "type": "boolean"
     }
   }
 }

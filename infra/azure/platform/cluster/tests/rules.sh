@@ -53,6 +53,8 @@ accept "an app with its secret, volume and Azure token" send "$web" '.spec.volum
   { name: "s", secret: { secretName: "web-settings" } }, { name: "f", persistentVolumeClaim: { claimName: "web-files" } }]'
 accept "a reviewed image that is not ours" send "$web" ".spec.containers[0].image = \"example.com/vendor/proxy@$digest\""
 accept "the reviewed migration" send "$migration" .
+accept "another version of the migration" send "$migration" ".spec.containers[0].image |= sub(\"@.*\"; \"@$other_digest\")"
+accept "its other operation" send "$migration" '.spec.containers[0].args = ["--check", "--quiet"]'
 accept "the check page" send "$check_page" .
 
 restricted='violates PodSecurity "restricted'
@@ -103,10 +105,12 @@ refuse "a token for another audience" "$token" send "$web" \
 
 as_migration='.spec.serviceAccountName = "migration" | .metadata.labels["platform.sankrav.com/app"] = "migration"'
 refuse "the migration account in another app" "$image" send "$web" "$as_migration"
-refuse "another version of the migration" "$image" \
-  send "$migration" ".spec.containers[0].image |= sub(\"@.*\"; \"@$other_digest\")"
+refuse "a migration without a digest" "$image" send "$migration" '.spec.containers[0].image = "example.com/shop/migration:1.0"'
+refuse "a migration with the image of another app" "$image" send "$migration" '.spec.containers[0].image |= sub("migration"; "web")'
 refuse "a migration with another command" "reviewed command" send "$migration" '.spec.containers[0].command = ["sh"]'
 refuse "a migration with other arguments" "reviewed command" send "$migration" '.spec.containers[0].args += ["--drop"]'
+refuse "a migration with only some arguments" "reviewed command" send "$migration" '.spec.containers[0].args = ["--check"]'
+refuse "a migration without arguments" "reviewed command" send "$migration" 'del(.spec.containers[0].args)'
 refuse "a migration with a second container" "reviewed command" \
   send "$migration" '.spec.containers += [.spec.containers[0] | .name = "second"]'
 refuse "a migration with another server" "reviewed environment" send "$migration" '.spec.containers[0].env[0].value = "evil.example.com"'
@@ -149,9 +153,7 @@ refuse "a migration with an empty folder over its files" "$files" \
 shop_rules() {
   kube patch apprules/apps --namespace shop --dry-run=server --type json --patch "$1"
 }
-one_image='needs one image, written as NAME@sha256:DIGEST'
-refuse "migration rules without a digest" "$one_image" \
-  shop_rules '[{ "op": "replace", "path": "/spec/apps/migration/images", "value": ["example.com/shop/migration"] }]'
+one_image='needs one image.'
 refuse "migration rules with a second image" "$one_image" \
   shop_rules '[{ "op": "add", "path": "/spec/apps/migration/images/-", "value": "example.com/shop/web" }]'
 

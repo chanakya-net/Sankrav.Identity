@@ -1,5 +1,5 @@
 # Sends email, events and sign-out notices. Two copies could send some of them twice, so an update stops the old one first, and
-# release.sh starts Worker only after an approved "start-worker".
+# release.sh starts Worker only after an approved "Maintenance - start Worker".
 apiVersion: apps/v1
 kind: Deployment
 metadata:

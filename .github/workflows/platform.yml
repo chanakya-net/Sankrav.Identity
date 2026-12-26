@@ -9,16 +9,14 @@ on:
       change:
         description: What to change. "vm" is Azure. See the README next to infra/azure/platform/cluster for the others
         type: choice
-        options: [vm, services, rules, check, products, check-database, migration, retire-replicas]
+        options: [vm, services, rules, check, products, check-database, retire-replicas]
         default: vm
       product:
-        description: With the last three, the product whose database is used
+        description: With "check-database", the product whose database is checked
         type: choice
-        options: [identity, retail, garage, messaging]
+        # Messages has no check of its own.
+        options: [identity, retail, garage]
         default: identity
-      commit:
-        description: With the last three, the full ID of the main commit whose tested build provides the image
-        type: string
       replace_vm:
         description: With "vm", replace the VM even if nothing changed. The data disk and the address stay
         type: boolean
@@ -225,7 +223,7 @@ jobs:
   database:
     name: Choose the image for the database
     needs: gate
-    if: contains(fromJSON('["check-database", "migration", "retire-replicas"]'), inputs.change)
+    if: inputs.change == 'check-database'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -233,7 +231,6 @@ jobs:
       contents: read
     outputs:
       image: ${{ steps.find.outputs.image }}
-      repository: ${{ steps.find.outputs.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -243,22 +240,29 @@ jobs:
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANGE: ${{ inputs.change }}
           PRODUCT: ${{ inputs.product }}
-          COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
           repository=$(yq -er .repository "infra/azure/platform/cluster/migrations/$PRODUCT.yaml")
-          build=$(infra/azure/platform/cluster/find-images.sh "$repository" "$COMMIT")
+          # A build publishes no images if its change touches no app.
+          build=""
+          for commit in $(gh api "repos/$repository/actions/workflows/build.yml/runs?branch=main&event=push&status=success&per_page=10" \
+            --jq '.workflow_runs[].head_sha'); do
+            if build=$(infra/azure/platform/cluster/find-images.sh "$repository" "$commit"); then break; fi
+          done
+          if [[ -z "$build" ]]; then
+            echo "::error::$repository has no recent main build with images. Nothing was changed."
+            exit 1
+          fi
           image=$(jq -er '.images | .migrations // .migrate' <<< "$build")
           run=$(jq -er .run <<< "$build")
           {
-            echo "### $CHANGE on the database of $PRODUCT"
-            echo "- Commit: \`$COMMIT\`"
+            echo "### Check the database of $PRODUCT"
+            echo "- Commit: \`$commit\`"
             echo "- Built by: $GITHUB_SERVER_URL/$repository/actions/runs/$run"
             echo "- Image: \`$image\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' "image=$image" "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
 
   cluster:
     name: Change the cluster after approval (${{ inputs.change }})
@@ -278,8 +282,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          # The whole history tells whether a migration is newer than the last one.
-          fetch-depth: 0
 
       - name: Install kubectl and helm
         working-directory: ${{ runner.temp }}
@@ -315,7 +317,5 @@ jobs:
           AZURE_PLATFORM_DNS_CLIENT_ID: ${{ vars.AZURE_PLATFORM_DNS_CLIENT_ID }}
           CHANGE: ${{ inputs.change }}
           PRODUCT: ${{ inputs.product }}
-          COMMIT: ${{ inputs.commit }}
           IMAGE: ${{ needs.database.outputs.image }}
-          REPOSITORY: ${{ needs.database.outputs.repository }}
         run: infra/azure/platform/cluster/deploy.sh "$CHANGE"

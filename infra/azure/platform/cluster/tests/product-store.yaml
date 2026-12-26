@@ -1,0 +1,16 @@
+# An invented product for release.sh. Both apps and its database job run nginx, which starts without any settings.
+githubUser: github:1:dev-k3s
+limits:
+  cpuRequests: 500m
+  cpuLimits: "3"
+  memory: 2Gi
+vault:
+  url: https://kv-test.vault.azure.net
+  clientId: client-probe
+apps:
+  web:
+    images: [docker.io/nginxinc/nginx-unprivileged]
+    address: store.sankrav.com
+    port: 8080
+  worker:
+    images: [docker.io/nginxinc/nginx-unprivileged]

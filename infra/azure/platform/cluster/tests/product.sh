@@ -203,44 +203,71 @@ as_identity patch deployment/admin --patch '{ "spec": { "replicas": 2 } }'
 accept "two more copies during an update" retry pods_exist identity 6
 refuse "the old hosting's workflow in the cluster" no kube auth can-i get deployments --namespace identity --as github:1502371390:dev
 
-operation() {
-  helm template migration-identity migration --values migrations/identity.yaml --set-string "product=identity,tenantId=test,operation=$1" \
-    --set-string "commit=$(printf 'a%.0s' {1..40}),image=example.com/identity-migrations@sha256:$(printf '0%.0s' {1..64})"
-}
-refuse "an operation that is not in the file" "no such operation" operation drop-recreate
-operation migration | kube apply --filename -
-accept "the pod of the migration" retry pods_exist identity-ops 1
-kube delete job migrate --namespace identity-ops
-operation retire-replicas | kube apply --filename -
-accept "the pod that forgets old copies" retry pods_exist identity-ops 1
-other_arguments() {
-  kube get job migrate --namespace identity-ops --output json | jq '{
-    apiVersion: "v1", kind: "Pod", metadata: { name: "test", labels: { "platform.sankrav.com/app": "migrate" } },
-    spec: (.spec.template.spec | .containers[0].args = ["retire-replicas", "identity-host", "stranger"])
-  }' | kube create --dry-run=server --namespace identity-ops --filename -
-}
-refuse "the same pod with other arguments" "reviewed command" other_arguments
-for kind in jobs.batch deployments.apps pods; do
-  refuse "Identity's own workflow with $kind of the migration" no kube auth can-i create "$kind" --namespace identity-ops \
-    --as github:1502371390:dev-k3s
-done
-# The other products use the same template with their own files. Garage's commit IDs are longer.
-other_migration() {
+# The database of each product, with its real settings and invented digests. The product's own workflow starts the jobs.
+database() {
   helm template "migration-$1" migration --values "migrations/$1.yaml" \
-    --set-string "product=$1,tenantId=test,operation=$3,commit=$(printf 'a%.0s' $(seq "$2"))" \
-    --set-string "image=ghcr.io/chanakya-net/sankrav.$1/migrate@sha256:$(printf '0%.0s' {1..64})" | kube apply --filename -
+    --set-string "product=$1,tenantId=test,githubUser=$(yq -er .githubUser "products/$1.yaml")" "${@:2}"
 }
-for work in check-database migration; do
-  for product in "retail 40 1192608839" "garage 64 1499445644" "messaging 40 1290173233"; do
-    # The migration of Messages has no check of its own.
-    if [[ $product == messaging* && $work == check-database ]]; then continue; fi
-    read -r name length id <<< "$product"
-    other_migration "$name" "$length" "$work"
-    accept "the pod for $work of $name" retry pods_exist "$name-ops" 1
-    kube delete job migrate --namespace "$name-ops"
-    refuse "the workflow of $name with its migration" no kube auth can-i create jobs.batch --namespace "$name-ops" --as "github:$id:dev-k3s"
+start_operation() {
+  local user=$1 product=$2 operation=$3 change=${4:-.}
+  kube create job migrate --namespace "$product-ops" --from "cronjob/$operation" --dry-run=client --output json --as "$user" |
+    jq --arg digest "@sha256:$(printf '0%.0s' {1..64})" '.spec.template.spec.containers[0].image += $digest' | jq "$change" |
+    kube create --namespace "$product-ops" --as "$user" --filename -
+}
+refuse "a misspelled setting of the database" "additional properties" database retail --set comand=x
+for product in identity retail garage messaging; do
+  database "$product" | kube apply --filename -
+  user=$(yq -er .githubUser "products/$product.yaml")
+  for operation in $(yq -r '.operations | keys | .[]' "migrations/$product.yaml"); do
+    accept "the workflow of $product with $operation" start_operation "$user" "$product" "$operation"
+    accept "its pod" retry pods_exist "$product-ops" 1
+    kube delete job migrate --namespace "$product-ops" --cascade=foreground
+  done
+  for kind in deployments.apps pods cronjobs.batch configmaps; do
+    refuse "the workflow of $product with $kind next to its database" no \
+      kube auth can-i create "$kind" --namespace "$product-ops" --as "$user"
+  done
+  refuse "the workflow of $product reading the output of a job" no kube auth can-i get pods --subresource=log \
+    --namespace "$product-ops" --as "$user"
+  refuse "the workflow of $product changing its rules" no kube auth can-i patch apprules.platform.sankrav.com \
+    --namespace "$product-ops" --as "$user"
+  for other in identity retail garage messaging; do
+    [[ $other != "$product" ]] || continue
+    refuse "the workflow of $product at the database of $other" no kube auth can-i create jobs.batch --namespace "$other-ops" --as "$user"
   done
 done
+refuse "an operation that is not in the file" "not found" start_operation github:1502371390:dev-k3s identity drop-recreate
+refuse "an operation that only the platform may start" "not found" start_operation github:1502371390:dev-k3s identity retire-replicas
+refuse "RabbitMQ's workflow at the database of Messages" no kube auth can-i create jobs.batch --namespace messaging-ops \
+  --as github:1290173233:dev-k3s-broker
+
+# The cluster accepts a job with other settings, but none of its pods.
+refused_pods() {
+  kube get events --namespace identity-ops --output json | jq -e --arg reason "$1" 'any(.items[]; .message | contains($reason))'
+}
+other_job() {
+  local title=$1 reason=$2 change=$3
+  start_operation github:1502371390:dev-k3s identity migration "$change" > /dev/null
+  accept "refused: $title" retry refused_pods "$reason"
+  accept "no pod of it" pods_exist identity-ops 0
+  kube delete job migrate --namespace identity-ops --cascade=foreground
+}
+other_job "a database job with other arguments" "reviewed command" '.spec.template.spec.containers[0].args = ["drop-recreate"]'
+other_job "a database job with an operation of the platform" "reviewed command" \
+  '.spec.template.spec.containers[0].args = ["retire-replicas", "identity-host", "identity-worker"]'
+other_job "a database job with another server" "reviewed environment" '.spec.template.spec.containers[0].env[0].value = "evil.example.com"'
+other_job "a database job with another image" "only run its own images" \
+  '.spec.template.spec.containers[0].image |= sub("identity-migrations"; "identity-host")'
+
+# While the platform uses its own operation, the rules allow it and the product's workflow has no access. Helm removes its permission.
+kube delete rolebinding update-database --namespace identity-ops
+database identity --set withPlatformOperations=true | kube apply --filename -
+sleep 2
+kube apply --filename - < ../dev/vm/github-access.yaml
+refuse "the workflow of identity meanwhile" no kube auth can-i create jobs.batch --namespace identity-ops --as github:1502371390:dev-k3s
+accept "an operation of the platform" start_operation github:1502371390:dev-platform identity retire-replicas
+accept "its pod" retry pods_exist identity-ops 1
+kube delete job migrate --namespace identity-ops --cascade=foreground
 kube create serviceaccount migrate --namespace identity
 refuse "the migration's identity in an ordinary app" "do not list the service account migrate" \
   make_pod '.metadata.labels["platform.sankrav.com/app"] = "migrate" | .spec.serviceAccountName = "migrate"' identity

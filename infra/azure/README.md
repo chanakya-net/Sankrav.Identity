@@ -38,13 +38,14 @@ These steps create billable resources and change access.
    `status` command shows what is missing. `otlp-headers` holds the provider's header, such as `api-key=<license key>`.
 5. **Database roles.** Run `scripts/db/link-azure-identities.sql` as the database administrator, with the object IDs from
    the `database_logins` output. The administrator's own address needs a temporary firewall rule.
-6. **Cluster and tables.** Follow **Release Identity here** in the [platform's README](platform/README.md). The database is empty, so run
-   `migration` before `check-database`. Release nothing yet.
+6. **Cluster and tables.** Follow **Release Identity here** in the [platform's README](platform/README.md). The database is empty, so skip
+   `check-database` and start a release. It makes the tables. Then it removes the apps again, because Admin and Publisher cannot start
+   before step 8.
 7. **Event key.** The first deployment registered it with the commands `register-event-key`, with the key's public half, and
    `promote-event-key` of the migrations image. The platform workflow offers neither, so add them there before you need a new event key.
 8. **Operators.** Create the first two with `python3 scripts/ops/create_admin_users.py`, in your own terminal. You type both passwords, and
    it shows a setup key for the authenticator app. Admin and Publisher stay unready until both users exist.
-9. **Apps.** Start Release with `release`, then with `start-worker`, see [`deploy/k3s`](../../deploy/k3s/README.md).
+9. **Apps.** Start **Release Identity** again, then **Maintenance - start Worker**, see [`deploy/k3s`](../../deploy/k3s/README.md).
 10. **Before any product connects,** call Publisher with a certificate of your own and a forged `X-Forwarded-Client-Cert` header that holds
    another certificate. Publisher must see only your own.
 

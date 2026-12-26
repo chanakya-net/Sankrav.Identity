@@ -53,10 +53,12 @@ spec:
       secrets: [web-settings]
       volumeClaims: [web-files]
     migration:
-      images: [example.com/shop/migration@sha256:0000000000000000000000000000000000000000000000000000000000000000]
+      images: [example.com/shop/migration]
       exactly:
         command: [migrate]
-        args: [--apply]
+        operations:
+          - [--apply]
+          - [--check, --quiet]
         env:
           - name: SERVER
             value: db.example.com

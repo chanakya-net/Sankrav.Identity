@@ -1,0 +1,10 @@
+# The database of the invented product for release.sh. Its job succeeds with nginx 1.28 and 1.29, and fails with 1.27.
+repository: chanakya-net/Sankrav.Store
+image: docker.io/nginxinc/nginx-unprivileged
+clientId: client-probe
+command: [/bin/sh, -c, 'sleep "$0"; nginx -v 2>&1 | grep -q "/1.2[89]"']
+operations:
+  migration: ["0"]
+  slow: ["600"]
+env:
+  Database__Host: db.example.com

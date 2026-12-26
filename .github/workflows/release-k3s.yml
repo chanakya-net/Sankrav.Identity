@@ -1,19 +1,23 @@
-name: Release Identity on k3s
+name: Release Identity
+run-name: ${{ inputs.change }}
 
-# Changes Identity's apps on the cluster, after approval on the "dev-k3s" environment. That environment must never get an Azure
-# identity: this job may only change Identity's own apps. The cluster signs in only this workflow file.
-# First run the migration of the same commit with Deploy Platform Dev. To put an earlier version back, start this with its commit.
+# Releases Identity or puts the previous version back, after approval on the "dev-k3s" environment. That environment must never get an Azure
+# identity: this job may only change Identity's own apps and start its own database update. The cluster signs in only a workflow with
+# this file name.
 on:
   workflow_dispatch:
     inputs:
       change:
-        description: Worker is started and stopped on its own, because it must never run twice
+        description: What to do
         type: choice
-        options: [release, start-worker, stop-worker, stop-all]
-        default: release
-      commit:
-        description: Only for "release" and "start-worker", the full ID of the main commit whose tested images should run
-        type: string
+        options:
+          - Release newest version
+          - Roll back to previous version
+          - Maintenance - stop everything
+          - Maintenance - start again
+          - Maintenance - stop Worker
+          - Maintenance - start Worker
+        default: Release newest version
 
 permissions:
   contents: read
@@ -22,26 +26,30 @@ concurrency:
   group: release-k3s
   cancel-in-progress: false
 
-env:
-  COMMIT: ${{ inputs.commit }}
-
 jobs:
   prepare:
-    name: Prepare the release
+    name: Show what will change
     # Stays off until the owner has set the variable, which happens after the approval gate exists.
     if: vars.K3S_RELEASES == 'on' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # It can wait for the newest build.
+    timeout-minutes: 100
     permissions:
       actions: read
       contents: read
     outputs:
+      command: ${{ steps.choice.outputs.command }}
+      commit: ${{ steps.find.outputs.commit }}
       images: ${{ steps.find.outputs.images }}
+      version: ${{ steps.find.outputs.version }}
+      expected: ${{ steps.find.outputs.expected }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The history tells what is new since the last release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Confirm the approval gate
@@ -54,51 +62,61 @@ jobs:
             exit 1
           fi
 
-      - name: Show the approver what to check first
+      - name: Read the choice
+        id: choice
         env:
           CHANGE: ${{ inputs.change }}
         run: |
           set -euo pipefail
-          # A stop always runs the script of main. Another commit could hold a script that nobody reviewed.
-          if [[ "$CHANGE" == stop-* && -n "$COMMIT" ]]; then
-            echo "::error::Leave the commit empty to stop something."
-            exit 1
-          fi
+          note=""
           case "$CHANGE" in
-            start-worker) echo "Approve only if no other Worker runs, for example on a second or restored VM. See deploy/k3s/README.md." ;;
-            stop-worker) echo "This stops Worker on the cluster. Email and events wait until a Worker runs again." ;;
-            stop-all) echo "This stops all of Identity on the cluster. Nobody can sign in to any product until the next release." ;;
-          esac >> "$GITHUB_STEP_SUMMARY"
+            "Release newest version") command=release ;;
+            "Roll back to previous version") command=roll-back ;;
+            "Maintenance - stop everything")
+              command=stop-all
+              note="This stops all of Identity. **Nobody can sign in to any product** until you start it again."
+              ;;
+            "Maintenance - start again")
+              command=start
+              note="This starts the version that ran last, without Worker."
+              ;;
+            "Maintenance - stop Worker")
+              command=stop-worker
+              note="This stops Worker. Email, events and sign-out notices wait until it runs again."
+              ;;
+            "Maintenance - start Worker")
+              command=start-worker
+              note="This starts Worker. Approve only if no other Worker runs, also not on an older or restored VM."
+              ;;
+            *) echo "::error::Unknown choice."; exit 1 ;;
+          esac
+          echo "command=$command" >> "$GITHUB_OUTPUT"
+          echo "$note" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Find the images and show them to the approver
+      - name: Show the approver what will change
         id: find
-        if: inputs.change == 'release' || inputs.change == 'start-worker'
-        run: |
-          set -euo pipefail
-          build=$(infra/azure/platform/cluster/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
-          {
-            echo "### Release commit \`$COMMIT\`"
-            jq -r '.images | del(.migrations)[] | "- `\(.)`"' <<< "$build"
-          } >> "$GITHUB_STEP_SUMMARY"
-          # GitHub drops an output that contains any line of a secret. So no plain JSON.
-          echo "images=$(jq -ce .images <<< "$build" | base64 -w0)" >> "$GITHUB_OUTPUT"
+        if: contains(fromJSON('["release","roll-back"]'), steps.choice.outputs.command)
+        env:
+          COMMAND: ${{ steps.choice.outputs.command }}
+        run: infra/azure/platform/cluster/prepare-release.sh "$COMMAND"
 
   release:
-    name: Release after approval
+    name: Change Identity after approval
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     environment: dev-k3s
     permissions:
       contents: read
       id-token: write
     env:
       KUBECONFIG: ${{ github.workspace }}/kubeconfig
+      RECORD_FILE: ${{ github.workspace }}/release-record.json
     steps:
-      # The settings belong to the images, so both come from the same commit. The history shows whether its migration ran.
+      # The settings belong to the images, so both come from the same commit. The history shows whether the database is newer.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ (inputs.change == 'release' || inputs.change == 'start-worker') && inputs.commit || github.sha }}
+          ref: ${{ needs.prepare.outputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -128,12 +146,27 @@ jobs:
 
       - name: Change the apps
         env:
-          CHANGE: ${{ inputs.change }}
+          COMMAND: ${{ needs.prepare.outputs.command }}
           API_URL: ${{ vars.K3S_API_URL }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
           IMAGES_BASE64: ${{ needs.prepare.outputs.images }}
+          VERSION_BASE64: ${{ needs.prepare.outputs.version }}
+          EXPECTED_BASE64: ${{ needs.prepare.outputs.expected }}
         run: |
           set -euo pipefail
           IMAGES=$(base64 --decode <<< "$IMAGES_BASE64")
-          export IMAGES
-          deploy/k3s/release.sh "$CHANGE"
+          VERSION=$(base64 --decode <<< "$VERSION_BASE64")
+          EXPECTED=$(base64 --decode <<< "$EXPECTED_BASE64")
+          export IMAGES VERSION EXPECTED
+          deploy/k3s/release.sh "$COMMAND"
+
+      # The next run shows it before the approval, because it cannot look into the cluster by then.
+      - name: Keep the record of the versions
+        if: always() && hashFiles('release-record.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-record
+          path: release-record.json
+          overwrite: true
+          retention-days: 90
