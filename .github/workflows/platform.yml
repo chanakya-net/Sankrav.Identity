@@ -1,4 +1,5 @@
 name: Deploy Platform Dev
+run-name: Platform · ${{ inputs.change }}
 
 # Changes the VM and network that run the cluster, or what the platform runs in it. A normal Identity release never touches them.
 # Start it by hand. Every change waits for approval on the "dev-platform" environment. For the VM it plans first and then applies
@@ -9,7 +10,7 @@ on:
       change:
         description: What to change. "vm" is Azure. See the README next to infra/azure/platform/cluster for the others
         type: choice
-        options: [vm, services, rules, check, products, check-database, retire-replicas]
+        options: [vm, services, rules, check, products, check-database, retire-replicas, Verify public connection, Verify private connection]
         default: vm
       product:
         description: With "check-database", the product whose database is checked
@@ -265,10 +266,10 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
   cluster:
-    name: Change the cluster after approval (${{ inputs.change }})
+    name: ${{ startsWith(inputs.change, 'Verify ') && 'Verify' || 'Change' }} the cluster after approval (${{ inputs.change }})
     needs: [gate, database]
     if: >-
-      !cancelled() && inputs.change != 'vm' && needs.gate.result == 'success' &&
+      !cancelled() && contains(fromJSON('["services","rules","check","products","check-database","retire-replicas","Verify public connection","Verify private connection"]'), inputs.change) && needs.gate.result == 'success' &&
       contains(fromJSON('["success", "skipped"]'), needs.database.result)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -276,8 +277,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      KUBECONFIG: ${{ github.workspace }}/kubeconfig
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -296,21 +295,87 @@ jobs:
           tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
           sudo install kubectl helm /usr/local/bin/
 
+      # Always from reviewed main, including when an older application was selected.
+      - name: Select Kubernetes route
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 1
+        env:
+          CHANGE: ${{ inputs.change }}
+          API_URL: ${{ vars.K3S_API_URL }}
+          PRIVATE_URL: ${{ vars.K3S_PRIVATE_API_URL }}
+          SERVER_KEY: ${{ vars.WG_SERVER_PUBLIC_KEY }}
+          WG_PRIVATE_KEY: ${{ secrets.WG_PRIVATE_KEY }}
+          PEER: 16
+        run: |
+          set -euo pipefail
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          case "$CHANGE" in
+            "Verify private "*) test -n "$PRIVATE_URL" ;;
+            "Verify public "*) test -z "$PRIVATE_URL" ;;
+          esac
+          if [[ -z "$PRIVATE_URL" ]]; then exit 0; fi
+          [[ "$PRIVATE_URL" == https://10.250.64.1:6443 && "$API_URL" =~ ^https://([0-9.]+):6443$ ]]
+          host=${BASH_REMATCH[1]}
+          key=$WG_PRIVATE_KEY
+          unset WG_PRIVATE_KEY
+          [[ -n "$key" && -n "$SERVER_KEY" ]]
+          test -z "$(ip -4 route show exact 10.250.64.1/32)"
+          # Ubuntu Noble package verified against the signed Ubuntu index.
+          if ! command -v wg >/dev/null; then
+            echo "Using pinned WireGuard tools"
+            curl -fsSL --max-time 12 -o wg.deb https://archive.ubuntu.com/ubuntu/pool/main/w/wireguard/wireguard-tools_1.0.20210914-1ubuntu4_amd64.deb
+            echo '19790a3203a12791bfaf622ea000780a7558de858766100d52f802079d44c400  wg.deb' | sha256sum -c -
+            dpkg-deb -x wg.deb wg-tools
+            sudo install wg-tools/usr/bin/wg /usr/local/bin/wg
+          fi
+          sudo ip link add wg-k3s type wireguard
+          touch "$RUNNER_TEMP/wg-created"
+          printf '%s\n' "$key" | sudo -n wg set wg-k3s private-key /dev/stdin peer "$SERVER_KEY" \
+            endpoint "$host:51820" allowed-ips 10.250.64.1/32 persistent-keepalive 25
+          sudo ip address add "10.250.64.$PEER/32" dev wg-k3s
+          sudo ip link set wg-k3s mtu 1380 up
+          sudo ip route add 10.250.64.1/32 dev wg-k3s
+          ip route get 10.250.64.1 | grep 'dev wg-k3s '
+
       - name: Sign in to the cluster
         env:
+          PRIVATE_URL: ${{ vars.K3S_PRIVATE_API_URL }}
+          GATE_NAME: dev-platform
           API_URL: ${{ vars.K3S_API_URL }}
           CA_CERT: ${{ vars.K3S_CA_CERT }}
         run: |
           set -euo pipefail
           printf '%s\n' "$CA_CERT" > "$RUNNER_TEMP/ca.crt"
-          kubectl config set-cluster platform --server="$API_URL" --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
+          server=$API_URL
+          if [[ -n "$PRIVATE_URL" ]]; then
+            server=$PRIVATE_URL
+          fi
+          host=${API_URL#https://}
+          kubectl config set-cluster platform --server="$server" --tls-server-name="${host%:6443}" \
+            --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
           kubectl config set-credentials github --exec-api-version=client.authentication.k8s.io/v1 \
             --exec-interactive-mode=Never --exec-command="$GITHUB_WORKSPACE/infra/azure/platform/cluster/github-token.sh"
           kubectl config set-context platform --cluster=platform --user=github
           kubectl config use-context platform
-          kubectl auth whoami
+          identity=$(timeout 25s kubectl --request-timeout=15s auth whoami -o jsonpath='{.status.userInfo.username}')
+          test "$identity" = "github:$GITHUB_REPOSITORY_ID:$GATE_NAME"
+          if [[ -n "$PRIVATE_URL" ]]; then
+            sudo wg show wg-k3s latest-handshakes | awk '$2 > 0 { ok=1 } END { exit !ok }'
+          fi
+          echo "Verified $identity on $server"
+
+      - name: Verify permissions without deploying
+        if: startsWith(inputs.change, 'Verify ')
+        timeout-minutes: 1
+        env:
+          SCOPE: kube-system
+        run: |
+          set -euo pipefail
+          kubectl auth can-i get pods -n "$SCOPE" --quiet
+          kubectl auth can-i get nodes --quiet
 
       - name: Change the cluster
+        if: contains(fromJSON('["services","rules","check","products","check-database","retire-replicas"]'), inputs.change)
         env:
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -319,3 +384,11 @@ jobs:
           PRODUCT: ${{ inputs.product }}
           IMAGE: ${{ needs.database.outputs.image }}
         run: infra/azure/platform/cluster/deploy.sh "$CHANGE"
+
+      - name: Remove the private route
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/ca.crt"
+          if [[ -f "$RUNNER_TEMP/wg-created" ]]; then sudo ip link delete wg-k3s; fi

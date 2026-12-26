@@ -1,0 +1,74 @@
+# POC Kubernetes access
+
+The platform owner maintains the peer inventory and tests recovery. During the pilot retain public TCP 6443.
+Keep 80 and 443 public at all stages. The added NSG rule is Internet UDP 51820 only.
+The tunnel accepts only TCP 6443 at 10.250.64.1. Kubernetes still checks certificates or GitHub OIDC and RBAC.
+
+## Install or recover from a clean OS
+
+Use a reviewed main revision from this directory on the Mac. Confirm the POC subscription ID, working VM agent,
+current backups, platform disk on LUN 10 and successful `platform.sh check`. Drain deployments first.
+Export `POC_SUBSCRIPTION` explicitly. Never run this against a clone while the original endpoint exists.
+
+1. Only on first installation, run `./restore.sh init`. It creates the key on the mounted disk and prints
+   **only the public key**. Verify and pin it in `server.pub` in a private operator inventory outside Git.
+   On a replacement use the existing independently pinned file. Never initialize a missing disk during recovery.
+2. Maintain `peers` next to it, one last octet and public key per line separated by a space. Use the latest
+   approved copy even if the retained disk has an older version. Keep an encrypted independent backup of the
+   inventory. Keep the server private key on the retained disk. If lost or compromised, explicitly rekey with
+   the endpoint stopped and update all seven pins before resuming. Never put a private key in Run Command.
+3. Run `./restore.sh restore "$inventory"` after verifying both files contain only public keys.
+   It installs wireguard-tools if needed and reconciles the service, firewall and peer list. This disconnects
+   existing tunnels. Reconnect clients after restart. It does not release a cluster from recovery hold.
+4. After every scheduled reboot or replacement, check `systemctl is-active sankrav-wg`,
+   `nft list table inet sankrav_wg`, `ip address show wg-k3s`, `wg show wg-k3s listen-port` and
+   `k3s kubectl get --raw /readyz` via Azure Run Command. Investigate failures immediately with
+   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Retest the Mac, all six approvals,
+   HTTPS probes and backups before resuming releases. Never dump WireGuard configuration into logs.
+
+## Peers and release switch
+
+Use 10.250.64.X/32. Assign 2 to the Mac, 11 Identity, 12 Garage, 13 Retail, 14 Messages (all dev-k3s),
+15 Messages dev-k3s-broker and 16 Identity dev-platform. Generate unique keys with `wg genkey` and derive
+public keys with `wg pubkey` through stdin. Keep private keys only in the Mac profile or the matching
+main-only, reviewer-protected environment secret `WG_PRIVATE_KEY`. Review quarterly, rotate on personnel
+changes or suspected disclosure. To revoke, remove the line and reconcile immediately, verify denial,
+then replace or remove the client secret. A new product requires a reviewed additional octet in host.sh,
+a separate protected peer and the same workflow checks. No VM replacement or K3s restart is needed.
+
+Keep `K3S_API_URL` and `K3S_CA_CERT` for TLS and public web checks. After registering the peer, set
+`WG_SERVER_PUBLIC_KEY` and finally `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` only on that environment.
+Drain old runs and use Verify private connection on reviewed main (choose the RabbitMQ variant for broker).
+During the pilot only, remove the private URL to roll back one environment, then verify the public route.
+Never approve old reruns. The platform VM plan and apply path remains independent. Before removing public
+6443, require private-only workflows, test historical release and rollback targets, recovery and every peer.
+
+## Mac
+
+Use a mode 0600 profile inside a private directory. Set Address to 10.250.64.2/32, MTU 1380,
+Endpoint to the public IPv4 on UDP 51820 and AllowedIPs to 10.250.64.1/32 only. Leave DNS untouched.
+With Homebrew run `sudo wg-quick up "$HOME/.wireguard/sankrav.conf"` or replace `up` with `down`.
+Alternatively import into the WireGuard app and enable On-Demand for Wi-Fi and Ethernet. Use one client at a time.
+On device loss immediately revoke peer 2 and assess Kubernetes certificate exposure separately.
+
+Make separate private copies of the viewer and RabbitMQ kubeconfigs. For each copy or a temporary owner file,
+verify the CA and original public URL with TLS verification enabled, then before contacting the API run
+
+```bash
+cluster=$(kubectl --kubeconfig "$file" config view --minify -o jsonpath='{.clusters[0].name}')
+kubectl --kubeconfig "$file" config set-cluster "$cluster" \
+  --server=https://10.250.64.1:6443 --tls-server-name="$certified_public_ip"
+kubectl --kubeconfig "$file" --request-timeout=10s auth whoami
+```
+
+Check expected rights and denials. Never set an owner context as default. Remove temporary copies and grants
+and restore vault locks immediately.
+
+## Emergency
+
+Use Azure Run Command independently of Kubernetes to repair the service. To remove it, first ensure another
+working management route, then run `systemctl disable --now sankrav-wg`, confirm the interface is gone,
+and delete only `nft delete table inet sankrav_wg`. Revert the UDP rule through reviewed infrastructure code.
+After cutover, if essential, allow 6443 only from a verified operator /32 with an explicit expiry, pause
+competing applies and use the original public context. Remove the exception, check new connections fail
+and reconcile drift. Keep runners paused until repaired. Never reopen 6443 globally or open SSH.

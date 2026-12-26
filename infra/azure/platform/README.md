@@ -114,6 +114,8 @@ the `acme_name_servers` output as `NS` records for `acme.sankrav.com` at the DNS
 
 ## Check after every create or replace
 
+After the data disk is ready, run `./restore.sh restore "$inventory"` from [wireguard](wireguard/). Check the service, firewall, readiness and every peer before releasing.
+
 The workflow ends when Azure has the VM. The cluster needs about ten more minutes the first time, because the whole data disk is read
 once. A green workflow says nothing about the cluster, so always run:
 
@@ -126,6 +128,8 @@ az vm run-command invoke -g Sankrav-dev-Platform -n vm-sankrav-platform-dev --co
 other answer, read the log with `--scripts "journalctl -u platform-setup -u k3s -n 100 --no-pager"`.
 
 ## Use the cluster
+
+For private access follow the [Mac instructions](wireguard/). Use a temporary owner copy and override its server and TLS name before any API call.
 
 Give your account the "Key Vault Secrets User" role on this one secret, and remove it afterwards:
 
@@ -143,6 +147,7 @@ This opens a shell in which `kubectl` works. Leaving it deletes the file, which 
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   az keyvault secret show --vault-name kv-sankrav-platform-dev --name k3s-owner-kubeconfig --query value -o tsv > "$dir/config"
+  # For private access first follow wireguard/ using file="$dir/config".
   KUBECONFIG="$dir/config" bash
 )
 ```
@@ -187,6 +192,8 @@ Then remember:
   rule for such a call must name the Traefik pods on port 8443, not the public address.
 
 ### Products
+
+Register a [dedicated WireGuard peer](wireguard/) for each protected environment and revoke it when retiring the product.
 
 Each file in `cluster/products/` describes one product, and `cluster/product/` turns it into a namespace with limits, accounts, secrets,
 network rules, web addresses and a permission for the product's own workflow. For each app the file can say:
@@ -332,6 +339,8 @@ you, do not approve one.
   GitHub settings must allow emails about failed workflows.
 
 ## Recover
+
+For tunnel failures follow [independent Azure recovery](wireguard/#emergency). Keep the cluster hold in place.
 
 Commands that start with `platform.sh` run on the VM, with `az vm run-command invoke` and the full path as above.
 

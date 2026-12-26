@@ -1,0 +1,18 @@
+[Unit]
+Description=Sankrav Kubernetes administration tunnel
+After=data.mount nftables.service network.target
+Wants=data.mount
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+WorkingDirectory=/etc/sankrav-wg
+ExecStart=/etc/sankrav-wg/host.sh start
+ExecStopPost=/etc/sankrav-wg/host.sh stop
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target
