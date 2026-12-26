@@ -61,7 +61,7 @@ variables {
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPQ3JD9oiXTT93H8NfZ+QVLu6Z8wijfujkairVWTg97O"
 }
 
-run "only_pilot_ports_are_open" {
+run "only_web_and_wireguard_are_public" {
   command = plan
 
   assert {
@@ -70,12 +70,12 @@ run "only_pilot_ports_are_open" {
       rule.direction == "Inbound" && rule.access == "Allow" && rule.source_address_prefix == "Internet" &&
       rule.source_port_range == "*" && rule.destination_address_prefix == "*" && (
         (rule.name == "web-and-cluster-api" && rule.protocol == "Tcp" && rule.priority == 100 &&
-        rule.destination_port_ranges == toset(["80", "443", "6443"])) ||
+        rule.destination_port_ranges == toset(["80", "443"])) ||
         (rule.name == "wireguard" && rule.protocol == "Udp" && rule.priority == 110 &&
         rule.destination_port_ranges == toset(["51820"]))
       )
     ])
-    error_message = "SSH and every other port must stay closed."
+    error_message = "Only TCP 80 and 443 and UDP 51820 may be public. Keep SSH and the Kubernetes API private."
   }
 }
 
