@@ -72,8 +72,14 @@ between() {
   local peer='.namespaceSelector.matchLabels.kubernetes\.io/metadata\.name'
   same "networkpolicy/$1" "$2" "{.spec.$3$peer} {.spec.$3.podSelector.matchLabels.platform\.sankrav\.com/app}" "$4"
 }
-accept "only Worker as its caller" between rabbitmq-from-messaging-worker broker 'ingress[*].from[*]' "messaging worker"
+accept "Worker as its caller" between rabbitmq-from-messaging-worker broker 'ingress[*].from[*]' "messaging worker"
 accept "Worker's way to it" between worker-to-broker-rabbitmq messaging 'egress[*].to[*]' "broker rabbitmq"
+accept "Garage's API as its caller" between rabbitmq-from-garage-api broker 'ingress[*].from[*]' "garage api"
+accept "the API's way to it" between api-to-broker-rabbitmq garage 'egress[*].to[*]' "broker rabbitmq"
+callers_of_broker() {
+  [[ $(kube get networkpolicies --namespace broker --output name | grep -c /rabbitmq-from-) == 2 ]]
+}
+accept "no other callers" callers_of_broker
 accept "its fixed address" same service/rabbitmq broker '{.spec.clusterIP}' 10.43.0.71
 refuse "Traefik at RabbitMQ, which has an address only for its certificate" "not found" \
   kube get networkpolicy/rabbitmq-from-traefik --namespace broker
