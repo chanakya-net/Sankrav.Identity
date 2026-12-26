@@ -23,6 +23,8 @@ apps:
     callers: { web: [8080, 8081] }
     # 587 is email. 80 is for the list of revoked certificates, which the API's email library downloads before it sends.
     internet: [80, 443, 587, 5432]
+    # Garage puts its WhatsApp messages for Sankrav Messages there.
+    calls: { broker/rabbitmq: [5671] }
     files: live
     secrets:
       - documents-access-code-hmac-key
@@ -30,6 +32,10 @@ apps:
       - dotplus-smtp-host
       - dotplus-smtp-password
       - dotplus-smtp-username
+      - garage-messaging-amqp-uri
+      - garage-messaging-contact-token
+      - garage-messaging-encryption-key
+      - garage-messaging-status-token
       - garage-publisher-certificate
       - jwt-signing-key
       - rate-limiting-bucket-key

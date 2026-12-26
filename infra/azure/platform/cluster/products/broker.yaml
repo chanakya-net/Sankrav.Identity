@@ -21,6 +21,6 @@ apps:
     address: rabbitmq-dev.sankrav.com
     port: 5671
     passthrough: true
-    callers: { messaging/worker: [5671] }
+    callers: { garage/api: [5671], messaging/worker: [5671] }
     secrets: [rabbitmq-agent-key]
     files: export
