@@ -1,5 +1,7 @@
-# How Retail changes its database. A workflow can choose an operation, but never its arguments.
+# How Retail changes its database. A release can choose an operation, but never its arguments.
 repository: chanakya-net/Sankrav.Retail
+# Only the main build of this repository publishes it. A job adds the digest of its build.
+image: ghcr.io/chanakya-net/sankrav.retail/migrate
 clientId: 536cf5d8-2406-41e0-97b7-5b25b57c360e
 # The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.
 command: [/bin/sh, -c, 'sleep 2 && exec "$@"', sh, /app/apply-dev-migration.sh]

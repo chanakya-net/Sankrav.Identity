@@ -28,6 +28,7 @@ These rules apply to every code change. Keep this file under 12,000 characters (
 - **No business logic in the database.** Business rules, state transitions, retry/lease policy, authorisation, locks and writes live in application code, return catalogue errors, and run in the operation's transaction under its locks. Prefer schema constraints (`CHECK`, `UNIQUE`, `FOREIGN KEY`, `EXCLUDE`), indexes, RLS policies and grants whenever a constraint expresses the rule.
 - A **trigger** may only refuse `UPDATE`, `DELETE` or `TRUNCATE` of immutable recorded data. It may not validate against other rows/tables, enforce a state machine, authorise callers, mutate rows, take locks, or read session settings, the clock or the current user.
 - A **SQL function** may only read: either a privileged entry point that checks its caller and runs a scoped read, or an RLS policy helper. It may not insert, update, delete, lock rows, or leave session settings altered.
+- **Every database change must also work with the version that runs when it is released,** because a rollback leaves the database as it is. Remove a column or table only when the version that runs no longer uses it.
 
 ## 5. Layering and concurrency
 

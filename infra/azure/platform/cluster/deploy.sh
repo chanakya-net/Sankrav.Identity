@@ -2,6 +2,8 @@
 # Changes the cluster to match this folder. platform.yml runs it after approval.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=SCRIPTDIR/release-lib.sh
+source release-lib.sh
 
 apply() {
   kubectl apply --server-side --field-manager=platform --filename "$1"
@@ -74,7 +76,16 @@ deploy_check() {
   confirm_check
 }
 
-# Sets up the namespace of every product, but none of its apps.
+# Sets up what a product needs to work on its database. Other arguments go to helm.
+install_migration() {
+  local name=$1 user
+  shift
+  user=$(yq -er .githubUser "products/$name.yaml")
+  helm upgrade "migration-$name" migration --install --namespace platform --values "migrations/$name.yaml" \
+    --set-string "product=$name,tenantId=$AZURE_TENANT_ID,githubUser=$user" "$@"
+}
+
+# Sets up the namespace of every product, but none of its apps, and what it needs to work on its database.
 deploy_products() {
   local file name
   : "${AZURE_TENANT_ID:?}"
@@ -82,6 +93,9 @@ deploy_products() {
     name=$(basename "$file" .yaml)
     helm upgrade "product-$name" product --install --namespace platform --values "$file" \
       --set-string "name=$name,tenantId=$AZURE_TENANT_ID"
+    if [[ -e migrations/$name.yaml ]]; then
+      install_migration "$name"
+    fi
   done
   kubectl wait certificate --all --all-namespaces --for=condition=Ready --timeout=10m
   if [[ -n $(kubectl get externalsecret --all-namespaces --output name) ]]; then
@@ -89,63 +103,31 @@ deploy_products() {
   fi
 }
 
-# The last commit whose migration succeeded.
-migrated_commit() {
-  kubectl get namespace "$PRODUCT" --output json | jq -r '.metadata.annotations["platform.sankrav.com/migrated"] // empty'
+# The workflow found the image of the newest build.
+check_database() {
+  : "${PRODUCT:?}" "${IMAGE:?}"
+  run_on_database "$PRODUCT" check-database "$IMAGE"
 }
 
-# Runs one of the fixed operations in migrations/PRODUCT.yaml with the image of one commit.
-run_on_database() {
-  local operation=$1 running
-  : "${AZURE_TENANT_ID:?}" "${PRODUCT:?}" "${COMMIT:?}" "${IMAGE:?}"
-  # Helm would delete a job that still runs.
-  running=$(kubectl get jobs --namespace "$PRODUCT-ops" --output json | jq '[.items[] | select(.status.active // 0 > 0)] | length')
-  if [[ $running != 0 ]]; then
-    echo "Another job of $PRODUCT still runs. Nothing was changed." >&2
-    return 1
-  fi
-  if ! helm upgrade "migration-$PRODUCT" migration --install --namespace platform --values "migrations/$PRODUCT.yaml" --timeout 35m \
-    --set-string "product=$PRODUCT,tenantId=$AZURE_TENANT_ID,commit=$COMMIT,image=$IMAGE,operation=$operation" > /dev/null; then
-    # This log is public, so the job's own output stays in the cluster.
-    echo "$operation failed. As the owner, run: kubectl logs job/migrate --namespace $PRODUCT-ops" >&2
-    return 1
-  fi
-  echo "$operation succeeded."
-}
-
-# Whether the first commit is part of the second. This checkout only has Identity's history. For another product it downloads the
-# history of its main branch, without the files. If that fails, the answer is no and nothing changes.
-is_part_of() (
-  history=.
-  if [[ $REPOSITORY != chanakya-net/Sankrav.Identity ]]; then
-    history=$(mktemp -d)
-    trap 'rm -rf "$history"' EXIT
-    git clone --quiet --bare --filter=tree:0 --single-branch --branch main "https://github.com/$REPOSITORY.git" "$history" || exit 1
-  fi
-  git -C "$history" merge-base --is-ancestor "$1" "$2"
-)
-
-# The product's release waits for the mark on its namespace.
-deploy_migration() {
-  local last
-  : "${REPOSITORY:?}"
-  last=$(migrated_commit)
-  if [[ -n $last ]] && ! is_part_of "$last" "$COMMIT"; then
-    echo "The database already has the migration of $last, which is not part of $COMMIT. Nothing was changed." >&2
-    return 1
-  fi
-  run_on_database migration
-  kubectl annotate namespace "$PRODUCT" --overwrite "platform.sankrav.com/migrated=$COMMIT"
-}
-
+# Uses the image that last updated the database, because an older one may not know its tables. Only while this runs, the rules allow it, and
+# then Identity's own workflow has no access. If a run breaks off in between, "products" gives it back.
 retire_replicas() {
-  local last
-  last=$(migrated_commit)
-  if [[ $last != "$COMMIT" ]]; then
-    echo "Use the commit of the last migration: ${last:-none yet}. Nothing was changed." >&2
+  local image result=0
+  : "${AZURE_TENANT_ID:?}"
+  image=$(kubectl get configmap release --namespace identity --output json | jq -er '.data["database.image"]') || {
+    echo "Release Identity first. Nothing was changed." >&2
     return 1
+  }
+  # First its access goes and then its jobs are checked, because a job that waits could use the new rules.
+  kubectl delete rolebinding update-database --namespace identity-ops --ignore-not-found
+  if confirm_no_job identity; then
+    install_migration identity --set withPlatformOperations=true > /dev/null
+    run_on_database identity retire-replicas "$image" || result=1
+  else
+    result=1
   fi
-  run_on_database retire-replicas
+  install_migration identity > /dev/null
+  return "$result"
 }
 
 case ${1:-} in
@@ -153,11 +135,10 @@ case ${1:-} in
   rules) deploy_rules ;;
   check) deploy_check ;;
   products) deploy_products ;;
-  migration) deploy_migration ;;
-  check-database) run_on_database check-database ;;
+  check-database) check_database ;;
   retire-replicas) retire_replicas ;;
   *)
-    echo "Use: deploy.sh services | rules | check | products | migration | check-database | retire-replicas" >&2
+    echo "Use: deploy.sh services | rules | check | products | check-database | retire-replicas" >&2
     exit 1
     ;;
 esac

@@ -2,8 +2,8 @@
 
 Host, Admin, Publisher and Worker run in the namespace `identity` on the k3s cluster of the
 [platform](../../infra/azure/platform/README.md). Their settings are in this folder. Database, vaults and app identities are in
-[`infra/azure`](../../infra/azure/README.md). The owner does every step. "Platform" is the workflow **Deploy Platform Dev** (environment
-`dev-platform`), "Release" is **Release Identity on k3s** (environment `dev-k3s`). Both show what they will do and then wait for approval.
+[`infra/azure`](../../infra/azure/README.md). The owner does every step. "Release" is the workflow **Release Identity** (environment
+`dev-k3s`), "Platform" is **Deploy Platform Dev** (environment `dev-platform`). Both show what they will do and then wait for approval.
 
 | App | Address |
 |---|---|
@@ -14,19 +14,25 @@ Host, Admin, Publisher and Worker run in the namespace `identity` on the k3s clu
 
 ## Release
 
-1. Wait until the main build of the commit is green.
-2. Platform, `migration`, with the full commit ID. Do it for every release, also without a new migration: the release stops without it.
-3. Release, `release`, with the same commit. It updates all four apps, but Worker only if it already runs. If an app does not start, the
-   versions from before come back.
+1. Open **Actions**, **[Release Identity](https://github.com/chanakya-net/Sankrav.Identity/actions/workflows/release-k3s.yml)**, **Run
+   workflow**. **Release newest version** is already chosen.
+2. Read what runs now, what will run and what is new. Then approve.
+
+It takes the newest build of main. If that build still runs, it waits. If the build failed, it stops. After the approval it updates the
+database first, and does not touch the apps if that fails. Then it updates all four apps, but Worker only if it runs. If an app does not
+start, the versions from before come back.
 
 Host stops for up to a minute. Email and events wait in the database meanwhile and are sent late, not lost.
 
-**To put an earlier version back,** do step 3 alone with its commit. The database stays as it is, so that version must fit it. GitHub
-deletes the digests of a build after 90 days.
+**To go back,** choose **Roll back to previous version** on the same page. It puts back the images and settings from before the last
+release. It goes one version back, and only a new release makes another one possible.
+
+**Every database change must also work with the version that runs when it is released,** because a rollback leaves the database as it is.
+Remove a column or table only when the version that runs no longer uses it. If a release updates the database and then fails, only the
+version that runs stays saved, because an older one may not fit the database any more.
 
 **Publisher waits for every recorded copy of Host and Worker.** If **Check and publish** in Admin keeps waiting although all apps run, start
-Platform, `retire-replicas`, with the commit of the last migration. It forgets every copy outside this cluster, and fails while another
-one still reports.
+Platform, `retire-replicas`. It forgets every copy outside this cluster, and fails while another one still reports.
 
 ## Checks after a release
 
@@ -39,11 +45,10 @@ one still reports.
 
 ## Stop and start
 
-- **Only one Worker may run,** because two could send a message twice. `stop-worker` removes it and waits until it is gone.
-  `start-worker` needs the commit that Host runs. Before you start it, make sure that no second or restored VM runs a Worker too.
-- `stop-all` stops all of Identity. Then nobody can sign in to any product. `release` brings back Host, Admin and Publisher, and
-  `start-worker` brings back Worker.
-- For both stops, leave the commit empty. The job **Release after approval** must have succeeded, not been skipped.
+- **Only one Worker may run,** because two could send a message twice. **Maintenance - stop Worker** removes it and waits until it is gone.
+  **Maintenance - start Worker** starts the version that Host runs. Before that, make sure that no second or restored VM runs a Worker too.
+- **Maintenance - stop everything** stops all of Identity. Then nobody can sign in to any product. **Maintenance - start again** brings back
+  Host, Admin and Publisher of the version that ran last, and **Maintenance - start Worker** brings back Worker.
 
 A run can end while its database job goes on. After a run that failed, was cancelled or timed out, look on the VM with
 `k3s kubectl get jobs,pods -n identity-ops`. Wait until none is running, and solve what a failed one left undone, before you start another

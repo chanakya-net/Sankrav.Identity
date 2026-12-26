@@ -83,7 +83,7 @@ spec:
     - expression: >-
         !variables.exactly.hasValue() || (size(variables.pod.containers) == 1 && !has(variables.pod.initContainers)
         && variables.main.?command.orValue([]) == variables.exactly.value().command
-        && variables.main.?args.orValue([]) == variables.exactly.value().args)
+        && variables.main.?args.orValue([]) in variables.exactly.value().operations)
       message: This service account may only run its reviewed command, in one container.
     - expression: >-
         !variables.exactly.hasValue() || (!has(variables.main.envFrom)

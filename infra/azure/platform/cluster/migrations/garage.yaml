@@ -1,5 +1,7 @@
-# How Garage changes its database. A workflow can choose an operation, but never its arguments.
+# How Garage changes its database. A release can choose an operation, but never its arguments.
 repository: chanakya-net/Sankrav.Garage
+# Only the main build of this repository publishes it. A job adds the digest of its build.
+image: ghcr.io/chanakya-net/sankrav.garage/migrate
 clientId: 1f9cc9d8-e002-44c3-b2a8-d31671312891
 # The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.
 command: [/bin/sh, -c, 'sleep 2 && exec "$@"', sh, /app/apply-dev-migration.sh]

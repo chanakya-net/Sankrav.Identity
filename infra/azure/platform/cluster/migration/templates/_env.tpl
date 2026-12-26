@@ -1,5 +1,10 @@
-{{- define "args" -}}
-{{- get .Values.operations .Values.operation | required "This product has no such operation" | toJson }}
+{{/* What may run now. An operation of the platform is only there while Deploy Platform Dev uses it. */}}
+{{- define "operations" -}}
+{{- $platform := dict }}
+{{- if .Values.withPlatformOperations }}
+{{- $platform = .Values.platformOperations }}
+{{- end }}
+{{- merge (dict) .Values.operations $platform | toJson }}
 {{- end }}
 {{- define "env" -}}
 {{- $azure := dict

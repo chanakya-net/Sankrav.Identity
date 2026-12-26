@@ -108,8 +108,14 @@ jobs:
       - name: Check what a product may do in the cluster
         run: infra/azure/platform/cluster/tests/product.sh
 
-      - name: Check which builds a migration may come from
+      - name: Check which builds a release may use
         run: infra/azure/platform/cluster/tests/find-images.sh
+
+      - name: Check what a release shows before the approval
+        run: infra/azure/platform/cluster/tests/prepare-release.sh
+
+      - name: Release and roll back an invented product
+        run: infra/azure/platform/cluster/tests/release.sh
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
