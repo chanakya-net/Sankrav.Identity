@@ -1,6 +1,9 @@
 """Tests for copy-files.py: python3 -m unittest discover -s infra/azure/platform/dev/tests"""
 from datetime import datetime, timedelta, timezone
+import os
 from pathlib import Path
+import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -30,10 +33,23 @@ class CopyFilesTests(unittest.TestCase):
         self.add_file(f'rabbitmq/backup/{exported}/{name}', text)
         return f'rabbitmq/backup/{exported}'
 
-    def run_script(self, *apps):
+    def run_script(self, *apps, search_path=os.environ['PATH']):
         script = SCRIPT.read_text().replace('PAUSE_SECONDS = 5', 'PAUSE_SECONDS = 0')
         return subprocess.run(
-            [sys.executable, '-I', '-c', script, self.source, self.target, *apps], capture_output=True, text=True, check=False)
+            [sys.executable, '-I', '-c', script, self.source, self.target, *apps],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, 'PATH': search_path})
+
+    def add_copy_command_that_changes(self, path):
+        """Returns a search path whose cp adds to the file after each copy, so the change always falls within the attempt."""
+        folder = self.source.parent / 'commands'
+        folder.mkdir()
+        command = folder / 'cp'
+        command.write_text(f'#!/bin/sh\n{shutil.which("cp")} "$@" && echo changed >> {shlex.quote(str(path))}\n')
+        command.chmod(0o700)
+        return f'{folder}{os.pathsep}{os.environ["PATH"]}'
 
     def assert_refused(self, reason, *apps):
         result = self.run_script(*apps)
@@ -135,20 +151,11 @@ class CopyFilesTests(unittest.TestCase):
         self.assertEqual(self.copied_files(), ['web/backup/file', 'web/ledger'])
 
     def test_refuses_files_that_never_stop_changing(self):
-        path = self.add_file('web/busy')
-        stop = threading.Event()
-
-        def write():
-            while not stop.is_set():
-                path.write_text(str(time.monotonic_ns()))
-
-        writer = threading.Thread(target=write)
-        writer.start()
-        result = self.run_script('web:live')
-        stop.set()
-        writer.join()
+        path = self.add_file('web/busy', '')
+        result = self.run_script('web:live', search_path=self.add_copy_command_that_changes(path))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('kept changing', result.stderr)
+        self.assertEqual(path.read_text(), 'changed\n' * 5)
 
     def test_does_not_open_a_database_through_a_link(self):
         outside = self.source.parent / 'cluster.db'

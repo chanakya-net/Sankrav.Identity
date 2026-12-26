@@ -252,23 +252,23 @@ Only add a product to the workflow's list if its main build stores its image dig
 
 ### Release Identity here
 
-`release-k3s.yml` changes Identity's apps on the cluster, and nothing on Azure Container Apps. A release leaves Worker out until
-`start-worker` has started it here, because two Workers could send messages twice. If a release fails, the versions from before come back,
-and an app that did not run before is removed.
+`release-k3s.yml` changes Identity's apps on the cluster. A release leaves Worker out until `start-worker` has started it, because two
+Workers could send messages twice. If a release fails, the versions from before come back, and an app that did not run before is removed.
+Releases, checks, stops and starts are in [`deploy/k3s/README.md`](../../../deploy/k3s/README.md).
 
-Do this once, in this order. It changes nothing for users. The move itself is in [`deploy/k3s/README.md`](../../../deploy/k3s/README.md).
+On a new cluster, do this once, in this order.
 
 1. Apply `infra/azure/bootstrap/` as the owner. Put its output `cluster_secrets_client_id` into `cluster/products/identity.yaml` with a
    pull request.
-2. Approve the normal release of that commit, **Deploy Identity Dev**. It migrates the database, lets the VM's address
-   (`cluster_ip_address` in `envs/dev`) into it and updates Container Apps. Its plan must add exactly one thing: that firewall rule. Wait
-   until it is finished. No app may start here before that, because it would have no database.
+2. Apply `infra/azure/envs/dev/` as the owner. It lets the VM's address (`cluster_ip_address`) into the database. No app may start here
+   before that, because it would have no database.
 3. Create the GitHub environment `dev-k3s`, with a required reviewer and only the `main` branch allowed. Give it `K3S_API_URL` and
    `K3S_CA_CERT`, but no Azure identity.
 4. At the DNS provider, add `_acme-challenge.NAME` as `CNAME` to `NAME.acme.sankrav.com` for `identity`, `identity-admin` and
-   `identity-publisher`. Add `A` records with the VM's address for the last two. `identity` moves on the day of the switch.
+   `identity-publisher`. Add `A` records with the VM's address for all three.
 5. Run `services`, `rules` and `products`.
-6. Run `check-database` with the commit from step 2. If it fails, stop: neither a migration nor a release can work.
+6. Run `check-database` with a commit whose main build is green. If it fails, stop: neither a migration nor a release can work. Only a
+   database that is certainly new and empty has nothing to check yet. There, run `migration` first.
 7. Set the repository variable `K3S_RELEASES` to `on`.
 
 GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in
@@ -371,8 +371,7 @@ Messages and RabbitMQ, follow **After a restored cluster** in `deploy/k3s/README
 
 1. If the disks of the products are still on the data disk, keep them: they are newer than any backup. Follow **Restore a product's files**
    only for a product whose disk is missing or damaged. If a product has files but no backup, find out why before you go on.
-2. Make sure that no other copy of an app is running. For Identity, that is Worker on Container Apps: see the commands for the old side in
-   `deploy/k3s/README.md`.
+2. Make sure that no other copy of an app is running, above all no Worker on an older VM.
 3. Run `platform.sh release` and name every app that has `files` in `cluster/products/`, such as
    `platform.sh release broker/rabbitmq messaging/admin messaging/worker` and those of the other products. It
    starts nothing if the disks hold other folders than these, or if a product has a backup of files but no disk. If an app has really

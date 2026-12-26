@@ -1,4 +1,4 @@
-# Same settings as the jobs in infra/azure/envs/dev/jobs.tf. A workflow can choose an operation, but never its arguments.
+# How Identity changes its database. A workflow can choose an operation, but never its arguments.
 repository: chanakya-net/Sankrav.Identity
 clientId: d611e75b-ad87-42e5-b5b4-85f3a52af329
 # The network rules let a new pod through only after about 0.2 seconds. A script that is faster cannot find any address.
