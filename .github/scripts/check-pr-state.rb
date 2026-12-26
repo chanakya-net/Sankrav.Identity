@@ -12,14 +12,28 @@ def check_job(path, job)
   if job["uses"] && !job["uses"].start_with?("./.github/workflows/")
     abort "#{path}: PR jobs may only call locally checked reusable workflows"
   end
-  # Inspect parsed values so comments in YAML don't count as credentials.
-  text = job.to_s
-  if text.match?(/azure\/login@|\baz\s+(?:login|storage\s+blob)\b|secrets[.\[ "'\\]+(?:ARM_|AZURE_|TF_|TFSTATE)|\.(?:tfstate|tfplan)\b/i)
-    abort "#{path}: PR validation must not access Azure credentials, plans or state"
+  # Scan parsed strings, not Hash#inspect which escapes embedded newlines.
+  values = [job]
+  seen = {}.compare_by_identity
+  until values.empty?
+    value = values.pop
+    next if seen[value]
+    seen[value] = true
+    if value.is_a?(Hash)
+      values.concat(value.keys).concat(value.values)
+    elsif value.is_a?(Array)
+      values.concat(value)
+    elsif value.to_s.match?(/azure\/login@|secrets[.\[ "'\s]+(?:ARM_|AZURE_|TF_|TFSTATE)|toJSON\s*\(\s*secrets\s*\)|\b(?:ARM_ACCESS_KEY|ARM_CLIENT_SECRET|ARM_SAS_TOKEN|AZURE_STORAGE_(?:KEY|SAS_TOKEN|CONNECTION_STRING))\b|\.(?:tfstate|tfplan)\b/i)
+      abort "#{path}: PR validation must not access Azure credentials, plans or state"
+    end
   end
   Array(job["steps"]).each do |step|
-    step.fetch("run", "").split(/[;&|\n]/).each do |line|
-      next unless line.match?(/\b(?:tofu|terraform)\s+(?:-chdir=\S+\s+)?(?:plan|apply|show|state|init|output|destroy)\b/)
+    script = step.fetch("run", "").gsub(/\\\r?\n/, "")
+    if script.match?(/\baz\s+(?:login|storage\s+blob)\b/i)
+      abort "#{path}: PR validation must not sign in to Azure or access blob storage"
+    end
+    script.split(/[;&|\n]/).each do |line|
+      next unless line.match?(/\b(?:tofu|terraform)\s+(?:-chdir=\S+\s+)?(?:plan|apply|show|state|init|output|destroy|refresh|import|workspace)\b/)
       next if line.match?(/\binit\s+[^;&|]*-backend=false(?:\s|$)/)
       abort "#{path}: use offline validation with init -backend=false"
     end
