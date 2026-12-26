@@ -602,29 +602,31 @@ nav.actions { margin-top: 1.25rem; justify-content: space-between }
   font-size: .9rem;
 }
 .auth-footer a { font-size: .9rem }
+/* Completes the "Continue as" heading, so the person reads as the subject of the page. */
 .auth-identity {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.15rem;
-  border: var(--line);
-  border-radius: var(--ib-radius-md);
-  background: var(--ib-bg);
+  display: grid;
+  justify-items: center;
+  gap: .9rem;
+  padding-block: .6rem .5rem;
+  text-align: center;
 }
 .auth-identity-avatar {
   flex: none;
-  width: 2.9rem;
-  height: 2.9rem;
+  width: 4.25rem;
+  height: 4.25rem;
+  border: 1px solid var(--ib-primary-border);
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font: 700 1rem/1 var(--ib-font-display);
-  color: var(--identity-light);
-  background: color-mix(in srgb, var(--ib-primary-ink) 45%, var(--identity-band));
+  font: 700 1.4rem/1 var(--ib-font-display);
+  letter-spacing: -.02em;
+  color: var(--ib-primary-ink);
+  background: var(--ib-primary-soft);
 }
-.auth-identity-copy { min-width: 0; display: grid; gap: .15rem }
-.auth-identity-copy strong { font-size: 1rem; color: var(--ib-ink) }
-.auth-identity-copy span { font-size: .875rem; color: var(--ib-muted) }
+.auth-identity-copy { min-width: 0; display: grid; gap: .25rem }
+.auth-identity-copy strong { font: 700 1.25rem/1.3 var(--ib-font-display); letter-spacing: -.02em; color: var(--ib-ink) }
+.auth-identity-copy span { font-size: .9rem; color: var(--ib-muted) }
+.auth-panel:has(.auth-identity) :is(.auth-context, .auth-footer) { justify-content: center; text-align: center }
 .auth-stack { display: grid; gap: .75rem }
 .auth-stack form { margin: 0 }
 .checkbox-stack { display: grid; gap: .6rem; padding-block: .15rem }

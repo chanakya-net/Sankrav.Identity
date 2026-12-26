@@ -38,7 +38,7 @@ async function capture(name) {
 async function signIn() {
   const url = 'https://' + host + ':' + port('TLS') + '/Account/SignIn';
   await page.goto(url);
-  await expect(page.locator('.signin-layout .portal-header .brand')).toBeVisible();
+  await expect(page.locator('.entry-layout .portal-header .brand')).toBeVisible();
   const panel = await page.locator('main .auth-panel').boundingBox();
   assert(Math.abs(panel.x + panel.width / 2 - 680) < 2);
   await capture('customer-signin');
@@ -65,9 +65,11 @@ async function signIn() {
   await page.locator('.lang-apply').click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'kn-IN');
   await capture('signin-kn');
-  await page.goto(url.replace('SignIn', 'ForgotPassword'));
-  await expect(page.locator('main .lang-switcher')).toBeVisible();
-  await expect(page.locator('#appearance')).toBeVisible();
+  for (const entry of ['ForgotPassword', 'Create']) {
+    await page.goto(url.replace('SignIn', entry));
+    await expect(page.locator('.entry-layout .portal-header .lang-switcher')).toBeVisible();
+    await expect(picker).toBeVisible();
+  }
 }
 async function operators() {
   await page.setViewportSize({ width: 1360, height: 840 });

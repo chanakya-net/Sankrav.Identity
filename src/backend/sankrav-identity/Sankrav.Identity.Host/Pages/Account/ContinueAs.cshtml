@@ -47,7 +47,9 @@
     @if (Model.CancelRedirectUrl is not null)
     {
         <nav class="auth-footer" aria-label="@Model.T("continue.title")">
-            <a href="@Model.CancelRedirectUrl" data-cancel-link="true">@Model.T("continue.cancel")</a>
+            <a href="@Model.CancelRedirectUrl" data-cancel-link="true">
+                @(string.IsNullOrWhiteSpace(Model.ProductDisplayName) ? Model.T("continue.cancel") : Model.TF("signin.cancel", Model.ProductDisplayName))
+            </a>
         </nav>
     }
 </section>
