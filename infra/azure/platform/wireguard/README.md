@@ -122,7 +122,8 @@ The saved plan determines which path runs, including replacements triggered by c
 A preflight failure leaves the VM running. Repair a broken agent or tunnel through Azure before retry.
 A post-apply timeout or failure can leave a running VM without a tunnel. Keep releases paused, check VM
 agent health, platform setup, recovery hold, kernel modules and the two pins. Use the manual Mac restore
-above after correcting the cause. Re-dispatching an unchanged plan will skip recovery. Never clear a hold
+above after correcting the cause. If a timeout interrupted a package install, first confirm no package
+manager is running, inspect `dpkg --audit` and use `dpkg --configure -a` if required. Re-dispatching an unchanged plan will skip recovery. Never clear a hold
 to get the tunnel back. Initial builds, disk loss and changes outside this workflow require manual recovery.
 
 A successful job checks the API locally on the VM. Before resuming releases, reconnect the Mac if needed,

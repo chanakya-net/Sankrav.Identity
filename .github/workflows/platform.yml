@@ -192,7 +192,7 @@ jobs:
           echo "moves_disk=$moves_disk" >> "$GITHUB_OUTPUT"
 
           replaces_host=$(tofu show -json platform.tfplan | jq -er '
-            any(.resource_changes[]; .address == "azurerm_linux_virtual_machine.platform" and
+            any(.resource_changes[]; .type == "azurerm_linux_virtual_machine" and
               (.change.actions | index("delete") != null)) | tostring')
           echo "replaces_host=$replaces_host" >> "$GITHUB_OUTPUT"
 

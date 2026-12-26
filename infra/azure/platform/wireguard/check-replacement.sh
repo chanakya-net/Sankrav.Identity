@@ -17,7 +17,7 @@ cp /data/wireguard/peers peers || pin_failure
 echo "$3  peers" | sha256sum --check --quiet || pin_failure
 if [[ $1 == restore ]]; then
   # Reuse the pin check in restore. Never initialize or take a private key off the VM.
-  bash host.sh restore >/dev/null
+  bash host.sh restore
 fi
 bash host.sh check-inventory || pin_failure
 systemctl is-active --quiet sankrav-wg

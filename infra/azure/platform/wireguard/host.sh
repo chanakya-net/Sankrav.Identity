@@ -71,7 +71,8 @@ case "$1" in
       cat "$store/server.pub"
       exit
     fi
-    check_inventory
+    # Report a pin failure separately from transient package or agent errors.
+    bash host.sh check-inventory || { echo WG_PIN_FAILURE; exit 1; }
     nft --check -f guard.nft
     if systemctl cat sankrav-wg.service >/dev/null 2>&1; then
       systemctl disable --now sankrav-wg.service

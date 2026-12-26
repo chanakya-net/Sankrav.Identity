@@ -498,7 +498,11 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
    tofu apply
    ```
 
-7. **Start Deploy Platform Dev** with **Replace the VM** ticked. It creates an empty data disk. Wait for `platform.sh check`. Then compare
+7. **Rebuild from reviewed main under incident control.** After disk deletion, the normal replacement workflow must
+   refuse a preflight against the compromised host. Use an independently approved operator plan in `dev/` with
+   `-replace=azurerm_linux_virtual_machine.platform` and an empty new data disk. Keep the compromised VM stopped.
+   Review all actions before applying that exact plan. Never reuse old tunnel keys or inventory. Follow the
+   [first-install procedure](wireguard/) with fresh pins and peers once `platform.sh check` passes. Then compare
    the keys of the old and new cluster. They must differ:
 
    ```bash
