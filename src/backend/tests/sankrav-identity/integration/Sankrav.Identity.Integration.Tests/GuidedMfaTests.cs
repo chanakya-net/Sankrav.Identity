@@ -323,7 +323,7 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
         var registration = await CreateAsync(browser, resume, "pending@sankrav.test");
         var fields = new Dictionary<string, string> { ["confirmed"] = "true" };
         using var result = path.StartsWith("/connect", StringComparison.Ordinal)
-            ? await browser.GetAsync(path)
+            ? await LogoutConfirmation.SubmitAsync(browser, path)
             : await SubmitAsync(browser, path, registration.Form, fields);
         Assert.True((int)result.StatusCode is >= 200 and < 400);
         var cookie = $"__Host-sankrav-registration-{registration.Id:N}=;";

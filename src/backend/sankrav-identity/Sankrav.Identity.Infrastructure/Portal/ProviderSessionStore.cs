@@ -140,6 +140,12 @@ internal sealed class ProviderSessionStore(
           SET revoked_at_utc = @now, revocation_reason = @reason
           FROM subject_lock sl
           WHERE ps.session_id = @sid AND ps.actor = sl.actor AND ps.revoked_at_utc IS NULL
+            AND (@origin_client IS NULL OR EXISTS (
+              SELECT 1 FROM public.identity_session_client_bindings b
+              JOIN public.identity_client_registrations r ON r.client_id=b.client_id AND r.product=b.product
+              WHERE b.session_id=ps.session_id AND b.subject=ps.actor AND b.product=@origin_product
+                AND b.client_id=@origin_client AND b.revoked_at_utc IS NULL AND NOT r.disabled
+              FOR UPDATE OF b))
           RETURNING ps.session_id, ps.actor, ps.security_revision
         ), tombstone AS (
           INSERT INTO public.identity_session_tombstones (session_id, actor, revoked_at_utc, retain_until_utc)
@@ -316,7 +322,7 @@ internal sealed class ProviderSessionStore(
         string targetSessionId,
         string reason,
         CancellationToken ct,
-        string? originProduct = null)
+        string? originProduct = null, string? originClient = null)
     {
         var now = clock.GetUtcNow();
         try
@@ -327,6 +333,7 @@ internal sealed class ProviderSessionStore(
                     await using var cmd = database.CreateCommand(SignOutOneSessionSql);
                     cmd.Parameters.AddWithValue("retain_until", now.Add(TombstoneRetention));
                     BindRevocation(cmd, accountId, targetSessionId, reason, now, originProduct);
+                    cmd.Parameters["origin_client"].Value = (object?)originClient ?? DBNull.Value;
                     return await cmd.ExecuteScalarAsync(ct) is true;
                 },
                 ct);
@@ -350,6 +357,7 @@ internal sealed class ProviderSessionStore(
         cmd.Parameters.AddWithValue("actor", accountId);
         cmd.Parameters.AddWithValue("now", now);
         cmd.Parameters.AddWithValue("reason", Truncate(reason, 64));
+        cmd.Parameters.AddWithValue("origin_client", NpgsqlDbType.Varchar, DBNull.Value);
         cmd.Parameters.AddWithValue(
             "origin_product",
             NpgsqlDbType.Varchar,

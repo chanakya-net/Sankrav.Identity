@@ -1,4 +1,5 @@
 BEGIN;
+GRANT SELECT, INSERT (product,slot) ON identity_signal_budget TO identity_publisher;
 GRANT USAGE ON SCHEMA public, admin TO identity_publisher;
 -- A harmless lock column enables SELECT FOR SHARE without granting changes to any actor authority.
 ALTER TABLE admin.operator_account ADD COLUMN IF NOT EXISTS publication_lock boolean;

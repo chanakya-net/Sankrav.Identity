@@ -184,7 +184,7 @@ public sealed class CaseworkTests(SharedPostgresFixture fixture)
         await StartAsync(browser);
         await LoginAsync(browser, app.Credentials());
         await using var dataSource = NpgsqlDataSource.Create(app.Owner);
-        var signals = new SignalStore(dataSource, TimeProvider.System);
+        var signals = new SignalStore(dataSource, TimeProvider.System, await SignalBudgetTests.RegisterAsync(app.Owner));
         var hold = new ProductReviewResponse(
             "race-hold", "20000000-0000-0000-0000-000000000001", "90000000-0000-0000-0000-000000000005", "Blocked", 2);
         var activation = ActivateCaseAsync(app, browser);

@@ -25,3 +25,5 @@ For a lost or delayed registration response, call `CancelOfferAsync` with the sa
 The service records the cancellation even if the registration has not arrived. Require a Cancelled receipt.
 For throttling, `IdentityClientException.RetryAfterSeconds` carries the relay's delay on HTTP 429 or 503,
 bounded to 1–3600 seconds. Apply local backoff if it is absent.
+
+On HTTP 429 or 503, IdentityClientException exposes StatusCode and RetryAfterSeconds. Persist the next attempt and use the later of local backoff and the server delay. Keep the original ID and payload. Park repeated failures for operator review. A refused request cannot substitute for a committed receipt.

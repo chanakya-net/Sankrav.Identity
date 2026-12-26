@@ -14,6 +14,8 @@ internal sealed class ReceiverTransport(NpgsqlDataSource database, bool allowPub
     internal SocketsHttpHandler Create() => new()
     {
         AllowAutoRedirect = false,
+        MaxResponseHeadersLength = 16,
+        MaxResponseDrainSize = 0,
         UseCookies = false,
         UseProxy = false,
         // Every connection pins a fresh, approved DNS answer to the effective endpoint.

@@ -1,0 +1,15 @@
+@page
+@model ConfirmLogoutModel
+@{
+    ViewData["Title"] = Model.T("nav.signout");
+}
+<section class="auth-panel">
+    <div class="auth-body">
+        <p>@Model.T("logout.scope")</p>
+        <form method="post" asp-page="/Account/ConfirmLogout" class="auth-stack">
+            <input type="hidden" name="ticket" value="@Request.Query["ticket"]" />
+            <button type="submit">@Model.T("nav.signout")</button>
+            <a class="btn-secondary" asp-page="/Account/Index">@Model.T("continue.cancel")</a>
+        </form>
+    </div>
+</section>

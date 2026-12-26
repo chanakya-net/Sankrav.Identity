@@ -128,7 +128,7 @@ public sealed class Stage6SecurityAndLifecycleRemediationTests(SharedPostgresFix
         _ = await SignInSecondClientAsync(stub, "retail-web-local", RetailWebRedirect, retailSecret);
         _ = await SignInSecondClientAsync(stub, "garage-web-local", GarageWebRedirect, garageSecret);
 
-        var logout = await browser.GetAsync("/connect/logout?client_id=garage-web-local");
+        var logout = await LogoutConfirmation.SubmitAsync(browser, "/connect/logout?client_id=garage-web-local");
         Assert.True((int)logout.StatusCode is >= 200 and < 400);
 
         await using var worker = await Stage6SessionsEventsLogoutIntegrationTests.CreateWorkerPipelineAsync(
@@ -209,11 +209,14 @@ public sealed class Stage6SecurityAndLifecycleRemediationTests(SharedPostgresFix
         return (db, host, workerSecrets);
     }
 
-    private static async Task SendSignalAsync(IdentityHostFactory host, string product, Signal signal, bool expectOk)
+    internal static async Task SendSignalAsync(IdentityHostFactory host, string product, Signal signal, bool expectOk)
     {
-        using var scope = host.Services.CreateScope();
-        var res = await scope.ServiceProvider.GetRequiredService<ISignalService>().ProcessAsync(product, signal, default);
-        Assert.Equal(!expectOk, res.IsError);
+        using var client = host.CreateClient();
+        var credentials = host.Services.GetRequiredService<IServiceCredentialProvider>();
+        var key = (await credentials.GetCredentialAsync(ServiceCredentialPurpose.ProductSignal, product, default)).Value;
+        using var response = await Stage6StatusAndSignalsIntegrationTests.PostJsonAsync(
+            client, "/api/v1/signals", JsonSerializer.Serialize(signal, ContractJson.Default.Signal), key);
+        Assert.Equal(expectOk ? HttpStatusCode.OK : HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     private static async Task AssertPendingDisableEnableStaysPendingAsync(IdentityHostFactory host, string deployerCs)

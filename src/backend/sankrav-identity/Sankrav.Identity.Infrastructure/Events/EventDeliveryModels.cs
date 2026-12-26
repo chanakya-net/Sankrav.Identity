@@ -19,7 +19,7 @@ public sealed record OutboxCleanupOutcome(int DeletedTombstones, int DeletedOutb
 
 public sealed record EventDeliveryReceiptPayload(string[]? AcknowledgedIds);
 
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, AllowDuplicateProperties = false)]
 [JsonSerializable(typeof(EventDeliveryReceiptPayload))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class EventDeliveryJsonContext : JsonSerializerContext;
@@ -244,6 +244,10 @@ internal static class LogoutWorkPlanner
             var payload = JsonSerializer.Deserialize(body, EventDeliveryJsonContext.Default.EventDeliveryReceiptPayload);
             foreach (var raw in payload?.AcknowledgedIds ?? [])
             {
+                if (raw is null)
+                {
+                    return [];
+                }
                 if (Guid.TryParse(raw, out var id))
                 {
                     set.Add(id);

@@ -24,7 +24,6 @@ namespace Sankrav.Identity.Host.Controllers;
 public sealed class OidcProtocolController(
     ISubjectProvider subjectProvider,
     ISessionProvider sessionProvider,
-    ISessionService sessionService,
     OidcClaimsBuilder claimsBuilder,
     OidcRequestStoreContext storeContext,
     IApplicationTests applicationTests,
@@ -228,45 +227,6 @@ public sealed class OidcProtocolController(
 
         var identityPrincipal = CreateIdentityTokenPrincipal(codePrincipal, claimsResult.Value, client);
         return SignIn(identityPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-    }
-
-    [HttpGet("/connect/logout")]
-    [HttpPost("/connect/logout")]
-    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
-    {
-        var request = HttpContext.GetOpenIddictServerRequest();
-        var originProduct = HttpContext.Items.TryGetValue(OidcHttpContextKeys.LogoutOriginProduct, out var rawOrigin)
-            ? rawOrigin as string
-            : null;
-        if (HttpContext.Items.TryGetValue(AccountCookie.ValidatedStateKey, out var rawCookie)
-            && rawCookie is AuthenticatedCookieState active)
-        {
-            var signOut = await sessionService.SignOutSessionAsync(
-                active.AccountId,
-                active.SessionId,
-                "sign_out_here",
-                cancellationToken,
-                originProduct);
-            if (signOut.IsError && signOut.FirstError != Domain.Common.Errors.Errors.Portal.SessionNotFound)
-            {
-                Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                var html = ApplyAuthorizeErrorPageHandler.BuildErrorHtml(
-                    ProtocolErrorMapper.Unavailable,
-                    HttpContext.TraceIdentifier);
-                return Content(html, "text/html; charset=utf-8");
-            }
-        }
-
-        PortalProtectedTokens.ClearSignInState(HttpContext);
-        await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
-        if (request is not null && !string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
-        {
-            return SignOut(
-                new AuthenticationProperties { RedirectUri = request.PostLogoutRedirectUri },
-                OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-        }
-
-        return Redirect("/Account/SignIn");
     }
 
     private ClaimsPrincipal CreateAuthorizationCodePrincipal(

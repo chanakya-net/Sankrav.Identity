@@ -12,6 +12,25 @@ public sealed class EventBatchBisectorTests
     private static readonly DateTimeOffset Now = new(2026, 12, 20, 4, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task CumulativeReceiptCannotAcknowledgeAnUnsuccessfulSiblingSlice()
+    {
+        using var material = CreateSigningMaterial();
+        var rows = Enumerable.Range(1, 4).Select(i => CreateRow(i, LifecycleEventTypes.ProfileChanged, 10)).ToArray();
+        var call = 0;
+        var (acked, _) = await EventBatchBisector.IsolateBadRequestAsync(
+            CreateInput(material),
+            rows,
+            new BisectConfig(300, 10),
+            new BisectCallbacks((_, _, _, _, _) =>
+                Task.FromResult<(HashSet<Guid>, string?, bool)>(++call == 1
+                    ? ([rows[0].Id, rows[2].Id, Guid.NewGuid()], null, false)
+                    : ([], "http_503", false)), null),
+            new BisectState([], []),
+            CancellationToken.None);
+        Assert.Equal(rows[0].Id, Assert.Single(acked));
+    }
+
+    [Fact]
     public async Task EndpointWide400_RetainsAllEventsWithoutQuarantine()
     {
         using var material = CreateSigningMaterial();

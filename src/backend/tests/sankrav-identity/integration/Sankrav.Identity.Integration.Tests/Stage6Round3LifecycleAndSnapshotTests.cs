@@ -43,14 +43,10 @@ public sealed class Stage6Round3LifecycleAndSnapshotTests(SharedPostgresFixture 
         await Stage6StatusAndSignalsIntegrationTests.SeedSessionAndBindingAsync(
             db.DeployerConnectionString, new(actorId, "sid-disc-1", "garage-web-local", "garage", 1));
 
-        using (var scope = host.Services.CreateScope())
-        {
-            var signals = scope.ServiceProvider.GetRequiredService<ISignalService>();
-            var linked = await signals.ProcessAsync("retail", new Signal("sig-l1", sub, SignalTypes.LinkEstablished), default);
-            Assert.False(linked.IsError);
-            var disc = await signals.ProcessAsync("retail", new Signal("sig-d1", sub, SignalTypes.ApplicationDisconnect), default);
-            Assert.False(disc.IsError);
-        }
+        await Stage6SecurityAndLifecycleRemediationTests.SendSignalAsync(
+            host, "retail", new Signal("sig-l1", sub, SignalTypes.LinkEstablished), true);
+        await Stage6SecurityAndLifecycleRemediationTests.SendSignalAsync(
+            host, "retail", new Signal("sig-d1", sub, SignalTypes.ApplicationDisconnect), true);
 
         using (var scope = host.Services.CreateScope())
         {

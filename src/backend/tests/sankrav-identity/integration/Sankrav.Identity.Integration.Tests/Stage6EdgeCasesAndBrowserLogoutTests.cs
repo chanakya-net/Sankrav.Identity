@@ -50,6 +50,17 @@ public sealed class Stage6EdgeCasesAndBrowserLogoutTests(SharedPostgresFixture f
             stub, "retail-web-local", RetailWebRedirect, retailSecret, "s6.logout@sankrav.test");
         _ = await SignInSecondClientWithCookieAsync(stub, "garage-web-local", GarageWebRedirect, garageSecret);
 
+        using var bare = await browser.GetAsync("/connect/logout");
+        Assert.StartsWith("/Account/ConfirmLogout?", bare.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = "retail-web-local" });
+        using var untrusted = await browser.PostAsync("/connect/logout", form);
+        Assert.StartsWith("/Account/ConfirmLogout?", untrusted.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        using var forged = await browser.GetAsync("/connect/logout?completion=bogus");
+        Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+        using var mismatch = await browser.GetAsync(
+            $"/connect/logout?client_id=garage-web-local&id_token_hint={Uri.EscapeDataString(retailIdToken)}");
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
         var badLogout = await browser.GetAsync(
             $"/connect/logout?id_token_hint={Uri.EscapeDataString(retailIdToken)}" +
             $"&post_logout_redirect_uri={Uri.EscapeDataString("https://evil.example/phish")}");

@@ -7,6 +7,7 @@
   "nav.devices": "Devices & apps",
   "nav.review": "Account review",
   "nav.language": "Language",
+  "logout.scope": "You will sign out of Sankrav and connected apps on this device. Other devices will stay signed in.",
   "nav.signout": "Sign out here",
   "error.summary.heading": "Please review the following",
   "signin.title": "Sign in",

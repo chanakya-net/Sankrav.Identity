@@ -56,7 +56,8 @@ public sealed class ProductServiceAuthenticationHandler(
             : StatusPurposeValue;
         var bytes = Encoding.UTF8.GetBytes(token);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        var guarded = Request.Path.Value?.TrimEnd('/').ToLowerInvariant() is "/api/v1/status" or "/api/v1/signals" or "/api/v1/snapshot";
+        var guarded = Request.Path.Value?.TrimEnd('/').ToLowerInvariant() is
+            "/api/v1/status" or "/api/v1/signals" or "/api/v1/snapshot" or "/api/v2/review-responses";
         var matchedProduct = guarded
             ? await registry.SelectServiceAsync(purposeValue, digest, Context.RequestAborted)
             : await registry.FindCredentialOwnerAsync(purposeValue, digest, Context.RequestAborted);

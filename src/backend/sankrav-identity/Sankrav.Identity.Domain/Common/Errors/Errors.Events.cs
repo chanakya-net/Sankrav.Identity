@@ -31,6 +31,11 @@ public static partial class Errors
         public static Error SignalConflict =>
             Error.Conflict(SignalConflictCode, "The signal identifier was already used with different details.");
 
+        public const string SignalThrottledCode = "Events.SignalThrottled";
+        public const string SignalCapacityCode = "Events.SignalCapacity";
+        public static Error SignalThrottled => Error.Failure(SignalThrottledCode, "Signal traffic limit reached.");
+        public static Error SignalCapacity => Error.Failure(SignalCapacityCode, "Signal processing suspended.");
+
         public static Error SignalInvalid =>
             Error.Validation(SignalInvalidCode, "The signal payload is invalid.");
 
