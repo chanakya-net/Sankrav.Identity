@@ -23,7 +23,7 @@ Export `POC_SUBSCRIPTION` explicitly. Never run this against a clone while the o
 4. After every scheduled reboot or replacement, check `systemctl is-active sankrav-wg`,
    `tc filter show dev wg-k3s ingress` (allow 6443 then drop), `nft list table inet sankrav_wg`, `ip address show wg-k3s`, `wg show wg-k3s listen-port` and
    `k3s kubectl get --raw /readyz` via Azure Run Command. Investigate failures immediately with
-   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Tunnel monitoring is manual. Retest the Mac, all six approvals,
+   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Tunnel monitoring is manual. Retest the Mac and check the six peer registrations,
    HTTPS probes and backups before resuming releases. Never dump WireGuard configuration into logs.
 
 ## Peers and release switch
@@ -38,7 +38,8 @@ a separate protected peer and the same workflow checks. No VM replacement or K3s
 
 Keep `K3S_API_URL` and `K3S_CA_CERT` for TLS and public web checks. After registering the peer, set
 `WG_SERVER_PUBLIC_KEY` and finally `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` only on that environment.
-Drain old runs and use Verify private connection on reviewed main (choose the RabbitMQ variant for broker).
+Drain old runs. Check the environment settings and peer mapping before approving a job from reviewed main.
+Each cluster job verifies its own private connection and identity before making changes.
 A missing or incorrect private URL stops the job. Never remove it as a fallback or approve old reruns.
 The platform VM plan and apply path remains independent of the tunnel.
 
@@ -125,4 +126,5 @@ manager is running, inspect `dpkg --audit` and use `dpkg --configure -a` if requ
 to get the tunnel back. Initial builds, disk loss and changes outside this workflow require manual recovery.
 
 A successful job checks the API locally on the VM. Before resuming releases, reconnect the Mac if needed,
-verify both contexts, run all six private connection checks, check each product and confirm backups.
+verify both contexts, check all six runner peer registrations and environment settings, check each product and confirm backups.
+Confirm the handshake on each subsequent approved job. Do not dispatch a release just to test connectivity.
