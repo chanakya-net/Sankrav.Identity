@@ -47,6 +47,8 @@ start() {
 }
 
 case "$1" in
+  check-disk) check_disk ;;
+  check-inventory) check_disk; check_inventory ;;
   start) start ;;
   stop)
     if ip link show wg-k3s >/dev/null 2>&1; then ip link delete wg-k3s; fi

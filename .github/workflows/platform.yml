@@ -141,7 +141,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.plan != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 110
     environment: dev-platform
     permissions:
       contents: read
@@ -191,6 +191,20 @@ jobs:
             | index("delete") != null | tostring')
           echo "moves_disk=$moves_disk" >> "$GITHUB_OUTPUT"
 
+          replaces_host=$(tofu show -json platform.tfplan | jq -er '
+            any(.resource_changes[]; .address == "azurerm_linux_virtual_machine.platform" and
+              (.change.actions | index("delete") != null)) | tostring')
+          echo "replaces_host=$replaces_host" >> "$GITHUB_OUTPUT"
+
+      - name: Check the retained WireGuard identity before stopping
+        if: steps.inspect.outputs.moves_disk == 'true'
+        timeout-minutes: 6
+        env:
+          WG_SERVER_PUBLIC_KEY: ${{ vars.WG_SERVER_PUBLIC_KEY }}
+          WG_PEERS_SHA256: ${{ vars.WG_PEERS_SHA256 }}
+          K3S_API_URL: ${{ vars.K3S_API_URL }}
+        run: infra/azure/platform/wireguard/replacement.sh before
+
       # The cluster must finish writing before its data disk leaves the VM.
       - name: Stop the VM
         if: steps.inspect.outputs.moves_disk != 'false'
@@ -220,6 +234,22 @@ jobs:
       - name: Start the VM
         if: steps.inspect.outputs.moves_disk != 'false'
         run: az vm start --resource-group Sankrav-dev-Platform --name vm-sankrav-platform-dev --only-show-errors --output none
+
+      - name: Recover and verify private access on the running VM
+        if: steps.inspect.outputs.moves_disk == 'true'
+        timeout-minutes: 44
+        env:
+          WG_SERVER_PUBLIC_KEY: ${{ vars.WG_SERVER_PUBLIC_KEY }}
+          WG_PEERS_SHA256: ${{ vars.WG_PEERS_SHA256 }}
+          K3S_API_URL: ${{ vars.K3S_API_URL }}
+          REPLACES_HOST: ${{ steps.inspect.outputs.replaces_host }}
+        run: |
+          set -euo pipefail
+          case "$REPLACES_HOST" in
+            true) infra/azure/platform/wireguard/replacement.sh restore ;;
+            false) infra/azure/platform/wireguard/replacement.sh verify ;;
+            *) exit 1 ;;
+          esac
 
   database:
     name: Choose the image for the database

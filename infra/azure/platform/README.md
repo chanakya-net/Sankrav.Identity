@@ -114,9 +114,11 @@ the `acme_name_servers` output as `NS` records for `acme.sankrav.com` at the DNS
 
 ## Check after every create or replace
 
-After the data disk is ready, run `./restore.sh restore "$inventory"` from [wireguard](wireguard/). Check the service, firewall, readiness and every peer before releasing.
+**Deploy Platform Dev → vm** checks the retained disk before stopping and restores WireGuard after replacement.
+Follow the [replacement checklist](wireguard/#automatic-replacement) for the required pins, manual recovery
+and end-to-end checks. Initial installation and replacements outside this workflow still need manual setup.
 
-The workflow ends when Azure has the VM. The cluster needs about ten more minutes the first time, because the whole data disk is read
+For first creation the workflow ends when Azure has the VM. The cluster needs about ten more minutes the first time, because the whole data disk is read
 once. A green workflow says nothing about the cluster, so always run:
 
 ```bash
