@@ -135,7 +135,7 @@ end-to-end test. A failed login can mark release history as interrupted. Review 
 and peer settings first. Pause on failure and investigate before approving more work.
 
 After changing access rules, use an authorized owner context over WireGuard to review each affected
-service account with `kubectl auth can-i --as=system:serviceaccount:NAMESPACE:NAME` and the appropriate
+GitHub OIDC user with `kubectl auth can-i --as=github:REPOSITORY_ID:ENVIRONMENT` and the appropriate
 verb, resource and namespace. Confirm the expected permissions and test denials explicitly. Product runners
 must not read kube-system secrets or patch deployments in another product. Check the broker separately.
 Stop approvals if the results differ from the intended scope.
