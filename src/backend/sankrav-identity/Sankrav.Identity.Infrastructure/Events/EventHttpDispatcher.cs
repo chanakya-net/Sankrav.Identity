@@ -187,7 +187,8 @@ public sealed class EventHttpDispatcher(
             endpointUri, signed.Value, ctx.Credential, pendingRows.Length, cancellationToken);
         if (!badRequest)
         {
-            return (acked, errorCode, LogoutDispatchOutcome.Empty);
+            acked.IntersectWith(pendingRows.Select(row => row.Id));
+            return (acked, acked.Count == pendingRows.Length ? null : errorCode ?? "partial_ack", LogoutDispatchOutcome.Empty);
         }
 
         if (pendingRows.Length == 1)
@@ -287,18 +288,20 @@ public sealed class EventHttpDispatcher(
                 Content = new StringContent(compactJws, Encoding.UTF8, "application/sankrav-events+jwt"),
             };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-            using var response = await client.SendAsync(request, cancellationToken);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (response.IsSuccessStatusCode)
             {
-                var body = await response.Content.ReadAsStringAsync(cancellationToken);
-                var parsed = LogoutWorkPlanner.TryParseReceipt(body);
+                var parsed = await ReceiverReceipt.ReadAsync(response.Content, deadline.Token);
                 return (parsed, parsed.Count == expectedCount ? null : "partial_ack", false);
             }
 
             return ([], $"http_{(int)response.StatusCode}", response.StatusCode == HttpStatusCode.BadRequest);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or TimeoutException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or TimeoutException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return ([], "transport_unavailable", false);
         }
     }
@@ -348,6 +351,7 @@ public sealed class EventHttpDispatcher(
         }
 
         await Task.WhenAll(tasks);
+        cancellationToken.ThrowIfCancellationRequested();
         return ([.. failedIds], succeeded);
     }
 
@@ -390,6 +394,10 @@ public sealed class EventHttpDispatcher(
                 state.SucceededClients.Add((rowIds[i], target.ClientId));
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            AddAll(state.FailedIds, rowIds);
+        }
         finally
         {
             state.Gate.Release();
@@ -420,13 +428,16 @@ public sealed class EventHttpDispatcher(
             request.Options.Set(ReceiverTransport.LogoutClient, target.ClientId);
             request.Headers.Add("X-Sankrav-Client", target.ClientId);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ctx.Credential);
-            using var response = await client.SendAsync(request, cancellationToken);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             var ok = response.IsSuccessStatusCode;
             RecordLogoutMetric(ctx.Product, target.ClientId, ok ? "ok" : $"http_{(int)response.StatusCode}");
             return ok;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or TimeoutException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or TimeoutException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             RecordLogoutMetric(ctx.Product, target.ClientId, "transport_unavailable");
             return false;
         }

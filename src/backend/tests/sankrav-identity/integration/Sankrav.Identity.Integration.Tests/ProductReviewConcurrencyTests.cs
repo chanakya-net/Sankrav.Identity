@@ -27,7 +27,8 @@ public sealed class ProductReviewConcurrencyTests(SharedPostgresFixture fixture)
         cmd.Parameters.AddWithValue(actor);
         await cmd.ExecuteNonQueryAsync();
         await using var database = NpgsqlDataSource.Create(db.HostRuntimeConnectionString);
-        var service = new SignalStore(database, TimeProvider.System);
+        var admission = await SignalBudgetTests.RegisterAsync(db.DeployerConnectionString);
+        var service = new SignalStore(database, TimeProvider.System, admission);
         var response = new ProductReviewResponse("concurrent", actor.ToString("D"), id.ToString("D"), "Ready", 2);
         var receipts = await Task.WhenAll(Enumerable.Range(0, 10)
             .Select(_ => service.ProcessReviewAsync("retail", response, default)));

@@ -18,7 +18,7 @@ public sealed class ServiceAdmission
         """;
     internal const string Signal = """
         current_service AS MATERIALIZED (
-            SELECT 1 WHERE @service_digest IS NULL OR (
+            SELECT 1 WHERE (
                 EXISTS (SELECT FROM identity_effective_credentials
                     WHERE name='identity--product-signal--' || @product AND digest=@service_digest)
                 AND EXISTS (SELECT FROM identity_client_registrations WHERE product=@product AND NOT disabled))

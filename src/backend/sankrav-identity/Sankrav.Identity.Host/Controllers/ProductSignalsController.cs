@@ -11,6 +11,8 @@ using Sankrav.Identity.Infrastructure.Observability;
 namespace Sankrav.Identity.Host.Controllers;
 
 [ApiController]
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("product-signals")]
+[ServiceFilter(typeof(SignalAdmissionFilter))]
 [IgnoreAntiforgeryToken]
 [Authorize(Policy = ProductServiceAuthenticationHandler.SignalPolicy)]
 public sealed class ProductSignalsController(ISignalService signals) : ControllerBase
@@ -57,7 +59,8 @@ public sealed class ProductSignalsController(ISignalService signals) : Controlle
             IdentityTelemetry.SignalsCounter.Add(
                 1,
                 new KeyValuePair<string, object?>("product", product),
-                new KeyValuePair<string, object?>("type", signal.Type ?? "unknown"),
+                new KeyValuePair<string, object?>("type", signal.Type is "LinkEstablished" or "ApplicationDisconnect"
+                    or "ProtectedBusinessHistoryEstablished" or "ReviewStatus" ? signal.Type : "unknown"),
                 new KeyValuePair<string, object?>("outcome", err.Code));
             return MapError(err);
         }
@@ -107,6 +110,11 @@ public sealed class ProductSignalsController(ISignalService signals) : Controlle
         }
         var product = User.FindFirst(ProductServiceAuthenticationHandler.ProductClaimType)?.Value ?? string.Empty;
         var result = await signals.ProcessReviewAsync(product, input, cancellationToken);
+        IdentityTelemetry.SignalsCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("product", product),
+            new KeyValuePair<string, object?>("type", "ReviewStatus"),
+            new KeyValuePair<string, object?>("outcome", result.IsError ? result.FirstError.Code : "committed"));
         if (result.IsError)
         {
             return MapError(result.FirstError);
@@ -130,13 +138,15 @@ public sealed class ProductSignalsController(ISignalService signals) : Controlle
         {
             Errors.Events.SignalNotLinkedCode => ContractProblem(StatusCodes.Status403Forbidden, "local_access_denied"),
             Errors.Events.SignalConflictCode => ContractProblem(StatusCodes.Status409Conflict, "invalid_proof"),
+            Errors.Events.SignalThrottledCode => SignalAdmissionFilter.Rejected(HttpContext),
+            Errors.Events.SignalCapacityCode => UnavailableProblem("300"),
             Errors.Events.ServiceUnavailableCode => UnavailableProblem(),
             _ => ContractProblem(StatusCodes.Status400BadRequest, "invalid_proof"),
         };
 
-    private ContentResult UnavailableProblem()
+    private ContentResult UnavailableProblem(string delay = "1")
     {
-        Response.Headers.RetryAfter = "1";
+        Response.Headers.RetryAfter = delay;
         return ContractProblem(StatusCodes.Status503ServiceUnavailable, "unavailable");
     }
 

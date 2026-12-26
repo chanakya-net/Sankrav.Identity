@@ -449,7 +449,8 @@ public sealed class PortalJourneysAndOidcIntegrationTests(SharedPostgresFixture 
             Task.FromResult<ErrorOr.ErrorOr<DevicesSnapshot>>(Errors.Portal.SessionsUnavailable);
 
         public Task<ErrorOr.ErrorOr<ErrorOr.Success>> SignOutSessionAsync(
-            Guid accountId, string targetSessionId, string reason, CancellationToken ct, string? originProduct = null) =>
+            Guid accountId, string targetSessionId, string reason, CancellationToken ct,
+            string? originProduct = null, string? originClient = null) =>
             Task.FromResult<ErrorOr.ErrorOr<ErrorOr.Success>>(Errors.Portal.SessionsUnavailable);
 
         public Task<ErrorOr.ErrorOr<SignOutEverywhereResult>> SignOutEverywhereAsync(

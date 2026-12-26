@@ -21,7 +21,7 @@ internal static class OidcHttpContextKeys
     public const string ClientRevision = "Sankrav.Identity.Oidc.ClientRevision";
     public const string MandatoryMfa = "Sankrav.Identity.Oidc.MandatoryMfa";
     public const string Testing = "Sankrav.Identity.Oidc.Testing";
-    public const string LogoutOriginProduct = "Sankrav.Identity.Oidc.LogoutOriginProduct";
+    public const string LogoutHint = "Sankrav.Identity.Oidc.LogoutHint";
 }
 
 internal sealed class ValidateAuthorizeRequestHandler(OidcRequestClientRegistry registry)
@@ -274,10 +274,9 @@ internal sealed class ResolveEndSessionOriginHandler(IClientRegistryReader regis
             }
         }
 
-        var origin = await ResolveTrustedOriginProductAsync(verifiedClientId, postLogoutUri, context.CancellationToken);
-        if (!string.IsNullOrWhiteSpace(origin))
+        if (http is not null && context.IdentityTokenHintPrincipal is { } hint)
         {
-            http.Items[OidcHttpContextKeys.LogoutOriginProduct] = origin;
+            http.Items[OidcHttpContextKeys.LogoutHint] = hint;
         }
     }
 
@@ -293,33 +292,6 @@ internal sealed class ResolveEndSessionOriginHandler(IClientRegistryReader regis
         return audiences.Length == 1 ? audiences[0] : principal.GetClaim(Claims.AuthorizedParty);
     }
 
-    private async Task<string?> ResolveTrustedOriginProductAsync(
-        string? verifiedHintClientId,
-        string? postLogoutUri,
-        CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(verifiedHintClientId))
-        {
-            var byId = await registry.FindByClientIdAsync(verifiedHintClientId, cancellationToken);
-            return byId?.Product;
-        }
-
-        if (!string.IsNullOrWhiteSpace(postLogoutUri))
-        {
-            var active = await registry.GetActiveClientsAsync(cancellationToken);
-            var matchedProducts = active
-                .Where(c => c.HasLogoutUri(postLogoutUri))
-                .Select(c => c.Product)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            if (matchedProducts.Length == 1)
-            {
-                return matchedProducts[0];
-            }
-        }
-
-        return null;
-    }
 }
 
 internal sealed class ApplyEndSessionErrorPageHandler

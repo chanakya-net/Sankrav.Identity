@@ -23,6 +23,10 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM identity_host_runtime, identit
 
 GRANT USAGE ON SCHEMA public TO identity_host_runtime, identity_worker_runtime, identity_readonly_ops;
 
+GRANT SELECT, UPDATE (tokens,refilled,links,protections,disconnects,reviews,denials)
+    ON public.identity_signal_budget TO identity_host_runtime;
+GRANT SELECT ON public.identity_signal_budget TO identity_readonly_ops;
+
 -- Host runtime: DML on domain/library tables, SELECT-only on migration history, NO DDL.
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     "AspNetRoles", "AspNetUsers", "AspNetRoleClaims", "AspNetUserClaims", "AspNetUserLogins",

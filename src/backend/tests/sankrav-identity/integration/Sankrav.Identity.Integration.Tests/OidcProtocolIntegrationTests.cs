@@ -219,9 +219,11 @@ public sealed class OidcProtocolIntegrationTests(SharedPostgresFixture fixture) 
         Assert.Equal(HttpStatusCode.BadRequest, badLogout.StatusCode);
         Assert.Null(badLogout.Headers.Location);
 
-        var okLogout = await webBrowser.GetAsync(
+        using var confirmation = await LogoutConfirmation.SubmitAsync(webBrowser,
             $"/connect/logout?post_logout_redirect_uri={Uri.EscapeDataString(StubWebLogout)}&state=bye-1&client_id=stub-web");
+        using var okLogout = await webBrowser.GetAsync(confirmation.Headers.Location);
         Assert.Equal(HttpStatusCode.Redirect, okLogout.StatusCode);
+        Assert.Contains("state=bye-1", okLogout.Headers.Location!.OriginalString, StringComparison.Ordinal);
         Assert.StartsWith(StubWebLogout, okLogout.Headers.Location?.AbsoluteUri ?? string.Empty, StringComparison.Ordinal);
 
         _ = monitor.Take();

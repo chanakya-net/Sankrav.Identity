@@ -133,6 +133,7 @@ internal static class EventBatchBisector
 
         var (sliceAck, err, isBad) = await callbacks.PostEnvelopeAsync(
             input.EndpointUri, signed.Value, input.Credential, slice.Length, cancellationToken);
+        sliceAck.IntersectWith(slice.Select(row => row.Id));
         if (sliceAck.Count > 0)
         {
             foreach (var id in sliceAck)

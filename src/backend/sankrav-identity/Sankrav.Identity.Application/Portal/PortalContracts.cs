@@ -232,7 +232,7 @@ public interface ISessionService
         string targetSessionId,
         string reason,
         CancellationToken ct,
-        string? originProduct = null);
+        string? originProduct = null, string? originClient = null);
     Task<ErrorOr<SignOutEverywhereResult>> SignOutEverywhereAsync(
         Guid accountId,
         long expectedRevision,

@@ -54,3 +54,5 @@ still recording delivery. A transport response alone does not prove application.
 Set IdentityBindingTrust.RequireEventConfirmation as well when the product cannot work without those
 receipts. The server then refuses a proposed registration whose confirmation is off, so **Check and publish**
 fails in Admin before anything is activated. A registration that is already active stays loaded.
+
+Return compact event acknowledgements under 16 KiB and a status-only success for back-channel logout. Browser logout without a matching session-bound ID token hint requires user confirmation at Identity. Preserve registered callbacks and state. Never store a raw token in the browser to bypass confirmation. Product-side session termination is separate.

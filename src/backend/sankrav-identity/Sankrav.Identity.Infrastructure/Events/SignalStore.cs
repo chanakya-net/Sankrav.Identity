@@ -9,11 +9,21 @@ namespace Sankrav.Identity.Infrastructure.Events;
 
 internal sealed class SignalStore(
     NpgsqlDataSource database,
-    TimeProvider clock, ServiceAdmission? admission = null) : ISignalService
+    TimeProvider clock, ServiceAdmission admission) : ISignalService
 {
     // Exactly 1 round trip for every signal outcome (new, idempotent retry, conflict, not linked).
     internal const string ProcessSignalSql = $"""
-        WITH {ServiceAdmission.Signal}, existing_receipt AS (
+        WITH {ServiceAdmission.Signal}, budget AS MATERIALIZED (
+          SELECT b.*, least(120, b.tokens + greatest(0, extract(epoch FROM @now - nullif(b.refilled,'-infinity')))) AS available,
+            CASE @signal_type
+              WHEN 'LinkEstablished' THEN b.links < b.link_limit
+              WHEN 'ProtectedBusinessHistoryEstablished' THEN b.protections < b.protection_limit
+              WHEN 'ApplicationDisconnect' THEN b.disconnects < b.disconnect_limit
+              WHEN 'ReviewStatus' THEN b.reviews < b.review_limit
+              ELSE false END AS room
+          FROM public.identity_signal_budget b CROSS JOIN current_service
+          WHERE b.product=@product FOR UPDATE OF b
+        ), existing_receipt AS (
           SELECT product, signal_id, actor, signal_type, case_id, review_status, review_revision
           FROM public.identity_signal_receipts
           WHERE product = @product AND signal_id = @signal_id
@@ -27,7 +37,7 @@ internal sealed class SignalStore(
                 AND er.case_id IS NOT DISTINCT FROM @case_id
                 AND er.review_status IS NOT DISTINCT FROM @review_status
                 AND er.review_revision IS NOT DISTINCT FROM @review_revision
-            ) AS matches FROM current_service
+            ) AS matches FROM budget WHERE available >= 1
         ), subject AS (
           SELECT u."Id" AS actor, u."Status" AS status, u.security_revision
           FROM public."AspNetUsers" u
@@ -75,7 +85,7 @@ internal sealed class SignalStore(
           INSERT INTO public.identity_signal_receipts
             (product, signal_id, actor, signal_type, case_id, review_status, review_revision, received_at_utc)
           SELECT @product, @signal_id, a.actor, @signal_type, @case_id, @review_status, @review_revision, @now
-          FROM authorized a
+          FROM authorized a CROSS JOIN budget b WHERE b.room
           ON CONFLICT (product, signal_id) DO NOTHING
           RETURNING actor
         ), review_updated AS (
@@ -159,21 +169,38 @@ internal sealed class SignalStore(
             'signal',
             CASE WHEN rm.existed AND NOT rm.matches THEN @audit_conflict ELSE @audit_denied END,
             @now
-          FROM receipt_match rm
-          WHERE (rm.existed AND NOT rm.matches)
+          FROM receipt_match rm CROSS JOIN budget b
+          WHERE b.denials < b.denial_limit AND ((rm.existed AND NOT rm.matches)
              OR (NOT rm.existed AND NOT EXISTS (SELECT 1 FROM inserted_receipt)
-                 AND (@final_attempt OR (NOT EXISTS (SELECT 1 FROM authorized) AND NOT EXISTS (SELECT 1 FROM review_scope))))
-        )
-        SELECT
-          CASE
-            WHEN rm.existed AND rm.matches THEN 'idempotent'
-            WHEN rm.existed AND NOT rm.matches THEN 'conflict'
-            WHEN EXISTS (SELECT 1 FROM inserted_receipt) THEN 'committed'
-            WHEN EXISTS (SELECT 1 FROM authorized) THEN 'race'
-            WHEN EXISTS (SELECT 1 FROM review_scope) THEN CASE WHEN @final_attempt THEN 'conflict' ELSE 'race' END
-            ELSE 'not_linked'
+                 AND (@final_attempt OR (NOT EXISTS (SELECT 1 FROM authorized) AND NOT EXISTS (SELECT 1 FROM review_scope)))))
+          AND (b.room OR NOT EXISTS (SELECT FROM authorized))
+          RETURNING 1
+        ), decision AS MATERIALIZED (
+          SELECT CASE
+            WHEN NOT EXISTS (SELECT FROM current_service) THEN 'not_linked'
+            WHEN NOT EXISTS (SELECT FROM budget) THEN 'unavailable'
+            WHEN NOT EXISTS (SELECT FROM receipt_match) THEN 'limited'
+            WHEN EXISTS (SELECT FROM receipt_match WHERE matches) THEN 'idempotent'
+            WHEN EXISTS (SELECT FROM inserted_receipt) THEN 'committed'
+            WHEN EXISTS (SELECT FROM authorized) AND NOT (SELECT room FROM budget) THEN 'capacity'
+            WHEN EXISTS (SELECT FROM audit_denied) THEN
+              CASE WHEN EXISTS (SELECT FROM receipt_match WHERE existed) OR EXISTS (SELECT FROM review_scope)
+                   THEN 'conflict' ELSE 'not_linked' END
+            WHEN NOT @final_attempt AND (EXISTS (SELECT FROM authorized) OR EXISTS (SELECT FROM review_scope)) THEN 'race'
+            ELSE 'capacity'
           END AS outcome
-        FROM receipt_match rm
+        ), charged AS (
+          UPDATE public.identity_signal_budget q SET
+            tokens=b.available-1, refilled=greatest(@now,b.refilled),
+            links=b.links+(d.outcome='committed' AND @signal_type='LinkEstablished')::int,
+            protections=b.protections+(d.outcome='committed' AND @signal_type='ProtectedBusinessHistoryEstablished')::int,
+            disconnects=b.disconnects+(d.outcome='committed' AND @signal_type='ApplicationDisconnect')::int,
+            reviews=b.reviews+(d.outcome='committed' AND @signal_type='ReviewStatus')::int,
+            denials=b.denials+(EXISTS (SELECT FROM audit_denied))::int
+          FROM budget b CROSS JOIN decision d
+          WHERE q.product=b.product AND d.outcome NOT IN ('race','limited')
+        )
+        SELECT outcome FROM decision
         """;
 
     public Task<ErrorOr<Receipt>> ProcessAsync(string product, Signal signal, CancellationToken cancellationToken) =>
@@ -202,22 +229,35 @@ internal sealed class SignalStore(
         }
 
         var normalizedProduct = product.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(admission.Digest))
+        {
+            return Errors.Events.SignalNotLinked;
+        }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(1));
         var now = clock.GetUtcNow();
         try
         {
             var attempt = new SignalAttempt(now, reviewRevision, Final: false);
-            var outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, attempt, cancellationToken);
+            var outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, attempt, deadline.Token);
             if (string.Equals(outcome, "race", StringComparison.Ordinal))
             {
-                outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, attempt with { Final = true }, cancellationToken);
+                outcome = await ExecuteOnceAsync(normalizedProduct, signal, actorId, attempt with { Final = true }, deadline.Token);
             }
 
             return outcome switch
             {
                 "committed" or "idempotent" => new Receipt(signal.Id, Committed: true),
                 "conflict" => Errors.Events.SignalConflict,
-                _ => Errors.Events.SignalNotLinked,
+                "not_linked" => Errors.Events.SignalNotLinked,
+                "limited" => Errors.Events.SignalThrottled,
+                "capacity" => Errors.Events.SignalCapacity,
+                _ => Errors.Events.ServiceUnavailable,
             };
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Errors.Events.ServiceUnavailable;
         }
         catch (NpgsqlException)
         {

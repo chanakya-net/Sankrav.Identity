@@ -89,6 +89,7 @@ internal static class Activation
     }
 
     private const string ActivatePolicy = """
+        -- Serialize budget slot assignment with the seeder and other publishers in this transaction.
         UPDATE identity_registry_generation SET generation=generation+1 WHERE singleton;
         UPDATE identity_client_registrations SET event_endpoint_uri=@event,
           backchannel_logout_uri=@receiver || regexp_replace(backchannel_logout_uri,'^https://[^/]+',''),
@@ -105,6 +106,9 @@ internal static class Activation
           WHERE b.workload=@workload AND b.client_id<>@client AND b.active AND
             (NOT b.versions @> replacement.shared OR EXISTS(
               SELECT FROM identity_products WHERE product=@product AND (event_endpoint<>@event OR event_confirmation<>@confirmation)));
+        INSERT INTO identity_signal_budget(product,slot)
+          SELECT @product, (SELECT coalesce(max(slot),0)+1 FROM identity_signal_budget)
+          WHERE NOT EXISTS (SELECT FROM identity_signal_budget WHERE product=@product);
         INSERT INTO identity_products(product,event_confirmation,generation,owner,workload,event_endpoint)
           SELECT @product,@confirmation,generation,@owner,@workload,@event FROM identity_registry_generation
           ON CONFLICT(product) DO UPDATE SET event_confirmation=excluded.event_confirmation,

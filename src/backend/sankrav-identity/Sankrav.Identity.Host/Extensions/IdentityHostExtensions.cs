@@ -61,6 +61,8 @@ public static class IdentityHostExtensions
         services.AddSingleton<CachedDiscoveryDocumentService>();
         services.AddSingleton<EventJwksCache>();
         services.AddScoped<AntiforgeryValidationFilter>();
+        services.AddScoped<Oidc.LogoutFlow>();
+        services.AddSingleton<SignalAdmissionFilter>();
         services.AddHostedService<KeyRingWarmupHostedService>();
         services.AddHostedService<SessionExpirySweeperService>();
         services.AddHostedService<ApplicationTestRunner>();
@@ -91,6 +93,11 @@ public static class IdentityHostExtensions
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = HandleRateLimitRejectedAsync;
+            options.AddConcurrencyLimiter("product-signals", limiter =>
+            {
+                limiter.PermitLimit = 16;
+                limiter.QueueLimit = 0;
+            });
             options.AddConcurrencyLimiter("account-pages", limiter =>
             {
                 limiter.PermitLimit = 64;
@@ -108,6 +115,16 @@ public static class IdentityHostExtensions
         OnRejectedContext ctx,
         CancellationToken ct)
     {
+        if (ctx.HttpContext.Request.Path.StartsWithSegments("/api/v1/signals")
+            || ctx.HttpContext.Request.Path.StartsWithSegments("/api/v2/review-responses"))
+        {
+            var problem = SignalAdmissionFilter.Rejected(ctx.HttpContext);
+            ctx.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            ctx.HttpContext.Response.ContentType = problem.ContentType;
+            await ctx.HttpContext.Response.WriteAsync(problem.Content!, ct);
+            return;
+        }
+
         if (ctx.HttpContext.Request.Path.StartsWithSegments("/api/v1/status", StringComparison.OrdinalIgnoreCase))
         {
             IdentityTelemetry.StatusShedCounter.Add(1);

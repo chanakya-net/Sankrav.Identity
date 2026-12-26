@@ -83,3 +83,9 @@ contact versions. Check its expiry and all local policies at the grant boundary.
 
 An offer-only cancellation uses `InvitationReference`. Its `InvitationStatus` receipt has delivery state
 `Cancelled` and returns the existing challenge ID, or the original invitation ID when no challenge exists.
+
+## Bounded acknowledgements and admission
+
+Return a UTF-8 object such as `{"acknowledgedIds":["558831da-1a92-4ca6-8325-df82a0a031d8"]}` within 16 KiB including whitespace. The Worker accepts legacy AcknowledgedIds but rejects duplicate properties, including case variants. Only IDs in the current slice receive credit.
+
+Both signal routes accept up to 8 KiB and share one authenticated product budget. The starting limits are four in flight per product per Host, sixteen total per Host, and a shared one token per second with a burst of 120. A throttle returns HTTP 429, Retry-After in seconds and a Problem with code over_limit. A suspended write returns HTTP 503, Retry-After 300 and code unavailable. Dependency failures can also return 503 with a shorter delay. Neither response is a receipt. Keep the original signal ID, payload and review revision when retrying.

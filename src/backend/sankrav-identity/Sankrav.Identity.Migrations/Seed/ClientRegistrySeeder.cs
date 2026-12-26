@@ -39,7 +39,12 @@ public sealed class ClientRegistrySeeder(IdentityDbContext dbContext, TimeProvid
     public const string RegistryChangedChannel = "identity_client_registry_changed";
 
     private const string BatchUpsertSql = """
+        SELECT 1 FROM identity_registry_generation WHERE singleton FOR UPDATE;
         LOCK TABLE public.identity_client_registrations IN SHARE ROW EXCLUSIVE MODE;
+        INSERT INTO public.identity_signal_budget(product,slot)
+        SELECT product,(SELECT coalesce(max(slot),0) FROM public.identity_signal_budget) + row_number() OVER (ORDER BY product)
+        FROM (SELECT DISTINCT unnest(@products::text[]) AS product) p
+        WHERE NOT EXISTS (SELECT FROM public.identity_signal_budget b WHERE b.product=p.product);
         WITH payload AS (
           SELECT * FROM unnest(
             @app_ids::text[],

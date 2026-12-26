@@ -104,6 +104,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
         var db = await fixture.CreateMigratedDatabaseAsync(seedFixtures: true);
         var now = DateTimeOffset.UtcNow;
         var actorId = Guid.Parse("20000000-0000-0000-0000-000000000001");
+        await SignalBudgetTests.RegisterAsync(db.DeployerConnectionString);
         await SeedStage6VolumeAsync(db.DeployerConnectionString, actorId, now);
         await ExplainHostPlansAsync(db.HostRuntimeConnectionString, actorId, now);
         await ExplainWorkerPlansAsync(db.WorkerRuntimeConnectionString, now);
@@ -207,7 +208,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
     {
         var signalPlan = await ExplainAsync(hostConn, hostTx, "stage6-signal-protect", SignalStore.ProcessSignalSql, cmd =>
         {
-            ServiceAdmission.Bind(cmd, null);
+            ServiceAdmission.Bind(cmd, new ServiceAdmission { Digest = "test-signal-digest" });
             cmd.Parameters.AddWithValue("product", "retail");
             cmd.Parameters.AddWithValue("signal_id", "plan-sig-1");
             cmd.Parameters.AddWithValue("actor", actorId);
@@ -243,6 +244,7 @@ public sealed class Stage6QueryBudgetAndPlanTests(SharedPostgresFixture fixture)
                 cmd.Parameters.AddWithValue("now", now);
                 cmd.Parameters.AddWithValue("retain_until", now.AddDays(37));
                 cmd.Parameters.AddWithValue("reason", "sign_out_here");
+                cmd.Parameters.AddWithValue("origin_client", NpgsqlDbType.Varchar, DBNull.Value);
                 cmd.Parameters.AddWithValue("origin_product", NpgsqlDbType.Varchar, DBNull.Value);
             });
         Assert.Empty(ExecutionPlanAnalyzer.FindSeqScansOnGrowingTables(signOutHerePlan, GrowingTables));
