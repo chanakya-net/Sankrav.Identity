@@ -2,6 +2,7 @@
 Description=Sankrav Kubernetes administration tunnel
 After=data.mount nftables.service network.target
 Wants=data.mount
+PartOf=nftables.service
 StartLimitIntervalSec=0
 
 [Service]

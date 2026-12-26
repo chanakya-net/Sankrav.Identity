@@ -28,6 +28,10 @@ start() {
   cmp peers "$store/peers"
   nft -f guard.nft
   ip link add wg-k3s type wireguard
+  # Keep a second ingress barrier even if another service flushes nftables.
+  tc qdisc add dev wg-k3s clsact
+  tc filter add dev wg-k3s ingress protocol ip pref 1 flower dst_ip 10.250.64.1 ip_proto tcp dst_port 6443 action pass
+  tc filter add dev wg-k3s ingress protocol all pref 2 u32 match u32 0 0 action drop
   wg set wg-k3s private-key "$key" listen-port 51820
   while read -r octet public || [[ -n "$octet" ]]; do
     wg set wg-k3s peer "$public" allowed-ips "10.250.64.$octet/32"
@@ -52,13 +56,15 @@ case "$1" in
     if ! command -v wg >/dev/null; then
       export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
       apt-get -qq update
-      apt-get install --no-install-recommends --no-remove --no-upgrade -y wireguard-tools
+      apt-get -o DPkg::Lock::Timeout=300 install --no-install-recommends --no-remove --no-upgrade -y wireguard-tools
     fi
     if [[ "$1" == init ]]; then
       [[ ! -e "$store" ]]
-      mkdir -m 700 "$store"
-      wg genkey > "$key"
-      wg pubkey < "$key" > "$store/server.pub"
+      staging=$(mktemp -d /data/.wg-init.XXXXXXXX)
+      trap 'rm -rf "$staging"' EXIT
+      wg genkey > "$staging/server.key"
+      wg pubkey < "$staging/server.key" > "$staging/server.pub"
+      mv -T "$staging" "$store"
       printf 'Server public key: '
       cat "$store/server.pub"
       exit

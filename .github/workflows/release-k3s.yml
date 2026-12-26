@@ -132,6 +132,19 @@ jobs:
           EOF
           sudo install kubectl /usr/local/bin/
 
+      # A release can select an older build. Compare actual script bytes before exposing the peer key.
+      - name: Check release scripts against the approved main revision
+        if: vars.K3S_PRIVATE_API_URL != ''
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD "$GITHUB_SHA"
+          for script in deploy/k3s/release.sh infra/azure/platform/cluster/{release-lib,github-token}.sh; do
+            if [[ ! -f "$script" || -L "$script" ]] || ! git cat-file blob "$GITHUB_SHA:$script" | cmp -s - "$script"; then
+              echo "::error::Release scripts differ from reviewed main. Review the selected build before deploying."
+              exit 1
+            fi
+          done
+
       # Always from reviewed main, including when an older application was selected.
       - name: Select Kubernetes route
         working-directory: ${{ runner.temp }}

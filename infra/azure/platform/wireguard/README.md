@@ -21,9 +21,9 @@ Export `POC_SUBSCRIPTION` explicitly. Never run this against a clone while the o
    It installs wireguard-tools if needed and reconciles the service, firewall and peer list. This disconnects
    existing tunnels. Reconnect clients after restart. It does not release a cluster from recovery hold.
 4. After every scheduled reboot or replacement, check `systemctl is-active sankrav-wg`,
-   `nft list table inet sankrav_wg`, `ip address show wg-k3s`, `wg show wg-k3s listen-port` and
+   `tc filter show dev wg-k3s ingress` (allow 6443 then drop), `nft list table inet sankrav_wg`, `ip address show wg-k3s`, `wg show wg-k3s listen-port` and
    `k3s kubectl get --raw /readyz` via Azure Run Command. Investigate failures immediately with
-   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Retest the Mac, all six approvals,
+   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Monitoring during this pilot is manual. Retest the Mac, all six approvals,
    HTTPS probes and backups before resuming releases. Never dump WireGuard configuration into logs.
 
 ## Peers and release switch
@@ -32,7 +32,7 @@ Use 10.250.64.X/32. Assign 2 to the Mac, 11 Identity, 12 Garage, 13 Retail, 14 M
 15 Messages dev-k3s-broker and 16 Identity dev-platform. Generate unique keys with `wg genkey` and derive
 public keys with `wg pubkey` through stdin. Keep private keys only in the Mac profile or the matching
 main-only, reviewer-protected environment secret `WG_PRIVATE_KEY`. Review quarterly, rotate on personnel
-changes or suspected disclosure. To revoke, remove the line and reconcile immediately, verify denial,
+changes or suspected disclosure. Pause approvals and drain active runs before any reconciliation except emergency revocation. To revoke, remove the line and reconcile immediately, verify denial,
 then replace or remove the client secret. A new product requires a reviewed additional octet in host.sh,
 a separate protected peer and the same workflow checks. No VM replacement or K3s restart is needed.
 
@@ -72,3 +72,26 @@ and delete only `nft delete table inet sankrav_wg`. Revert the UDP rule through 
 After cutover, if essential, allow 6443 only from a verified operator /32 with an explicit expiry, pause
 competing applies and use the original public context. Remove the exception, check new connections fail
 and reconcile drift. Keep runners paused until repaired. Never reopen 6443 globally or open SSH.
+
+## Server key loss or compromise
+
+Freeze releases. On the verified single VM, use root Bash through Run Command to quarantine the old key
+directory on the retained disk. Do not print, copy or reuse it. If already absent, skip the move.
+
+```bash
+set -euo pipefail
+if systemctl cat sankrav-wg.service >/dev/null 2>&1; then systemctl disable --now sankrav-wg; fi
+if ip link show wg-k3s >/dev/null 2>&1; then exit 1; fi
+actual=$(mountpoint --fs-devno /data)
+expected=$(mountpoint --devno /dev/disk/azure/data/by-lun/10)
+test "$actual" = "$expected"
+test ! -L /data/wireguard
+if test -d /data/wireguard; then
+  quarantine=$(mktemp -d /data/.retired.XXXXXXXX)
+  mv /data/wireguard "$quarantine/"
+fi
+```
+
+Repeat first initialization, verify the new pin independently through the VM agent and replace it
+in the inventory, the Mac profile and all six environment variables. Restore with the current peers,
+verify all seven clients and retire quarantined material under the data retention policy.

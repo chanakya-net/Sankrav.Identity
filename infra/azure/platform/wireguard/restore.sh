@@ -30,7 +30,6 @@ BOOT
   echo FILES
   echo "bash host.sh $1"
 } > "$dir/payload"
-trap 'rm -rf "$dir" "$dir/payload"' EXIT
 message=$(az vm run-command invoke --subscription "${POC_SUBSCRIPTION:?Set the POC subscription ID}" \
   -g Sankrav-dev-Platform -n vm-sankrav-platform-dev --command-id RunShellScript \
   --scripts "@$dir/payload" --query 'value[0].message' -o tsv)
