@@ -10,7 +10,7 @@ on:
       change:
         description: What to change. "vm" is Azure. See the README next to infra/azure/platform/cluster for the others
         type: choice
-        options: [vm, services, rules, check, products, check-database, retire-replicas, Verify private connection]
+        options: [vm, services, rules, check, products, check-database, retire-replicas]
         default: vm
       product:
         description: With "check-database", the product whose database is checked
@@ -296,10 +296,10 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
   cluster:
-    name: ${{ startsWith(inputs.change, 'Verify ') && 'Verify' || 'Change' }} the cluster after approval (${{ inputs.change }})
+    name: Change the cluster after approval (${{ inputs.change }})
     needs: [gate, database]
     if: >-
-      !cancelled() && contains(fromJSON('["services","rules","check","products","check-database","retire-replicas","Verify private connection"]'), inputs.change) && needs.gate.result == 'success' &&
+      !cancelled() && contains(fromJSON('["services","rules","check","products","check-database","retire-replicas"]'), inputs.change) && needs.gate.result == 'success' &&
       contains(fromJSON('["success", "skipped"]'), needs.database.result)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -382,16 +382,6 @@ jobs:
           test "$identity" = "github:$GITHUB_REPOSITORY_ID:$GATE_NAME"
           sudo wg show wg-k3s latest-handshakes | awk '$2 > 0 { ok=1 } END { exit !ok }'
           echo "Verified $identity on $PRIVATE_URL"
-
-      - name: Verify permissions without deploying
-        if: startsWith(inputs.change, 'Verify ')
-        timeout-minutes: 1
-        env:
-          SCOPE: kube-system
-        run: |
-          set -euo pipefail
-          kubectl auth can-i get pods -n "$SCOPE" --quiet
-          kubectl auth can-i get nodes --quiet
 
       - name: Change the cluster
         if: contains(fromJSON('["services","rules","check","products","check-database","retire-replicas"]'), inputs.change)

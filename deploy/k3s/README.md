@@ -68,9 +68,9 @@ then selects `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` last. Keep both new 
 Private releases require a main ancestor whose release script, library and token helper match the dispatch revision.
 If they differ, review and build a compatible version. Rollback uses main scripts with saved settings and images.
 Approve only trusted application commits. Scripts on this sudo-enabled runner could read the active peer key.
-Revoke it if exposure is suspected. Verify first because a failed release login can mark history as interrupted.
+Revoke it if exposure is suspected. Check the peer registration and environment settings before approval because a failed release login can mark history as interrupted.
 
-Use the matching **Verify private connection** choice to check login and permissions without changing the release.
+Each approved job checks the private connection and cluster identity before making changes.
 If it fails, check the peer mapping, UDP 51820, handshake and certificate. There is no automatic retry over the public route.
 Missing private settings stop the job before migrations or deployment. Pause releases and repair the tunnel.
 Never rerun a historical workflow. Follow the [platform recovery guide](https://github.com/chanakya-net/Sankrav.Identity/tree/main/infra/azure/platform/wireguard).
