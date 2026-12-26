@@ -148,9 +148,15 @@ This opens a shell in which `kubectl` works. Leaving it deletes the file, which 
   umask 077
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
+  set -e
   az keyvault secret show --vault-name kv-sankrav-platform-dev --name k3s-owner-kubeconfig --query value -o tsv > "$dir/config"
-  # For private access first follow wireguard/ using file="$dir/config".
-  KUBECONFIG="$dir/config" bash
+  export KUBECONFIG="$dir/config"
+  kubectl config view --minify -o json | jq -e '.clusters[0].cluster | has("certificate-authority-data") and (."insecure-skip-tls-verify" != true)' >/dev/null
+  cluster=$(kubectl config view --minify -o jsonpath='{.clusters[0].name}')
+  ip=$(az network public-ip show -g Sankrav-dev-Platform -n pip-sankrav-platform-dev --query ipAddress -o tsv)
+  test "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = "https://$ip:6443"
+  kubectl config set-cluster "$cluster" --server=https://10.250.64.1:6443 --tls-server-name="$ip"
+  bash
 )
 ```
 

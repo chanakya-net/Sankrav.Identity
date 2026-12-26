@@ -17,7 +17,6 @@ on:
           - Maintenance - start again
           - Maintenance - stop Worker
           - Maintenance - start Worker
-          - Verify public connection
           - Verify private connection
         default: Release newest version
 
@@ -72,7 +71,7 @@ jobs:
           set -euo pipefail
           note=""
           case "$CHANGE" in
-            "Verify public connection"|"Verify private connection") command=verify ;;
+            "Verify private connection") command=verify ;;
             "Release newest version") command=release ;;
             "Roll back to previous version") command=roll-back ;;
             "Maintenance - stop everything")
@@ -134,7 +133,6 @@ jobs:
 
       # A release can select an older build. Compare actual script bytes before exposing the peer key.
       - name: Check release scripts against the approved main revision
-        if: vars.K3S_PRIVATE_API_URL != ''
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD "$GITHUB_SHA"
@@ -146,11 +144,10 @@ jobs:
           done
 
       # Always from reviewed main, including when an older application was selected.
-      - name: Select Kubernetes route
+      - name: Require the private Kubernetes route
         working-directory: ${{ runner.temp }}
         timeout-minutes: 1
         env:
-          CHANGE: ${{ inputs.change }}
           API_URL: ${{ vars.K3S_API_URL }}
           PRIVATE_URL: ${{ vars.K3S_PRIVATE_API_URL }}
           SERVER_KEY: ${{ vars.WG_SERVER_PUBLIC_KEY }}
@@ -159,11 +156,6 @@ jobs:
         run: |
           set -euo pipefail
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
-          case "$CHANGE" in
-            "Verify private "*) test -n "$PRIVATE_URL" ;;
-            "Verify public "*) test -z "$PRIVATE_URL" ;;
-          esac
-          if [[ -z "$PRIVATE_URL" ]]; then exit 0; fi
           [[ "$PRIVATE_URL" == https://10.250.64.1:6443 && "$API_URL" =~ ^https://([0-9.]+):6443$ ]]
           host=${BASH_REMATCH[1]}
           key=$WG_PRIVATE_KEY
@@ -196,12 +188,9 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' "$CA_CERT" > "$RUNNER_TEMP/ca.crt"
-          server=$API_URL
-          if [[ -n "$PRIVATE_URL" ]]; then
-            server=$PRIVATE_URL
-          fi
+          [[ "$PRIVATE_URL" == https://10.250.64.1:6443 ]]
           host=${API_URL#https://}
-          kubectl config set-cluster platform --server="$server" --tls-server-name="${host%:6443}" \
+          kubectl config set-cluster platform --server="$PRIVATE_URL" --tls-server-name="${host%:6443}" \
             --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
           kubectl config set-credentials github --exec-api-version=client.authentication.k8s.io/v1 \
             --exec-interactive-mode=Never --exec-command="$GITHUB_WORKSPACE/infra/azure/platform/cluster/github-token.sh"
@@ -209,10 +198,8 @@ jobs:
           kubectl config use-context platform
           identity=$(timeout 25s kubectl --request-timeout=15s auth whoami -o jsonpath='{.status.userInfo.username}')
           test "$identity" = "github:$GITHUB_REPOSITORY_ID:$GATE_NAME"
-          if [[ -n "$PRIVATE_URL" ]]; then
-            sudo wg show wg-k3s latest-handshakes | awk '$2 > 0 { ok=1 } END { exit !ok }'
-          fi
-          echo "Verified $identity on $server"
+          sudo wg show wg-k3s latest-handshakes | awk '$2 > 0 { ok=1 } END { exit !ok }'
+          echo "Verified $identity on $PRIVATE_URL"
 
       - name: Verify permissions without deploying
         if: startsWith(inputs.change, 'Verify ')

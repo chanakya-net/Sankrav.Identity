@@ -60,7 +60,7 @@ Identity keeps no files on the VM, only in its database and vaults. Azure keeps 
 was restored, follow **After a restore** in the platform's README. Once you release the restored cluster, it starts its Worker, so the old
 VM must be stopped before.
 
-## Kubernetes access during the WireGuard pilot
+## Private Kubernetes access
 
 Use the usual release or rollback from main. The approved job in `dev-k3s` uses peer `10.250.64.11/32`. Keep `K3S_API_URL` public for HTTPS probes and TLS identity. Keep `K3S_CA_CERT` unchanged.
 The operator registers the peer first, sets the environment secret `WG_PRIVATE_KEY` and variable `WG_SERVER_PUBLIC_KEY`,
@@ -72,5 +72,5 @@ Revoke it if exposure is suspected. Verify first because a failed release login 
 
 Use the matching **Verify private connection** choice to check login and permissions without changing the release.
 If it fails, check the peer mapping, UDP 51820, handshake and certificate. There is no automatic retry over the public route.
-Only while public 6443 remains open, drain jobs, remove just the private URL and explicitly verify the public connection
-from a fresh main dispatch. Never rerun a historical workflow. Follow the [platform recovery guide](https://github.com/chanakya-net/Sankrav.Identity/tree/main/infra/azure/platform/wireguard).
+Missing private settings stop the job before migrations or deployment. Pause releases and repair the tunnel.
+Never rerun a historical workflow. Follow the [platform recovery guide](https://github.com/chanakya-net/Sankrav.Identity/tree/main/infra/azure/platform/wireguard).
