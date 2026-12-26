@@ -47,6 +47,8 @@ start() {
 }
 
 case "$1" in
+  check-disk) check_disk ;;
+  check-inventory) check_disk; check_inventory ;;
   start) start ;;
   stop)
     if ip link show wg-k3s >/dev/null 2>&1; then ip link delete wg-k3s; fi
@@ -69,7 +71,8 @@ case "$1" in
       cat "$store/server.pub"
       exit
     fi
-    check_inventory
+    # Report a pin failure separately from transient package or agent errors.
+    bash host.sh check-inventory || { echo WG_PIN_FAILURE; exit 1; }
     nft --check -f guard.nft
     if systemctl cat sankrav-wg.service >/dev/null 2>&1; then
       systemctl disable --now sankrav-wg.service

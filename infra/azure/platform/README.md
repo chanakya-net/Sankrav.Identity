@@ -114,9 +114,11 @@ the `acme_name_servers` output as `NS` records for `acme.sankrav.com` at the DNS
 
 ## Check after every create or replace
 
-After the data disk is ready, run `./restore.sh restore "$inventory"` from [wireguard](wireguard/). Check the service, firewall, readiness and every peer before releasing.
+**Deploy Platform Dev → vm** checks the retained disk before stopping and restores WireGuard after replacement.
+Follow the [replacement checklist](wireguard/#automatic-replacement) for the required pins, manual recovery
+and end-to-end checks. Initial installation and replacements outside this workflow still need manual setup.
 
-The workflow ends when Azure has the VM. The cluster needs about ten more minutes the first time, because the whole data disk is read
+For first creation the workflow ends when Azure has the VM. The cluster needs about ten more minutes the first time, because the whole data disk is read
 once. A green workflow says nothing about the cluster, so always run:
 
 ```bash
@@ -496,7 +498,11 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
    tofu apply
    ```
 
-7. **Start Deploy Platform Dev** with **Replace the VM** ticked. It creates an empty data disk. Wait for `platform.sh check`. Then compare
+7. **Rebuild from reviewed main under incident control.** After disk deletion, the normal replacement workflow must
+   refuse a preflight against the compromised host. Use an independently approved operator plan in `dev/` with
+   `-replace=azurerm_linux_virtual_machine.platform` and an empty new data disk. Keep the compromised VM stopped.
+   Review all actions before applying that exact plan. Never reuse old tunnel keys or inventory. Follow the
+   [first-install procedure](wireguard/) with fresh pins and peers once `platform.sh check` passes. Then compare
    the keys of the old and new cluster. They must differ:
 
    ```bash

@@ -95,3 +95,36 @@ fi
 Repeat first initialization, verify the new pin independently through the VM agent and replace it
 in the inventory, the Mac profile and all six environment variables. Restore with the current peers,
 verify all seven clients and retire quarantined material under the data retention policy.
+
+## Automatic replacement
+
+For an existing healthy VM use a fresh **Deploy Platform Dev → vm** dispatch from reviewed main.
+Review the exact plan, pause releases and drain jobs. Confirm the static IP and managed data disk
+will be retained and verify the cluster database, product file and application database backups.
+All products will be down during replacement. Private access can take longer to recover.
+
+Before the first replacement and after any key or peer change, verify the operator inventory against the
+live VM. Set these **dev-platform environment variables** from the approved public inventory on the Mac.
+Never correct a mismatch by trusting an unverified restored disk.
+
+```bash
+gh variable set WG_SERVER_PUBLIC_KEY -R chanakya-net/Sankrav.Identity --env dev-platform < "$inventory/server.pub"
+gh variable set WG_PEERS_SHA256 -R chanakya-net/Sankrav.Identity --env dev-platform \
+  --body "$(shasum -a 256 "$inventory/peers" | cut -d' ' -f1)"
+```
+
+The approved Azure apply job uses Run Command independently of Kubernetes and never needs a runner peer key.
+Before stopping the VM it verifies platform health, the mounted disk, stored and live keys, allowed addresses
+and local API readiness. On a new OS it waits for the platform, checks the inventory digest and server pin,
+then reinstalls WireGuard and verifies again. A disk reattachment on the original OS only verifies.
+The saved plan determines which path runs, including replacements triggered by cloud-init changes.
+
+A preflight failure leaves the VM running. Repair a broken agent or tunnel through Azure before retry.
+A post-apply timeout or failure can leave a running VM without a tunnel. Keep releases paused, check VM
+agent health, platform setup, recovery hold, kernel modules and the two pins. Use the manual Mac restore
+above after correcting the cause. If a timeout interrupted a package install, first confirm no package
+manager is running, inspect `dpkg --audit` and use `dpkg --configure -a` if required. Re-dispatching an unchanged plan will skip recovery. Never clear a hold
+to get the tunnel back. Initial builds, disk loss and changes outside this workflow require manual recovery.
+
+A successful job checks the API locally on the VM. Before resuming releases, reconnect the Mac if needed,
+verify both contexts, run all six private connection checks, check each product and confirm backups.
