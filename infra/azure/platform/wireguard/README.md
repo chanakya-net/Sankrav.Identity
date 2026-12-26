@@ -1,6 +1,6 @@
 # POC Kubernetes access
 
-The platform owner maintains the peer inventory and tests recovery. During the pilot retain public TCP 6443.
+The platform owner maintains the peer inventory and tests recovery. Kubernetes clients must use the private route.
 Keep 80 and 443 public at all stages. The added NSG rule is Internet UDP 51820 only.
 The tunnel accepts only TCP 6443 at 10.250.64.1. Kubernetes still checks certificates or GitHub OIDC and RBAC.
 
@@ -23,7 +23,7 @@ Export `POC_SUBSCRIPTION` explicitly. Never run this against a clone while the o
 4. After every scheduled reboot or replacement, check `systemctl is-active sankrav-wg`,
    `tc filter show dev wg-k3s ingress` (allow 6443 then drop), `nft list table inet sankrav_wg`, `ip address show wg-k3s`, `wg show wg-k3s listen-port` and
    `k3s kubectl get --raw /readyz` via Azure Run Command. Investigate failures immediately with
-   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Monitoring during this pilot is manual. Retest the Mac, all six approvals,
+   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Tunnel monitoring is manual. Retest the Mac, all six approvals,
    HTTPS probes and backups before resuming releases. Never dump WireGuard configuration into logs.
 
 ## Peers and release switch
@@ -39,9 +39,8 @@ a separate protected peer and the same workflow checks. No VM replacement or K3s
 Keep `K3S_API_URL` and `K3S_CA_CERT` for TLS and public web checks. After registering the peer, set
 `WG_SERVER_PUBLIC_KEY` and finally `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` only on that environment.
 Drain old runs and use Verify private connection on reviewed main (choose the RabbitMQ variant for broker).
-During the pilot only, remove the private URL to roll back one environment, then verify the public route.
-Never approve old reruns. The platform VM plan and apply path remains independent. Before removing public
-6443, require private-only workflows, test historical release and rollback targets, recovery and every peer.
+A missing or incorrect private URL stops the job. Never remove it as a fallback or approve old reruns.
+The platform VM plan and apply path remains independent of the tunnel.
 
 ## Mac
 
@@ -69,8 +68,7 @@ and restore vault locks immediately.
 Use Azure Run Command independently of Kubernetes to repair the service. To remove it, first ensure another
 working management route, then run `systemctl disable --now sankrav-wg`, confirm the interface is gone,
 and delete only `nft delete table inet sankrav_wg`. Revert the UDP rule through reviewed infrastructure code.
-After cutover, if essential, allow 6443 only from a verified operator /32 with an explicit expiry, pause
-competing applies and use the original public context. Remove the exception, check new connections fail
+If Azure Run Command cannot restore access, an authorized operator may temporarily allow TCP 6443 only from a verified operator /32. Record an expiry, pause competing applies and use a temporary copy of the private context with the certified public IP as server. Remove the exception and temporary copy, check new connections fail
 and reconcile drift. Keep runners paused until repaired. Never reopen 6443 globally or open SSH.
 
 ## Server key loss or compromise
