@@ -554,6 +554,20 @@ Until step 6, nobody may start **Deploy Platform Dev** or approve a product rele
 From then on, read `k3s-2` wherever this file says `k3s` in a folder, secret, container or issuer. Never use a backup or secret of the old
 cluster again, except such a backup of files.
 
+## Key Vault audit records
+
+After the Platform, Retail and Messaging vaults exist, the owner can apply the three
+`azurerm_monitor_diagnostic_setting.vault_audit` settings in the platform bootstrap root.
+For an initial platform install without the product vaults, set `-var=enable_product_vault_audit=false`
+for the bootstrap plan. Return to the default after creating both vaults and review the plan again.
+Do not use that flag in an established deployment because it removes both product exports.
+These settings export AuditEvent only to `stsankravplatformaudit`. No application gets a storage role.
+The firewall allows trusted Azure services. To investigate, use an approved network path and
+time-limited Blob Data Reader access to `insights-logs-auditevent`. Treat caller IPs and object names as sensitive.
+Verify new events under each vault resource ID after a known operation. A setting alone does not prove delivery.
+Lifecycle management expires those blobs after 30 days. Identity and Garage keep their own audit policies.
+This archive is mutable. Administrators with sufficient access can delete records. Use immutable storage for evidence that requires tamper resistance.
+
 ## Remove the platform
 
 Only when no product uses it. Deletion cannot be undone.

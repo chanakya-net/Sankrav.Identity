@@ -180,3 +180,33 @@ run "a_stopped_watch_raises_an_alarm" {
     error_message = "Only successful signed-in downloads may count, or other requests could hide that the watch stopped."
   }
 }
+
+run "vault_events_have_separate_restricted_storage" {
+  command = plan
+
+  assert {
+    condition = (
+      !azurerm_storage_account.vault_audit.allow_nested_items_to_be_public
+      && !azurerm_storage_account.vault_audit.shared_access_key_enabled
+      && one(azurerm_storage_account.vault_audit.network_rules).default_action == "Deny"
+      && one(azurerm_storage_account.vault_audit.network_rules).bypass == toset(["AzureServices"])
+      && length(one(azurerm_storage_account.vault_audit.network_rules).ip_rules) == 0
+      && length(one(azurerm_storage_account.vault_audit.network_rules).virtual_network_subnet_ids) == 0
+      && length(azurerm_monitor_diagnostic_setting.vault_audit) == 3
+      && alltrue([for setting in azurerm_monitor_diagnostic_setting.vault_audit : one(setting.enabled_log).category == "AuditEvent"])
+      && one(one(one(azurerm_storage_management_policy.vault_audit.rule).actions).base_blob).delete_after_days_since_creation_greater_than == 30
+    )
+    error_message = "Archive the three vault audit streams for 30 days with no anonymous or shared key access."
+  }
+}
+
+run "bootstrap_before_product_vaults" {
+  command = plan
+  variables {
+    enable_product_vault_audit = false
+  }
+  assert {
+    condition     = keys(azurerm_monitor_diagnostic_setting.vault_audit) == ["platform"]
+    error_message = "The platform vault must be logged even before products exist."
+  }
+}
