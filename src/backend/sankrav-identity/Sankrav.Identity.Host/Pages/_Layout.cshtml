@@ -22,7 +22,6 @@
         or "/Account/Review"
         or "/Account/Passkeys";
     var showPortalShell = signedIn && isPortalPage && ViewData["EntryLayout"] is not true;
-    var signIn = string.Equals(currentPage, "/Account/SignIn", StringComparison.OrdinalIgnoreCase);
     var isWide = ViewData["WideLayout"] is true;
 }
 <!doctype html>
@@ -42,13 +41,13 @@
     <link rel="stylesheet" href="/theme/tokens.css" />
     <link rel="stylesheet" href="/theme/fonts.css" />
     <link rel="stylesheet" href="/account.css" />
-    @if (signIn)
+    @if (!showPortalShell)
     {
-        <link rel="stylesheet" href="/signin.css" />
+        <link rel="stylesheet" href="/entry.css" />
     }
     <script src="/appearance.js" defer></script>
 </head>
-<body class="@(signIn ? "entry-layout signin-layout" : showPortalShell ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
+<body class="@(showPortalShell ? "account-layout" : "entry-layout")" data-focus-target="@focusTarget">
     <a class="skip-link" href="#main-content">@Localizer.GetString(locale, "skip.main")</a>
     <header class="portal-header">
         <div class="portal-header-inner">
@@ -56,7 +55,6 @@
                 <img class="logo-light" src="/brand/logo.svg" alt="Sankrav Identity" width="212" height="29" />
                 <img class="logo-dark" src="/brand/logo-on-dark.svg" alt="Sankrav Identity" width="212" height="29" />
             </a>
-
         </div>
         @if (showPortalShell)
         {
@@ -72,8 +70,12 @@
                     </a>
                 }
             </nav>
+            <section id="appearance" class="appearance" hidden>
+                <h2>@Localizer.GetString(locale, "theme.appearance")</h2>
+                <partial name="_AppearanceOptions" model="locale" />
+            </section>
         }
-        @if (signIn)
+        else
         {
             <div class="account-tools">
                 <partial name="_AccountLanguage" model="locale" />
@@ -89,22 +91,15 @@
                 </details>
             </div>
         }
-        else
-        {
-            <section id="appearance" class="appearance" hidden>
-                <h2>@Localizer.GetString(locale, "theme.appearance")</h2>
-                <partial name="_AppearanceOptions" model="locale" />
-            </section>
-        }
     </header>
     <main id="main-content" class="@(isWide ? "portal-main portal-wide" : "portal-main")" tabindex="-1">
         <div class="page-top">
             <h1>@ViewData["Title"]</h1>
-            @if (!signIn)
+            @if (showPortalShell)
             {
                 <div class="account-tools">
                     <partial name="_AccountLanguage" model="locale" />
-                    @if (showPortalShell && currentPage == "/Account/Index")
+                    @if (currentPage == "/Account/Index")
                     {
                         <form method="post" asp-page="/Account/Devices" asp-page-handler="SignOutHere" class="inline-form">
                             <button type="submit" class="btn-secondary btn-compact">@Localizer.GetString(locale, "nav.signout")</button>
