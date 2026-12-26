@@ -374,7 +374,7 @@ public sealed class AccountJourneyTests(SharedPostgresFixture fixture) : IAsyncL
         var request = new ProofRequest(ProofPurpose.Phone, Phone, Origin, Profile);
         Assert.True((await Accounts.RequestAsync(request, default)).IsError);
         await ScalarAsync("UPDATE identity_feature_switches SET enabled=true WHERE name='sms_delivery'");
-        await ScalarAsync("UPDATE account_limit SET hits=100 WHERE bucket='sms'");
+        await ScalarAsync("UPDATE account_limit SET hits=100,until_at=until_at+interval '1 day' WHERE bucket='sms'");
         _clock.Advance(61);
         Assert.True((await Accounts.RequestAsync(request, default)).IsError);
         await using var deployer = new NpgsqlConnection(_db.DeployerConnectionString);
