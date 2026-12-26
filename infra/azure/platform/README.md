@@ -153,7 +153,7 @@ This opens a shell in which `kubectl` works. Leaving it deletes the file, which 
   export KUBECONFIG="$dir/config"
   kubectl config view --minify -o json | jq -e '.clusters[0].cluster | has("certificate-authority-data") and (."insecure-skip-tls-verify" != true)' >/dev/null
   cluster=$(kubectl config view --minify -o jsonpath='{.clusters[0].name}')
-  ip=$(az network public-ip show -g Sankrav-dev-Platform -n pip-sankrav-platform-dev --query ipAddress -o tsv)
+  ip=$(az network public-ip show --subscription "${POC_SUBSCRIPTION:?Set the POC subscription ID}" -g Sankrav-dev-Platform -n pip-sankrav-platform-dev --query ipAddress -o tsv)
   test "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = "https://$ip:6443"
   kubectl config set-cluster "$cluster" --server=https://10.250.64.1:6443 --tls-server-name="$ip"
   bash
@@ -180,6 +180,8 @@ The first time, use them in this order. Before that:
 2. Add three variables to the GitHub environment `dev-platform`, not to the repository: `AZURE_PLATFORM_DNS_CLIENT_ID` (bootstrap
    output), `K3S_API_URL` (`https://ADDRESS:6443`) and `K3S_CA_CERT` (`/data/k3s/server/tls/server-ca.crt` on the VM). They are not
    secret, but whoever changes the last two decides where the workflow sends its sign-in.
+   Install [WireGuard and the dev-platform peer](wireguard/) before the first cluster operation. Configure
+   the tunnel variables, peer secret and inventory digest in that environment.
 3. For `check`, add two records at the DNS provider: `platform-check` as `A` with the VM's address, and `_acme-challenge.platform-check`
    as `CNAME` to `platform-check.acme.sankrav.com`.
 
@@ -283,7 +285,7 @@ On a new cluster, do this once, in this order.
 2. Apply `infra/azure/envs/dev/` as the owner. It lets the VM's address (`cluster_ip_address`) into the database. No app may start here
    before that, because it would have no database.
 3. Create the GitHub environment `dev-k3s`, with a required reviewer and only the `main` branch allowed. Give it `K3S_API_URL` and
-   `K3S_CA_CERT`, but no Azure identity.
+   `K3S_CA_CERT` and its own [WireGuard peer and settings](wireguard/), but no Azure identity.
 4. At the DNS provider, add `_acme-challenge.NAME` as `CNAME` to `NAME.acme.sankrav.com` for `identity`, `identity-admin` and
    `identity-publisher`. Add `A` records with the VM's address for all three.
 5. Run `services`, `rules` and `products`.
@@ -398,7 +400,7 @@ Messages and RabbitMQ, follow **After a restored cluster** in `deploy/k3s/README
    `platform.sh release broker/rabbitmq messaging/admin messaging/worker` and those of the other products. It
    starts nothing if the disks hold other folders than these, or if a product has a backup of files but no disk. If an app has really
    never kept files, leave it out. Without any such app, run it without names.
-4. Wait a minute, then run `platform.sh check`. If the restored cluster is older than a product, run **Deploy Platform Dev** with
+4. Wait a minute, then run `platform.sh check`. Restore and verify [WireGuard](wireguard/) before any cluster workflow. If the restored cluster is older than a product, run **Deploy Platform Dev** with
    `products`. Until then `platform-folders.service` fails, because it finds folders that the cluster does not list.
 
 Replacing the VM with its original data disk needs no release.
