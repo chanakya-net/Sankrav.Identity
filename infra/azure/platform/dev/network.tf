@@ -18,7 +18,7 @@ resource "azurerm_network_security_group" "platform" {
   resource_group_name = data.azurerm_resource_group.platform.name
   location            = var.location
 
-  # During the pilot keep 6443 until all seven peers pass. Azure refuses every other port from the internet. SSH stays closed on purpose.
+  # Preserve the existing rule name. Only HTTP and HTTPS are public over TCP. Kubernetes requires WireGuard.
   security_rule {
     name                       = "web-and-cluster-api"
     priority                   = 100
@@ -28,7 +28,7 @@ resource "azurerm_network_security_group" "platform" {
     source_address_prefix      = "Internet"
     source_port_range          = "*"
     destination_address_prefix = "*"
-    destination_port_ranges    = ["80", "443", "6443"]
+    destination_port_ranges    = ["80", "443"]
   }
 
   security_rule {
