@@ -3,9 +3,7 @@
 ## 1. Shape of the code
 
 - Follow the limits in `scripts/quality/SourceSizeAnalyzer.cs` and `scripts/quality/scope.mjs`. Wrap long calls one argument per line, break conditions before logical operators and method chains before each call.
-- Keep methods, constructors, accessors and local functions within 80 lines, six parameters and four levels of control-flow nesting.
-
-- **One statement per line**, and keep lines at 140 characters or fewer. When wrapping calls or declarations, put one argument or parameter per line; break long conditions before `&&` / `||` and method chains before `.Method(`.
+- Use one statement per line.
 - Keep methods, classes and source files focused on a single responsibility, using early returns and named steps (`ValidateInput`, not `DoStep2` or `Helper`) instead of deep nesting. If a rule cannot be met cleanly without harming clarity, explain why in the PR description.
 
 ## 2. Dependencies and collaborators (backend)

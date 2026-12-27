@@ -278,11 +278,11 @@ can differ. Starting early can regenerate login keys or create an empty broker o
 
 #### release
 
-Run `platform.sh release` with every `PRODUCT/APP` that keeps files, including, for example,
+3. Run `platform.sh release` with every `PRODUCT/APP` that keeps files, including, for example,
 `broker/rabbitmq messaging/admin messaging/worker`. Reconcile unexpected directories and missing disks first.
 Omit only apps that never kept files. Use no arguments only if none did.
 
-After a minute run `platform.sh check`. [Restore and verify WireGuard](wireguard/) before cluster workflows.
+4. After a minute run `platform.sh check`. [Restore and verify WireGuard](wireguard/) before cluster workflows.
 If the backup predates a product, run **Deploy Platform Dev → products** to reconcile its folders.
 A VM replacement retaining the original healthy disk needs no release.
 

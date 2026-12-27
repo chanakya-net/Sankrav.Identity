@@ -6,6 +6,9 @@ incompatible values. Agree on v2 capabilities with Identity before enabling them
 
 ## Delivery and application
 
+Acknowledge within ten seconds, including connection time. For back-channel logout return only a success status.
+If you receive `link_required`, resolve the association without revealing candidate accounts.
+
 Validate the whole batch before accepting it. Deduplicate by issuer and event ID. Acknowledge only
 the IDs from this delivery that are durably recorded. Return compact UTF-8 JSON within 16 KiB,
 including whitespace, for example `{"acknowledgedIds":["52fce003-bee3-4920-a69b-745f6b9a49c1"]}`.

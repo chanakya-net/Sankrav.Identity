@@ -4,6 +4,8 @@ Register exact HTTPS callback and sign-out URLs per environment. Keep event and 
 routes on a separate TLS origin restricted to Identity. If clients share a browser origin, select the
 client from trusted product routing. Never accept a client choice from a browser header.
 
+Authentication grants no product role. Issue the product session only after the local transaction commits.
+
 Share a durable, product-specific Data Protection key ring and transactional attempt, session and inbox
 stores across replicas. Enforce antiforgery on browser submissions. Keep credentials, proofs, callback
 queries and request bodies out of logs. End local access on logout even if central confirmation is pending.
