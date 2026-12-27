@@ -1,34 +1,23 @@
-# Independent consumer smoke application
+# Test a published Identity integration
 
-Copy this directory outside the Identity tree and use a verified NuGet source mapped to `Sankrav.Identity.*`.
-Only the ASP.NET Core adapter is referenced. The client and contracts arrive transitively.
-Run `dotnet build -p:IdentityVersion=1.2.0` with the version of your verified packages. Without the property the sample uses
-the repository preview. From the Identity repository, `bash scripts/dev/verify-sdk.sh 1.2.0 artifacts/candidate`
-checks all three archives and restores the sample using an isolated package cache.
+Use a disposable Development environment and a synthetic operator. Copy this directory outside the
+Identity checkout. Map `Sankrav.Identity.*` in NuGet to a trusted feed containing all three packages
+from the same [verified release](https://github.com/chanakya-net/Sankrav.Identity/releases).
+Build with `dotnet build -p:IdentityVersion=1.2.0`, substituting the release you verified.
 
-Set ASPNETCORE_ENVIRONMENT to Development and supply a trusted host certificate for your own registered web origin.
-Set OperatorIdentity__Issuer, OperatorIdentity__PublicOrigin, OperatorIdentity__Product and OperatorIdentity__ClientId.
-Use an exact `/auth/identity/callback`, an isolated private receiver origin and separate secret references under
-OperatorIdentity__CredentialReferences for Redemption, Status, Signals and Delivery. Supply actual secret values from
-a secret store under Credentials using those reference names. Never print configuration or reuse a production client.
-Configure AllowedIssuer and AllowedSubject for one independent test operator.
+Set `ASPNETCORE_ENVIRONMENT=Development`, `AllowedIssuer` and `AllowedSubject` for the test account.
+Use a trusted HTTPS certificate for the registered web origin. Restrict the separate receiver listener
+to Identity at the firewall. Choose one registration method.
 
-Start with `dotnet run`. The test page sends a tab-bound challenge and displays a verified allow or deny decision
-after checking current status. It never issues application access. The single-process attempt store fails closed on
-restart. Verified receiver digests persist under .receipts. Delete this directory only for disposable fixtures.
-Use a transactional shared database for a multi-replica product. Terminate the sample after the rehearsal.
+- **Existing client.** Set `OperatorIdentity__Issuer`, `OperatorIdentity__PublicOrigin`,
+  `OperatorIdentity__ReceiverOrigin`, `OperatorIdentity__Product` and `OperatorIdentity__ClientId`.
+  Register the exact `/auth/identity/callback` URL. Under `OperatorIdentity__CredentialReferences`,
+  provide separate references for Redemption, Status, Signals and Delivery. Supply values through
+  a secret store under `Credentials` keyed by those references.
+- **Publisher assignment.** Omit `OperatorIdentity` and `Credentials`. Set `Binding__Issuer`,
+  `Binding__Publisher`, `Binding__Workload`, `Binding__PublicOrigins__0` and `Binding__ReceiverOrigin`.
+  Trust the environment CA and set `ClientCertificate` and `ClientPrivateKey` to the workload PEM
+  paths. Have the operator approve and activate the assignment before testing sign-in.
 
-## Start unbound on a disposable installation
-
-Supply Binding__Issuer, Binding__Publisher (the private HTTPS origin), Binding__Workload,
-Binding__PublicOrigins__0 and Binding__ReceiverOrigin. Set ClientCertificate and ClientPrivateKey to the
-paths of the workload PEM files and trust the environment CA. Use a separate private listener and firewall
-for the receiver routes. Never expose that origin through the public ingress. Set AllowedIssuer and
-AllowedSubject for the synthetic smoke identity only. Omit OperatorIdentity and Credentials.
-
-The process starts without a product or client ID. It keeps one request open for changes to its bindings over
-mutual TLS. A pending assignment proves possession of the matching credential versions and keeps sign-in
-closed. The same process loads the active profile and acknowledges its generation. Complete a real sign-in
-as the allowed test identity to submit a smoke result after checking the current session. This sample
-supports the basic sign-in and delivery paths. Invitation-enabled products must additionally implement
-IIdentityInvitationCompletion and the /join page before opting into AllowInvitations.
+Run `dotnet run --no-build`. Verify the designated account is allowed and another test account is
+denied. Stop the sample afterwards. Keep `.receipts` across restarts until the rehearsal ends.

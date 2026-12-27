@@ -1,44 +1,26 @@
 # Sankrav Identity
 
-Sankrav Identity is the shared identity and sign-in service for Sankrav applications, including Retail and Garage. It gives customers one place to sign in and manage their account, and gives authorized operators a private console for administering the identity platform and connecting applications.
+For production work, check the [shared VM runbook](infra/azure/platform/README.md), [Azure setup](infra/azure/README.md) and [cluster release guide](deploy/k3s/README.md). Coordinate outages with all products sharing the VM.
 
-## What it does
+## Run locally
 
-- **Sign-in and account management:** OpenID Connect sign-in, registration and email verification, password recovery, and a customer account portal.
-- **Account security:** Multifactor authentication, passkeys, recovery options, session management and sign-out.
-- **Application integration:** Confidential application registration, invitations, account status and lifecycle events for connected products.
-- **Operator administration:** Role-based access to users, applications, policies, operational settings and audit information.
-- **Guided application publishing:** Draft and review an application integration, check an approved server, stage it for testing and activate it after the required checks.
-- **Operations:** Database migrations, readiness checks, event delivery and tools for local maintenance and recovery.
+Use Docker Compose, Python 3, Bash and OpenSSL. From the repository root run
+`bash scripts/dev/start-publishing.sh local`. Stop with `bash scripts/dev/start-publishing.sh local stop` to retain data.
 
-The platform consists of .NET services backed by PostgreSQL, an Angular operator console and a customer portal hosted by Identity. The repository also contains shared .NET client libraries and contracts for integrating products.
+1. Resolve `accounts.sankrav.test` locally and trust `.local-certs/guided-local/ca.pem` only in the test environment.
+2. Open the [operator console](https://localhost:8543/#/applications). Keep the credentials in `.local-certs/guided-local/admin/` private. Use `login.txt` for the operator and `reviewer-login.txt` for the independent reviewer.
+3. Generate a code with `python3 scripts/dev/operator-code.py --guided`. Add `--reviewer` for the reviewer.
+4. Start the product separately. Use the local issuer `https://accounts.sankrav.test:8443` and [mail viewer](http://localhost:8125).
 
-All Sankrav products run on one VM that this repository manages. [What is shared and what each app keeps](infra/azure/platform/README.md#what-is-shared-and-what-each-app-keeps) also says what to do before a repository becomes private.
+## Use the platform
+
+Before requesting approval, prepare the product adapter, domain and certificate evidence and receiver endpoints. Propose an unlisted server for independent review first. Use separate operators to submit and review the application. After activation, [test sign-in](infra/azure/README.md#test-a-new-application).
 
 ## NuGet packages for product integration
 
-Identity provides three .NET 11 packages for applications integrating with the service:
-
-- **`Sankrav.Identity.Contracts`** — Shared protocol models, versioned JSON schemas and conformance examples for Identity integrations.
-- **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
-- **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
-
-The three libraries target .NET 11. Each package pins the exact version of its Identity dependencies.
-The checked-in preview version is for local development. See each library README under `src/backend/shared/`
-and the [independent consumer](src/samples/IdentityConsumer/README.md).
-
 ### Publish from main
 
-1. Configure the GitHub environment `nuget-release` with a deployment branch policy allowing only `main`.
-   After the current main push passes Build and Verify Identity, copy the numeric run ID from its URL.
-2. On main, manually start **Release Identity Packages** with that build ID. The first release is `1.2.0`.
-   Later releases increment patch by default, or minor or major when selected. Each commit can ship only once.
-3. The workflow rebuilds and tests the SDK at the selected version, restores a clean sample, attests the packages,
-   and reserves a draft containing the exact archives and `SHA256SUMS`. It publishes only to GitHub Packages
-   under `chanakya-net`. Once the downloaded bytes match and a fresh sample builds, the draft becomes
-   `packages-vX.Y.Z` at the tested SHA. No application is deployed.
-4. Confirm all three packages are linked to Sankrav.Identity and public, then verify downloads using a consuming
-   repository's Actions token before adopting the version. A public release alone does not establish registry access.
+Restrict the GitHub environment `nuget-release` to `main`. Pass the successful current main push run ID to **Release Identity Packages**. Check package visibility and repository association, then verify a download with a consuming repository’s Actions token before adopting the release. Test the [independent consumer](src/samples/IdentityConsumer/README.md) against the released files.
 
 ### Recover an interrupted publication
 
@@ -62,69 +44,15 @@ environment and repository permissions. Use the corrected publisher with the fol
    a read-only job. Finalize only that draft and remove the recovery workflow. Stop on any conflict or missing
    proof. Never overwrite existing packages, tags or release assets.
 
-For local validation, run `bash scripts/packages/build.sh 1.2.0 artifacts/candidate` in a clean checkout and
-`bash scripts/dev/verify-sdk.sh 1.2.0 artifacts/candidate`. These commands use no publication credentials.
-
-## Run locally
-
-For a fresh local installation, you need Docker with Compose, Python 3, Bash and OpenSSL. Run the following from the repository root:
-
-```sh
-bash scripts/dev/start-publishing.sh local
-```
-
-This builds and starts a separate `guided-local` Compose project, initializes the database and creates local certificates and operator credentials. It starts Identity and its console; it does not start or automatically connect Retail, Garage or another product.
-
-1. Open the operator console at [https://localhost:8543](https://localhost:8543/#/applications).
-2. Find the local operator ID and password in `.local-certs/guided-local/admin/login.txt`. A separate reviewer account is in `reviewer-login.txt` in the same directory.
-3. Generate the operator's one-time code with `python3 scripts/dev/operator-code.py --guided`; add `--reviewer` for the reviewer account.
-4. The local issuer is `https://accounts.sankrav.test:8443`. Configure local resolution for `accounts.sankrav.test` and trust the development CA in `.local-certs/guided-local/ca.pem` in your test environment. The local mail viewer is at [http://localhost:8125](http://localhost:8125).
-
-Keep the generated credentials private. These certificates and services are for local development. The startup script also supports an isolated `lab` mode for automated testing. To stop the local services while retaining their data, run:
-
-```sh
-bash scripts/dev/start-publishing.sh local stop
-```
-
-## Use the platform
-
-Customers sign in through a connected application and can manage their account at the Identity host's `/Account` page. Operators sign in to the private console to manage accounts and review application integrations.
-
-To connect an application, open **Applications** in the console and create a draft. The product team must prepare its application adapter, domain and certificate evidence, and receiver endpoints. If its server is not listed, propose it under **Servers** for independent approval. A different operator reviews the application; the authorized operator can then check and publish it in one step, and activate it for testing. A fresh local installation contains no connected product or preapproved server.
-
-After activation, Admin offers a one-time test sign-in with a temporary account. See [Test a new application](infra/azure/README.md#test-a-new-application).
-
 ## Develop and test
 
-The .NET SDK version is pinned in [global.json](global.json). From the repository root:
-
-```sh
-dotnet build src/Sankrav.Identity.slnx -c Release
-dotnet test --solution src/Sankrav.Identity.slnx -c Release
-```
-
-The integration tests use isolated PostgreSQL containers and require Docker. To install frontend dependencies and run the Angular checks, use Bun 1.4.5:
-
-```sh
-cd src/frontend
-bun install --frozen-lockfile --ignore-scripts
-bun run lint
-bun run test
-bun run build
-```
-
-Backend services and shared libraries are in `src/backend`, the console is in `src/frontend`, sample integration code is in `src/samples`, and backend tests and contract fixtures are in `src/tests`. Contributor rules are in [AGENTS.md](AGENTS.md). The `docs/` directory is maintained locally and is not included in Git checkouts; a local copy contains the detailed publishing and operations guides.
+Follow the [contributor rules](AGENTS.md). Use the [CI build](.github/workflows/build.yml) for tool versions and checks. Integration tests need Docker. From the root run `dotnet build src/Sankrav.Identity.slnx -c Release`, then `dotnet test --solution src/Sankrav.Identity.slnx -c Release`.
 
 ## Receiver and session safety
 
-The Worker reads at most 16 KiB plus one overflow byte for a successful event acknowledgement. It uses status alone for logout and failed responses. Return a compact UTF-8 receipt within ten seconds including connection time. Invalid, truncated or oversized receipts leave events pending. Preserve IDs on redelivery. See the [wire examples](src/backend/shared/Sankrav.Identity.Contracts/README.md).
-
-Both GET and POST at /connect/logout require a verified session-bound ID token hint for immediate sign-out. Otherwise a signed-in browser normally sees a confirmation page. Cancel keeps the session. Only a confirmed antiforgery-protected submission or a verified matching hint may revoke it. A client ID or callback alone never suppresses delivery. Set OidcServer__ConfirmEveryLogout=true to require confirmation even with a valid hint. Preserve Data Protection keys across Hosts and keep earlier Hosts off these endpoints.
-
 ### Local verification and rollout
 
-1. Check each consumer's pinned SDK and receiver conformance. Test the largest batches and response timeouts before rolling Worker. Track pending work, retry latency, memory, and healthy-product delivery. If one receiver fails, isolate its deliveries and retain pending work. Do not remove the response cap.
-2. Confirm browser redirects and state, then roll the guarded Host logout flow. Keep the new confirmation flow in fallback mode if seamless logout causes problems. Do not route to old logout handlers.
-3. Before enabling signal enforcement, ship retry-aware consumers. During a coordinated cutover return 503 unavailable with Retry-After at ingress for both signal routes. Drain writers, stop Publisher, take a verified backup and apply the forward migration, then the Host and Publisher grants. Deploy updated binaries while fenced. Run scripts/db/reconcile-signal-budgets.sql as deployer with psql -v ON_ERROR_STOP=1. Keep the fence on during any failure. Verify every serving instance is guarded and has its allocation before reopening traffic. A binary rollback requires restoring the fence first. Keep the schema and all evidence.
-4. Identity operations owns capacity. Run scripts/ops/signal-capacity.sql under identity_readonly_ops every minute. Alert on warning (70%), urgent (85%), critical (95%) or suspension. Forecast remaining days using peak daily deltas and include recovery backlog. Review each new product before activation. The schema supports 64 provisioned product slots with at most 500,000 logical decisions each. A link, protection, disconnect or review consumes one slot in its own category for an immutable receipt plus its audit and associated transition. A denial or conflict consumes one denial slot. A matching retry consumes only rate capacity. The initial limits are rehearsal values. Before release measure each category including indexes, derived mutations, WAL, vacuum, replicas and backups and approve the sum of limits times observed worst-case costs with disk headroom. They do not bound physical disk bytes or replace disk and WAL alerts.
-5. On exhaustion investigate credentials, quarantine the offender if needed and alert the affected product. Keep business protection and closure pending. For a delayed disconnect, block access locally and verify central revocation with the operator. Export immutable evidence under restricted custody and verify its restore before considering retention changes. Never truncate receipts or reset counters. With reviewed disk headroom a deployer can raise individual category limits within the envelope under a recorded change. Reconcile while fenced and resume parked work with original IDs. Do not automatically expand the envelope. If capacity cannot be restored, keep the affected work suspended.
+- Before rolling Worker, test each consumer with maximum batches and timeouts. Monitor pending deliveries, latency and memory. Isolate failing receivers without losing pending work. Verify browser redirects and state before rolling Host. Fall back to logout confirmation if seamless logout fails.
+- Ship retry-aware consumers before enforcing signals. Return 503 with `Retry-After` on both signal routes, drain writers, stop Publisher and verify a backup. Apply the migration and Host and Publisher grants. Deploy behind the block. As deployer, run `scripts/db/reconcile-signal-budgets.sql` with `psql -v ON_ERROR_STOP=1`. Reopen only after every instance has enforcement and an allocation. Block traffic again before any binary rollback. Preserve schema and evidence.
+- Identity operations should run `scripts/ops/signal-capacity.sql` every minute as `identity_readonly_ops`. Alert on warnings or suspension. Before activation budget for peak growth, backlog, indexes, WAL, vacuum, replicas and backups. Keep independent disk alerts.
+- On exhaustion, investigate credentials and alert the product. Quarantine offenders. Keep protection and closure pending. For delayed disconnects block local access and confirm central revocation. Verify restoration of restricted evidence exports before retention changes. Never truncate receipts or reset counters. Require reviewed headroom and a recorded change to raise limits. Reconcile with traffic blocked and resume using original IDs. Leave work suspended if capacity is unavailable.
