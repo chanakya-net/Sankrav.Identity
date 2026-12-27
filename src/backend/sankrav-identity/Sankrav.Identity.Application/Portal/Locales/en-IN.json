@@ -107,6 +107,8 @@
   "security.mfa.not_enrolled": "Add an authenticator app for stronger protection.",
   "security.mfa.begin": "Set up authenticator app",
   "security.mfa.scan": "Scan this QR code with your authenticator app, or enter the setup key manually.",
+  "security.mfa.same_phone": "Using this phone for both? Copy the setup key, paste it into your authenticator’s manual setup, then return here and enter the six-digit code. Keep the key private.",
+  "security.mfa.open_app": "Open in a compatible authenticator app",
   "security.mfa.copy": "Copy setup key",
   "security.mfa.copied": "Setup key copied",
   "security.recovery.copy": "Copy recovery codes",

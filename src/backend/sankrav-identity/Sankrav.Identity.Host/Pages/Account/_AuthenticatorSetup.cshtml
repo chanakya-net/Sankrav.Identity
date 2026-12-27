@@ -1,0 +1,16 @@
+@model AuthenticatorSetup
+<div class="qr-stage">
+    <div class="qr-wrap">@Html.Raw(Model.Challenge.InlineQrSvg)</div>
+</div>
+<div class="setup-key-box">
+    <span class="setup-key-label">@Model.Account.T("security.mfa.manual_key")</span>
+    <span class="mono" data-mfa-key="true">@Model.Challenge.FormattedKey</span>
+    @if (Model.AllowExport)
+    {
+        <p class="field-hint">@Model.Account.T("security.mfa.same_phone")</p>
+        <button id="copy-setup-key" class="btn-secondary btn-compact" type="button"
+                data-copied="@Model.Account.T("security.mfa.copied")">@Model.Account.T("security.mfa.copy")</button>
+        <p id="export-status" role="status" class="field-hint" data-fallback="@Model.Account.T("security.mfa.manual_copy")"></p>
+        <a href="@Model.Challenge.OtpAuthUri" rel="noreferrer">@Model.Account.T("security.mfa.open_app")</a>
+    }
+</div>

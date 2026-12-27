@@ -531,12 +531,13 @@ nav.actions { margin-top: 1.25rem; justify-content: space-between }
 .qr-stage {
   display: grid;
   place-items: center;
-  padding: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: .5rem;
   background: var(--ib-bg);
   border: var(--line);
   border-radius: var(--ib-radius-md);
 }
-.qr-wrap { max-width: 100%; background: #ffffff; display: inline-block; padding: .9rem; border-radius: var(--ib-radius-sm); border: 1px solid #e4e2dc }
+.qr-wrap { max-width: 100%; background: #ffffff; display: inline-block; padding: .25rem; border-radius: var(--ib-radius-sm); border: 1px solid #e4e2dc }
 .qr-wrap svg { max-width: 100%; height: auto; display: block }
 .setup-key-box {
   padding: .85rem 1rem;

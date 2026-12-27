@@ -59,6 +59,7 @@ public sealed class GuidedMfaTests(SharedPostgresFixture fixture) : IDisposable
         var destination = setup.Headers.Location!.OriginalString;
         Assert.StartsWith("/Account/Security?", destination, StringComparison.Ordinal);
         var form = await browser.GetStringAsync(destination);
+        Assert.Equal(!shared, form.Contains("otpauth://totp/", StringComparison.Ordinal));
         Assert.Equal(!shared, form.Contains("id=\"copy-setup-key\"", StringComparison.Ordinal));
         Assert.DoesNotContain("id=\"security-new-password\"", form, StringComparison.Ordinal);
         Assert.Contains("data-cancel-link", form, StringComparison.Ordinal);

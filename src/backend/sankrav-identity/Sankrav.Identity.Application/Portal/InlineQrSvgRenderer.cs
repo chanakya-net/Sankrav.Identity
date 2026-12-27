@@ -37,7 +37,7 @@ public static class InlineQrSvgRenderer
         sb.Append(viewSize.ToString(CultureInfo.InvariantCulture));
         sb.Append(' ');
         sb.Append(viewSize.ToString(CultureInfo.InvariantCulture));
-        sb.Append("\" width=\"200\" height=\"200\" role=\"img\" aria-label=\"");
+        sb.Append("\" width=\"320\" height=\"320\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"");
         sb.Append(System.Net.WebUtility.HtmlEncode(ariaLabel));
         sb.Append("\"><rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/><path fill=\"#152d35\" d=\"");
 
@@ -197,7 +197,8 @@ public static class InlineQrSvgRenderer
         PlaceFinder(modules, isFunction, size, size - 7, 0);
         PlaceFinder(modules, isFunction, size, 0, size - 7);
 
-        for (var i = 0; i < size; i++)
+        // Timing lines stop at the separators around the three finder patterns.
+        for (var i = 8; i < size - 8; i++)
         {
             var dark = (i & 1) == 0;
             SetFunc(modules, isFunction, size, 6, i, dark);

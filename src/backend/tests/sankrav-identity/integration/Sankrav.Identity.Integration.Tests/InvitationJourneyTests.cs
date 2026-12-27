@@ -321,6 +321,8 @@ public sealed class InvitationJourneyTests(SharedPostgresFixture fixture) : IAsy
         using var enroll = await PostAsync(browser, Page + "?handler=Begin", page, []);
         Assert.Equal(HttpStatusCode.Redirect, enroll.StatusCode);
         var setup = await browser.GetStringAsync(Page);
+        Assert.Contains("copy-setup-key", setup, StringComparison.Ordinal);
+        Assert.Contains("otpauth://totp/", setup, StringComparison.Ordinal);
         Assert.True(setup.Contains("data-mfa-key", StringComparison.Ordinal));
         using var logout = await PostAsync(browser, "/Account/Devices?handler=SignOutHere", setup, []);
         Assert.Equal(HttpStatusCode.Redirect, logout.StatusCode);

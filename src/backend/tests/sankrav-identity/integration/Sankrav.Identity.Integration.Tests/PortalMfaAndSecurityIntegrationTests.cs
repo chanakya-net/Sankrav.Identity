@@ -112,6 +112,8 @@ public sealed partial class PortalMfaAndSecurityIntegrationTests(SharedPostgresF
         var beginHtml = await beginResp.Content.ReadAsStringAsync();
         Assert.Contains("<svg ", beginHtml, StringComparison.Ordinal);
         var enrollToken = ExtractInputValue(beginHtml, "enrollmentToken");
+        Assert.Contains("copy-setup-key", beginHtml, StringComparison.Ordinal);
+        Assert.Contains("otpauth://totp/", beginHtml, StringComparison.Ordinal);
         var formattedKey = ExtractSetupKey(beginHtml);
 
         var code1 = GenerateTotp(formattedKey, clock.GetUtcNow());
