@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from urllib import request, error
 from xml.etree import ElementTree
@@ -77,8 +78,11 @@ def resolve():
     require(not drafts or (len(drafts) == 1 and drafts[0]["tag_name"] == tag and drafts[0]["target_commitish"] == sha),
             "Resolve the existing package draft before reserving another version")
     tags = api("git/matching-refs/tags/packages-v")
-    require(all(ref["ref"] != f"refs/tags/{tag}" and ref["object"]["sha"] != sha for ref in tags),
-            "Version or commit already tagged")
+    for ref in tags:
+        if ref["ref"] == f"refs/tags/{tag}":
+            require(drafts and ref["object"]["sha"] == sha, "Version already tagged outside the matching draft")
+        else:
+            require(ref["object"]["sha"] != sha, "Commit already tagged")
     return version, drafts[0] if drafts else None
 
 
@@ -168,6 +172,19 @@ def read_registry(url, missing_ok=False):
         raise
 
 
+def push_package(path):
+    # The index requires Basic authentication before NuGet can discover the push URL.
+    # The .NET 11 CLI reads both credentials from the environment. Never write a token to disk or pass it in argv.
+    token = os.environ["GH_TOKEN"]
+    credentials = f"Username={os.environ['GITHUB_ACTOR']};Password={token};ValidAuthenticationTypes=Basic"
+    with tempfile.TemporaryDirectory() as work:
+        config = Path(work, "NuGet.Config")
+        config.write_text(f'<configuration><packageSources><clear/><add key="github" value="{FEED}index.json"/>'
+                          '</packageSources></configuration>')
+        subprocess.run(["dotnet", "nuget", "push", str(path), "--source", "github", "--configfile", str(config), "--no-symbols"],
+                       check=True, env={**os.environ, "NUGET_API_KEY": token, "NuGetPackageSourceCredentials_github": credentials})
+
+
 def registry(directory, version, publish, retry=False):
     index = json.loads(read_registry(FEED + "index.json"))
     base = next(r["@id"] for r in index["resources"] if r["@type"].startswith("PackageBaseAddress/"))
@@ -177,10 +194,7 @@ def registry(directory, version, publish, retry=False):
         if publish:
             existing = read_registry(url, missing_ok=True)
             if existing is None:
-                # Avoid a CalledProcessError containing the command line and token.
-                result = subprocess.run(["dotnet", "nuget", "push", str(path), "--source", FEED + "index.json",
-                                         "--api-key", os.environ["GH_TOKEN"], "--no-symbols"])
-                require(result.returncode == 0, f"Publication failed for {package}")
+                push_package(path)
             else:
                 require(retry and existing == path.read_bytes(), f"Registry conflict for {package}")
         else:

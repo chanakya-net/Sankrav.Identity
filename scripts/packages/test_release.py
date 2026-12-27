@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 import zipfile
 
 import release
@@ -48,7 +48,11 @@ class Versions(unittest.TestCase):
         api.side_effect = [head, build, [[record(VERSION, draft=True)]]]
         with self.assertRaisesRegex(ValueError, "existing package draft"):
             release.resolve()
-        api.side_effect = [head, build, [[]], [{"ref": "refs/tags/packages-v1.2.0", "object": {"sha": "old"}}]]
+        draft = record(VERSION, target_commitish=SHA, draft=True)
+        tag = {"ref": "refs/tags/packages-v1.2.0", "object": {"sha": SHA}}
+        api.side_effect = [head, build, [[draft]], [tag]]
+        self.assertEqual((VERSION, draft), release.resolve())
+        api.side_effect = [head, build, [[]], [tag]]
         with self.assertRaisesRegex(ValueError, "already tagged"):
             release.resolve()
 
@@ -119,7 +123,7 @@ class ReleaseAssets(unittest.TestCase):
             release.reserve(VERSION, self.directory)
         self.assertEqual(5, gh.call_count)
 
-    @patch.dict(os.environ, GH_TOKEN="fake")
+    @patch.dict(os.environ, GH_TOKEN="fake", GITHUB_ACTOR="owner")
     @patch("release.subprocess.run")
     @patch("release.read_registry")
     def test_partial_package_push_never_replaces_existing_bytes(self, read, push):
@@ -131,9 +135,11 @@ class ReleaseAssets(unittest.TestCase):
                 release.registry(self.directory, VERSION, True, retry)
             push.assert_not_called()
         read.side_effect = [index, data[0], None, data[2]]
-        push.return_value = Mock(returncode=0)
         release.registry(self.directory, VERSION, True, True)
         push.assert_called_once()
+        self.assertNotIn("fake", " ".join(push.call_args.args[0]))
+        self.assertEqual("fake", push.call_args.kwargs["env"]["NUGET_API_KEY"])
+        self.assertIn("Password=fake;", push.call_args.kwargs["env"]["NuGetPackageSourceCredentials_github"])
         self.assertIn("Sankrav.Identity.Client.1.2.0.nupkg", push.call_args.args[0][3])
 
     @patch.dict(os.environ, GITHUB_ACTOR="owner", GH_TOKEN="fake")
