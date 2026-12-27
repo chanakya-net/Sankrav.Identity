@@ -1,8 +1,10 @@
 # Independent consumer smoke application
 
-Copy this directory outside the Identity tree and use a private NuGet source mapped to `Sankrav.Identity.*`.
+Copy this directory outside the Identity tree and use a verified NuGet source mapped to `Sankrav.Identity.*`.
 Only the ASP.NET Core adapter is referenced. The client and contracts arrive transitively.
-The CPU-only build check runs via `scripts/dev/verify-sdk.sh` from the Identity repository after a Release build.
+Run `dotnet build -p:IdentityVersion=1.2.0` with the version of your verified packages. Without the property the sample uses
+the repository preview. From the Identity repository, `bash scripts/dev/verify-sdk.sh 1.2.0 artifacts/candidate`
+checks all three archives and restores the sample using an isolated package cache.
 
 Set ASPNETCORE_ENVIRONMENT to Development and supply a trusted host certificate for your own registered web origin.
 Set OperatorIdentity__Issuer, OperatorIdentity__PublicOrigin, OperatorIdentity__Product and OperatorIdentity__ClientId.

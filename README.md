@@ -23,9 +23,47 @@ Identity provides three .NET 11 packages for applications integrating with the s
 - **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
 - **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
 
-The package projects currently specify version `1.1.0-preview.11`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been released.
+The three libraries target .NET 11. Each package pins the exact version of its Identity dependencies.
+The checked-in preview version is for local development. See each library README under `src/backend/shared/`
+and the [independent consumer](src/samples/IdentityConsumer/README.md).
 
-To release a version, raise it in the three projects and merge. After the build of `main` passes, start the "Release Identity Packages" workflow with the number of that build. It attaches the three packages and `SHA256SUMS` to a GitHub release named `packages-v<version>`. Products keep these files in their own repository, so no feed or login is needed. A released version is never replaced.
+### Publish from main
+
+1. Configure the GitHub environment `nuget-release` with a deployment branch policy allowing only `main`.
+   After the current main push passes Build and Verify Identity, copy the numeric run ID from its URL.
+2. On main, manually start **Release Identity Packages** with that build ID. The first release is `1.2.0`.
+   Later releases increment patch by default, or minor or major when selected. Each commit can ship only once.
+3. The workflow rebuilds and tests the SDK at the selected version, restores a clean sample, attests the packages,
+   and reserves a draft containing the exact archives and `SHA256SUMS`. It publishes only to GitHub Packages
+   under `chanakya-net`. Once the downloaded bytes match and a fresh sample builds, the draft becomes
+   `packages-vX.Y.Z` at the tested SHA. No application is deployed.
+4. Confirm all three packages are linked to Sankrav.Identity and public, then verify downloads using a consuming
+   repository's Actions token before adopting the version. A public release alone does not establish registry access.
+
+### Recover an interrupted publication
+
+The workflow reserves the lightweight tag on the successful main commit before the first push. Only a completed
+GitHub Release signals readiness. If interrupted, use **Re-run failed jobs** on the original dispatch. This keeps
+the original tested artifact and version. If main has advanced since reservation, the original commit must remain
+an ancestor and the tag, draft, build and checksums must match. An already finalized identical release is safe
+to verify again. A fresh dispatch cannot take over a pending release.
+
+If the original workflow itself needs repair, a rerun will still use its old code. Keep the draft and tag.
+Have a maintainer review a temporary recovery workflow on current main, gated by the same `nuget-release`
+environment and repository permissions. Use the corrected publisher with the following constraints.
+
+1. Pin the original successful build, dispatch run ID, artifact ID, commit, version and draft ID. Download the
+   original candidate from that run, or retrieve the three original draft assets if the run artifact has expired.
+   Verify each with `gh attestation verify FILE --repo chanakya-net/Sankrav.Identity --signer-workflow chanakya-net/Sankrav.Identity/.github/workflows/packages.yml --source-ref refs/heads/main --source-digest ORIGINAL_SHA`.
+2. Confirm the tag targets that ancestor, the manifest matches its digest in the draft notes and the archives match
+   both the manifest and the original tested hashes. Keep the current trusted workflow SHA separate from the
+   original package SHA. Do not rebuild, re-attest or execute code from the old checkout in a privileged job.
+3. Publish only missing bytes, compare every registry download to the originals, and repeat the clean restore in
+   a read-only job. Finalize only that draft and remove the recovery workflow. Stop on any conflict or missing
+   proof. Never overwrite existing packages, tags or release assets.
+
+For local validation, run `bash scripts/packages/build.sh 1.2.0 artifacts/candidate` in a clean checkout and
+`bash scripts/dev/verify-sdk.sh 1.2.0 artifacts/candidate`. These commands use no publication credentials.
 
 ## Run locally
 
