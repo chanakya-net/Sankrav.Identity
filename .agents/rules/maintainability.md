@@ -1,13 +1,9 @@
 # Maintainability Rules
 
-These rules apply to every code change. Keep this file under 12,000 characters (`scripts/agents/check-agent-rules.sh`).
-
 ## 1. Shape of the code
 
-- Limit handwritten C# files to 500 lines and each class to 500 lines across all handwritten partial declarations.
-- Keep methods, constructors, accessors and local functions within 80 lines, six parameters and four levels of control-flow nesting.
-
-- **One statement per line**, and keep lines at 140 characters or fewer. When wrapping calls or declarations, put one argument or parameter per line; break long conditions before `&&` / `||` and method chains before `.Method(`.
+- Follow the limits in `scripts/quality/SourceSizeAnalyzer.cs` and `scripts/quality/scope.mjs`. Wrap long calls one argument per line, break conditions before logical operators and method chains before each call.
+- Use one statement per line.
 - Keep methods, classes and source files focused on a single responsibility, using early returns and named steps (`ValidateInput`, not `DoStep2` or `Helper`) instead of deep nesting. If a rule cannot be met cleanly without harming clarity, explain why in the PR description.
 
 ## 2. Dependencies and collaborators (backend)
@@ -49,7 +45,4 @@ These rules apply to every code change. Keep this file under 12,000 characters (
 - Use OnPush and separate HTML templates for every Angular component. Use stable list identities, computed presentation state,
   Angular signals for local state and NgRx Signal Store for server-backed feature state. No HTTP or unmanaged subscriptions in views.
   Load features lazily. Use Transloco for user-facing text and local semantic theme tokens for colors.
-- Handwritten frontend sources are limited to 500 lines, 140 columns except URLs, 80 lines per function, 20 functions per TypeScript file,
-  6 parameters, 4 levels of nesting, complexity 15 and one statement per line. Use two spaces and external HTML.
-- Run bun install --frozen-lockfile --ignore-scripts, bun run lint, bun run test and bun run build from the Identity repository.
-  Preserve keyboard focus, appearance before first paint, masked data, least privilege and CSRF checks.
+- Use two spaces and external HTML. From `src/frontend`, run the frozen Bun install with scripts disabled, then lint, test and build. Preserve keyboard focus, appearance before first paint, masked data, least privilege and CSRF checks.
