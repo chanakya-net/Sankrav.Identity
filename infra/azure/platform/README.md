@@ -1,41 +1,16 @@
 # Sankrav platform
 
-One VM in Central India that runs k3s for all Sankrav products. It has its own resource group, state, Azure identities and approval,
-so an Identity release can never change it.
-
-| Folder | Contents | Applied by |
-| --- | --- | --- |
-| `bootstrap/` | Resource group, state, vault, backups, public sign-in document, identities, permissions and credit budgets | The owner, by hand |
-| `dev/` | Network, fixed address, VM, data disk, `acme.sankrav.com` zone and alerts | `platform.yml`, after approval |
-| `dev/vm/` | Everything placed on the VM. `platform.sh` installs, starts, saves and restores the cluster | The VM, at every start |
-| `cluster/` | What the platform runs in the cluster, and its safety rules | `platform.yml`, after approval |
-
 ## What is shared and what each app keeps
 
-Retail, Garage and Messages are released from their own repositories. This repository only holds what belongs to the shared VM.
-
-| Part | Where | Why there |
-| --- | --- | --- |
-| Code, image builds, settings, release script and release workflow of an app | The app's repository, in `deploy/k3s/` and `.github/workflows/` | A release needs nothing from another repository |
-| `find-images.sh`: finds the images that the tested main build of a commit published | A copy in each repository | Correct a mistake in every copy. The original is `cluster/find-images.sh` |
-| `github-token.sh`: signs the release in to the cluster with a token of five minutes | A copy in each repository | The same. The original is `cluster/github-token.sh` |
-| VM, web routing, certificates, secrets, safety rules and backups | Here | All apps use the same ones. Two copies would overwrite each other |
-| An app's web address, network rules, limits and list of secrets | Here, `cluster/products/PRODUCT.yaml` | Otherwise an app's release could give itself more rights on the VM |
-| `release-lib.sh` and `prepare-release.sh`: how every product releases and rolls back | A copy in each repository | The same. The originals are in `cluster/`, with their tests |
-| The command and settings that update an app's database | Here, `cluster/migrations/PRODUCT.yaml` | An app's release starts the update, but cannot choose what it runs |
-
-So use this repository only when an app needs something new on the VM.
+Keep the shared VM under separate state and approval so a product release cannot change another product's
+access. Review routing, certificates, backups, resource limits, allowed images, secrets and migration commands
+here. Products own their releases and can deploy independently. Propagate fixes to `cluster/find-images.sh`,
+`github-token.sh`, `release-lib.sh` and `prepare-release.sh` to every product copy.
 
 ### Before a repository becomes private
 
-Solve these first. Today they work because all four repositories are public:
-
-- **Approval:** On GitHub's plans below Enterprise, only public repositories can require a reviewer for an environment. Without that rule
-  the release workflows stop, so nothing is released without approval, but nothing can be released either.
-- **Database checks:** `check-database` of **Deploy Platform Dev** reads the app's builds. For a private app it needs its own read access to
-  that repository.
-- **Images:** The VM downloads them without a login. An image package that becomes private needs a login on the VM.
-- **Cost:** GitHub builds public repositories for free. Private ones have a limited number of free minutes each month.
+Confirm the GitHub plan still supports required environment reviewers and budget for private runner minutes.
+Grant `check-database` read access to private builds and arrange VM credentials for private images.
 
 ## Set it up once
 
@@ -75,9 +50,9 @@ that plan reports no changes.
 
 ### 3. Create the empty state for `dev/`
 
-The plan identity can only read, and OpenTofu writes an empty state the first time it finds none. So the owner starts it. Copy
-`terraform.tfvars.example` to `terraform.tfvars` in `dev/` and fill it in. For the SSH key, use the line that this prints. Azure refuses
-a Linux VM without a login, but nothing can reach SSH, so the private half is thrown away:
+As owner, initialize the empty state because the plan identity has read access only.
+Fill in `dev/terraform.tfvars` from the example. Azure requires a Linux login even though SSH is blocked.
+Use this public key and discard the private half.
 
 ```bash
 (
@@ -98,8 +73,6 @@ az storage blob show --auth-mode login --account-name stsankravplatformtf --cont
   --name platform-dev.tfstate --query properties.contentLength   # above 0
 ```
 
-`tofu init` creates the file and never replaces an existing one.
-
 ### 4. GitHub, in this order
 
 1. Environment `dev-platform`, with a required reviewer and only the `main` branch allowed.
@@ -109,31 +82,25 @@ az storage blob show --auth-mode login --account-name stsankravplatformtf --cont
 
 ### 5. Create the platform
 
-Start **Deploy Platform Dev** on `main`, read the plan and approve it. The first plan must only add. Then run the check below, and add
-the `acme_name_servers` output as `NS` records for `acme.sankrav.com` at the DNS provider.
+Use **Deploy Platform Dev → vm** on main. Approve only additions on first creation.
+After the checks below, delegate `acme.sankrav.com` to `acme_name_servers` using NS records.
 
 ## Check after every create or replace
 
-**Deploy Platform Dev → vm** checks the retained disk before stopping and restores WireGuard after replacement.
-Follow the [replacement checklist](wireguard/#automatic-replacement) for the required pins, manual recovery
-and end-to-end checks. Initial installation and replacements outside this workflow still need manual setup.
-
-For first creation the workflow ends when Azure has the VM. The cluster needs about ten more minutes the first time, because the whole data disk is read
-once. A green workflow says nothing about the cluster, so always run:
+Follow the [replacement checklist](wireguard/README.md#automatic-replacement). Allow about ten minutes for
+first startup. Verify readiness independently even after a successful Azure deployment.
 
 ```bash
 az vm run-command invoke -g Sankrav-dev-Platform -n vm-sankrav-platform-dev --command-id RunShellScript \
   --scripts "/usr/local/sbin/platform.sh check" --query "value[0].message" -o tsv
 ```
 
-`OK` means that setup finished since the VM started, the node is ready, the public keys are current and there is a fresh backup. For any
-other answer, read the log with `--scripts "journalctl -u platform-setup -u k3s -n 100 --no-pager"`.
+Require `OK`. Otherwise inspect `--scripts "journalctl -u platform-setup -u k3s -n 100 --no-pager"`.
 
 ## Use the cluster
 
-For private access follow the [Mac instructions](wireguard/). Use a temporary owner copy and override its server and TLS name before any API call.
-
-Give your account the "Key Vault Secrets User" role on this one secret, and remove it afterwards:
+Follow the [Mac instructions](wireguard/README.md#mac). For owner operations, grant yourself temporary
+access to just the owner kubeconfig secret.
 
 ```bash
 vault=$(az keyvault show --name kv-sankrav-platform-dev --query id -o tsv)
@@ -141,7 +108,8 @@ az role assignment create --role "Key Vault Secrets User" --scope "$vault/secret
   --assignee-object-id "$(az ad signed-in-user show --query id -o tsv)" --assignee-principal-type User
 ```
 
-This opens a shell in which `kubectl` works. Leaving it deletes the file, which gives full control of the cluster:
+Use this temporary shell. The file grants full cluster control. Verify the CA and certified public IP
+before directing the client through WireGuard.
 
 ```bash
 (
@@ -160,125 +128,56 @@ This opens a shell in which `kubectl` works. Leaving it deletes the file, which 
 )
 ```
 
-Removing the role does not cancel a copy of that file. Its certificate stays valid for up to a year. Azure refuses to remove the role
-while the lock `keep-vault` protects the vault, so take the lock off, remove the role, and create the same lock again at once.
+Exit the shell to delete the file. Temporarily remove `keep-vault`, revoke the role and immediately restore
+the lock. Copies of the certificate can stay valid for a year even after revocation.
 
 ## Change what runs in the cluster
 
-Start **Deploy Platform Dev** on `main` and choose what to change. Each choice applies one folder of `cluster/` with `deploy.sh`:
+Before the first cluster operation, reapply `bootstrap/` for cert-manager. In the protected `dev-platform`
+environment, set `AZURE_PLATFORM_DNS_CLIENT_ID` from bootstrap, `K3S_API_URL=https://ADDRESS:6443`
+and `K3S_CA_CERT` from `/data/k3s/server/tls/server-ca.crt`. Restrict who can edit these variables because
+they determine where credentials go. Install [WireGuard](wireguard/) and pin the peer inventory.
 
-| Choice | What it does |
-| --- | --- |
-| `services` | Installs Traefik (web traffic), cert-manager (certificates) and External Secrets (copies from Key Vault), with its limits |
-| `check` | Puts up `https://platform-check.sankrav.com`, first with a test certificate and then with a real one |
-| `rules` | Limits which pods may start, what they may open and which connections they may use. Then restarts the check page and tests it |
-| `products` | Sets up a namespace for every file in `cluster/products/`, without its apps, and one for its work on the database. Updates their `AppRules`. Needs `rules` |
+At the DNS provider add an A record pointing `platform-check` to the VM and a CNAME from
+`_acme-challenge.platform-check` to `platform-check.acme.sankrav.com`. Repeat for every hostname and alias.
+In **Deploy Platform Dev** on main, run `services`, `check`, `rules` and `products` in order.
 
-The first time, use them in this order. Before that:
-
-1. Apply `bootstrap/` again. It gives cert-manager its own Azure identity, which can only change TXT records in `acme.sankrav.com`.
-2. Add three variables to the GitHub environment `dev-platform`, not to the repository: `AZURE_PLATFORM_DNS_CLIENT_ID` (bootstrap
-   output), `K3S_API_URL` (`https://ADDRESS:6443`) and `K3S_CA_CERT` (`/data/k3s/server/tls/server-ca.crt` on the VM). They are not
-   secret, but whoever changes the last two decides where the workflow sends its sign-in.
-   Install [WireGuard and the dev-platform peer](wireguard/) before the first cluster operation. Configure
-   the tunnel variables, peer secret and inventory digest in that environment.
-3. For `check`, add two records at the DNS provider: `platform-check` as `A` with the VM's address, and `_acme-challenge.platform-check`
-   as `CNAME` to `platform-check.acme.sankrav.com`.
-
-Then remember:
-
-- **Every web address needs such a `CNAME`.** cert-manager follows it into the zone that it may change.
-- **Traefik reads routes and certificates only in the namespaces `check` and `web`.** Never add a namespace that holds an app's secrets,
-  because Traefik can read every secret in the namespaces it watches.
-- **Each service account has rules.** The `AppRules` of a namespace list the images, secrets and volumes that it may use. Without
-  `AppRules` no pod starts there. `cluster/tests/rules.sh` shows what is refused.
-- **Images that we do not build are listed with their digest,** so an update changes the app and its `AppRules`.
-- **Every pod carries the label `platform.sankrav.com/app`** with the name of its service account. Services and network rules choose pods
-  by it, because no pod can carry another app's name.
-- **If wrong rules keep pods from starting,** correct the `AppRules` and run `rules` again. The rules never apply to the platform's own
-  pods, so the cluster stays reachable.
-- **Deleting a file here deletes nothing in the cluster.** Remove the object with `kubectl delete` too.
-- **Calls between products use the public address.** They stay on the VM, and Traefik sees all of them as coming from `10.42.0.1`. A network
-  rule for such a call must name the Traefik pods on port 8443, not the public address.
+- Keep Traefik's watched namespaces free of app secrets. It can read every secret there.
+- Update third-party image digests and `AppRules` together. Fix blocked pods by correcting the rules and reapplying them.
+- For cross-product calls through public hostnames, allow Traefik pods on port 8443. These calls stay on the VM
+  and appear to originate from `10.42.0.1`.
+- Remove retired cluster objects explicitly with `kubectl delete`. Removing files from Git leaves them running.
 
 ### Products
 
-Register a [dedicated WireGuard peer](wireguard/) for each protected environment and revoke it when retiring the product.
+Register a [separate peer](wireguard/) per protected environment. Coordinate caller permissions with the
+called product. Reserve each fixed cluster IP once. For certificate validation, use the corresponding name and
+IP in the caller's `hostAliases`.
 
-Each file in `cluster/products/` describes one product, and `cluster/product/` turns it into a namespace with limits, accounts, secrets,
-network rules, web addresses and a permission for the product's own workflow. For each app the file can say:
+Plan disk growth before changing limits. Shrinking breaks daily backups. Use `live` for ordinary files and SQLite.
+For RabbitMQ and other `export` apps, rehearse the import before migration. Finish the daily export before
+01:45 IST, rename the complete directory to `backup/YYYYMMDDTHHMMSSZ` in UTC, then remove older exports.
 
-| Setting | Meaning |
-| --- | --- |
-| `images` | What the app's service account may run, as in `AppRules` |
-| `address`, `port` | Its web address, with a certificate, and the port on which it listens. Add both DNS records first |
-| `passthrough` | The app ends the encryption itself and is the only one that may open its certificate. Its route is in `services/traefik.yaml` |
-| `aliases` | More web addresses for the same app and port. They share its certificate, so all their DNS records must exist first |
-| `callers` | For an app without a web address, or with `passthrough`: which apps may call it, and on which ports. They reach it as `http://APP:PORT`. An app of another product is written as `PRODUCT/APP` |
-| `clusterIP` | With `callers`: a fixed address inside the cluster, from `10.43.0.2` to `10.43.0.255` and used only once. Callers that check the certificate put it with the name into their `hostAliases` |
-| `calls` | The apps of other products that it calls, as `PRODUCT/APP`, and on which ports. They must list it in `callers` too |
-| `internet` | The ports that it may reach on the internet. 443 includes the other products. Without this it reaches nothing |
-| `secrets` | Names in the product's vault. They become a Secret with the app's name |
-| `files` | It gets the folder `/data/products/PRODUCT/APP` as a volume claim with the app's name. The value says how the daily backup copies it: `live` or `export` |
-
-With `limits.files`, such as `5Gi`, the product gets its own disk of that size. It can grow later. A smaller size is refused by the VM, and
-the daily save fails until it is corrected. To remove an app with files, also delete its volume and its folder on the disk.
-
-- `live` is for ordinary files and SQLite databases. The backup copies them while the app runs.
-- `export` is for an app whose files cannot be copied while it runs, such as RabbitMQ. Before 01:45 in India it must write a complete copy
-  of its data every day, then rename that folder to `backup/YYYYMMDDTHHMMSSZ` (UTC), and delete older ones. Only the newest one is backed
-  up.
-
-The product's workflow may only change its Deployments, Jobs, CronJobs and ConfigMaps. Whoever approves a release of a product can therefore
-use everything that the product's ordinary apps can use, and update its database as described below, but reach no other product.
-
-**Stop using an app** in this order. A change of `AppRules` does not stop pods that already run:
-
-1. Remove its Deployment and Jobs, and confirm with `kubectl get pods` that none of its pods is left.
-2. Remove the trust rule of its Azure identity.
-3. Remove it from the product's file and run `products`.
-
-Only then may another app use the same name.
-
-**CPU.** The VM has four cores, and the platform's own pods reserve about 0.4. `cpuRequests` is kept free for a product, so all products
-together must stay below 3.5 cores, which `cluster/tests/product.sh` checks. `cpuLimits` may add up to more, because the products are
-rarely busy at the same time. Planned: Identity 0.6 and its migration 0.1, Garage 0.6, Retail 0.6, Messaging 0.45 and its
-migration 0.1, RabbitMQ 0.25. That leaves about 0.6 for more products.
+When retiring an app, remove its Deployment and Jobs and verify with `kubectl get pods` that all pods have stopped.
+Changing admission rules leaves existing pods running. Remove Azure trust, update the product definition and run
+`products` before reusing the name. Retire its volumes and disk folder after confirming retention requirements.
+Revoke the peer when retiring a product.
 
 ### Work on a database
 
-An account that updates a database may change all of it. So it has a namespace of its own, `PRODUCT-ops`, and the product's workflow may
-only start jobs there. The `AppRules` let such a job run nothing but the product's own migration image, with the settings and one of the
-operations in `cluster/migrations/PRODUCT.yaml`. The workflow cannot read a job's output, change these rules, or reach the database of
-another product. `cluster/tests/product.sh` shows what is refused.
-
-What protects the database is therefore the approval of the release, and that only the main build of the product's repository can publish
-its migration image.
-
-| Operation | Started by | What it does |
-|---|---|---|
-| `migration` | Every release, before it changes the apps | Changes the database. The release remembers the commit, and refuses an older one later |
-| `check-database` | **Deploy Platform Dev** | Only reads, with the image of the newest build. It proves that the namespace reaches the database and may sign in. The product's tables must exist already. Messages has none: its `migration` with nothing to apply proves the same |
-| `retire-replicas` | **Deploy Platform Dev**. The rules allow it only while that runs, and Identity's workflow has no access meanwhile. If the run breaks off, run `products` | Identity only: forgets every recorded copy of Host and Worker outside this cluster, and fails while another copy still reports |
-
-After a change in `cluster/migrations/`, run `products`. A product needs a main build that stores its image digests in the same way as
-Identity's: an artifact `image-digests-COMMIT` with `images.tfvars.json`.
+A migration can change the entire product database. Review its image and changes before approving the release.
+After editing `cluster/migrations/` run `products`. Require a trusted main build with an `image-digests-COMMIT`
+artifact containing `images.tfvars.json`. Run `check-database` on existing tables. For Messages, use a migration
+with nothing pending. If `retire-replicas` is interrupted, run `products` to restore normal permissions.
 
 ### Releases and rollbacks
 
-Every product has a workflow with the file name `release-k3s.yml` and the same two main choices: release the newest version, and roll back
-to the previous one. The ConfigMap `release` in the product's namespace holds the current and the previous version, each with the exact
-settings of its apps. So a rollback needs nothing from GitHub, and it works even after GitHub deleted the build. If a run breaks off, the
-record says which version may run in part, and a rollback returns to the one before it. After a newer release instead, nothing older is
-saved. Each release also leaves a small artifact `release-record`, only so that the next run can show the versions before its approval.
+Check the release record after any interruption. Resolve partial deployment before approving a newer release
+because it may displace the last usable rollback. Keep database changes backward compatible.
 
 ### Release Identity here
 
-`release-k3s.yml` changes Identity's apps on the cluster. A release leaves Worker out until **Maintenance - start Worker** has started it,
-because two Workers could send messages twice. If a release fails, the versions from before come back, and an app that did not run before is
-removed. Releases, checks, stops and starts are in [`deploy/k3s/README.md`](../../../deploy/k3s/README.md).
-
-On a new cluster, do this once, in this order.
+For routine operations see [Release](../../../deploy/k3s/README.md#release). On a new cluster:
 
 1. Apply `infra/azure/bootstrap/` as the owner. Put its output `cluster_secrets_client_id` into `cluster/products/identity.yaml` with a
    pull request.
@@ -293,16 +192,9 @@ On a new cluster, do this once, in this order.
    check yet. There, the first release makes the tables.
 7. Set the repository variable `K3S_RELEASES` to `on`.
 
-GitHub signs in with its own short-lived token for the audience `sankrav-dev-k3s`. The approved workflows are listed in
-`dev/vm/github-authentication.yaml`: the platform's own, and `release-k3s.yml` in any repository of the owner, in its environment
-`dev-k3s` or, for RabbitMQ, `dev-k3s-broker`. Signing in alone allows nothing: each user also needs a role in the cluster. A product
-gets one for its own namespace from `cluster/products/`, by its repository ID, and the platform workflow gets full control from
-`dev/vm/github-access.yaml`.
-
 ### Change who may sign in, without replacing the VM
 
-k3s reads `dev/vm/github-authentication.yaml` again when the file changes on the VM. Merge the change first. Then, as the owner, with both
-commits:
+Merge the reviewed change first. As the owner, substitute the old and new commits below.
 
 ```bash
 file=infra/azure/platform/dev/vm/github-authentication.yaml
@@ -314,43 +206,29 @@ az vm run-command invoke --resource-group Sankrav-dev-Platform --name vm-sankrav
   --scripts @/tmp/change-sign-in.sh --query 'value[0].message' --output tsv
 ```
 
-It must end with `change-sign-in: OK`. If k3s refuses the new file, the old one comes back. Then approve one run of a workflow that could
-sign in before and one of the new kind. The next `vm` run still replaces the VM, because the file is part of its setup. Until that suits
-you, do not approve one.
+Require `change-sign-in: OK`. Verify access for an existing workflow and a newly authorized one.
+Defer the next `vm` apply until the replacement outage is acceptable.
 
 ## Good to know
 
-- **The issuer is permanent.** `https://stsankravoidcdev.blob.core.windows.net/k3s`, without a slash at the end, goes into the trust
-  rule of every app identity. Never rename or delete that storage account, and never delete its files.
-- **The signing key is permanent too.** The VM stops if its key is not the published one. Only a leak changes the key, and then the
-  issuer with it. See **If the join token or the owner's login leaks**.
-- **Any change in `dev/vm/` replaces the VM,** including a k3s update. The address and data disk stay, and the products are down
-  meanwhile. For a k3s update, change the version and checksum in `platform.sh` together.
-- **Ubuntu's security updates** install daily. The VM restarts at 02:30 in India, only when an update needs it.
-- **Every day at 02:00 in India** the VM saves the cluster's keys to the vault and its database to backup storage. Backups are deleted
-  after 14 days even if no newer one exists, so copy the last one before leaving the VM off for longer.
-- **Every day at 01:45 in India** it also saves the files of the products, encrypted, one archive for each product. The key is in the
-  vault as `files-key`. The save fails unless each disk holds exactly the folders and has the size that the cluster
-  lists, and it leaves older backups alone. One archive may have at most 4,900 MB after compression.
-- **A product's files are on its own disk,** `/data/disks/PRODUCT.img`, mounted at `/data/products/PRODUCT`. The VM makes it within a minute
-  after `products` has run, and never makes it a second time. Until its disk is there, the product's apps wait.
-- **Watch Platform Dev** runs twice an hour on GitHub. It fails when an address does not answer for about a minute, a certificate has
-  fewer than 10 days left, a disk is 80% full, also one of a product, a daily save is missing, a part of the platform on the VM does not
-  run, or the VM has reported nothing for an hour. GitHub then emails the person who last changed its schedule. While the VM starts, it can
-  fail once.
-- **GitHub may skip runs,** and switches the schedule off after 60 days without any change in the repository. Azure therefore sends an
-  email when the workflow has read the VM's report fewer than 12 times in a day. It sends one in the first day too, until
-  the first 12 runs are done.
-- **Azure's own alarms need a confirmed address.** Azure sends a code that is valid for 30 minutes. Until it is entered, no alarm arrives.
-  For a new code, open the action group in the Azure portal and choose **Resend**. `verificationStatus` shows whether it is done.
-- **Every morning at about 08:30 in India** Azure emails the month's costs per day and service. The emails stop on the `end_date` in
-  `bootstrap/spending.tf`, at most one year ahead.
-- **After every change of the alarms,** start **Watch Platform Dev** with **Fail on purpose** and make sure that the email arrives. Your
-  GitHub settings must allow emails about failed workflows.
+- Preserve `https://stsankravoidcdev.blob.core.windows.net/k3s` exactly, without a trailing slash.
+  Never rename or delete the account, issuer files or signing key. For compromise follow the incident procedure below.
+- Schedule downtime for changes in `dev/vm/`. Update the k3s version and checksum together. Allow for security
+  update reboots at 02:30 IST.
+- Before extended shutdown, copy the last cluster backup elsewhere. It expires after 14 days even without a newer one.
+  Check the 02:00 IST cluster backup and the 01:45 IST product backups. Preserve vault key `files-key`.
+  If a product backup fails, check disk size, expected folders and the 4,900 MB compressed archive limit.
+- Confirm Azure action group addresses within 30 minutes. Use **Resend** and check `verificationStatus` if necessary.
+  Renew the cost report before `end_date` in `bootstrap/spending.tf`.
+- Enable failed-workflow emails for the last editor of the watch schedule. After alert changes, run
+  **Watch Platform Dev → Fail on purpose** and confirm delivery. Investigate service failures, stale reports,
+  missing backups, disk pressure and certificate expiry. Recheck startup alarms once the VM is ready.
+- For low watch activity, check GitHub scheduling and repository inactivity. A public repository can lose scheduled
+  runs after 60 inactive days. The Azure alert can fire on day one before 12 successful reads.
 
 ## Recover
 
-For tunnel failures follow [independent Azure recovery](wireguard/#emergency). Keep the cluster hold in place.
+For tunnel failures follow [independent Azure recovery](wireguard/README.md#emergency). Keep the cluster hold in place.
 
 Commands that start with `platform.sh` run on the VM, with `az vm run-command invoke` and the full path as above.
 
@@ -360,18 +238,22 @@ Commands that start with `platform.sh` run on the VM, with `az vm run-command in
 | The workflow failed after stopping the VM | Start the workflow again. If nothing is left to change, check in the portal that the data disk is attached, then `az vm start` |
 | The data disk is gone | Start the workflow, which creates an empty disk, then restart the VM and follow **After a restore** |
 | `k3s-credentials` is missing from the vault | `az keyvault secret recover --vault-name kv-sankrav-platform-dev --name k3s-credentials` |
-| There are keys but no backup | Find a copy of a backup and upload it under its old name. To give up the cluster's contents instead, run `platform.sh start-empty` |
+| There are keys but no backup | Find a copy of a backup and upload it under its old name. As a last resort see [start-empty](#start-empty) |
 | The database on the data disk is missing or damaged | Follow **Set a damaged cluster aside**, then **After a restore** |
 | A product's disk is missing or damaged, or its files are wrong | Follow **Restore a product's files** |
 | The public keys are missing but the sign-in document is there | Give yourself "Storage Blob Data Contributor" on `stsankravoidcdev`, then `az storage blob undelete --auth-mode login --account-name stsankravoidcdev --container-name k3s --name openid/v1/jwks`. Possible for 30 days |
 
-Until the cause is gone, the VM tries again every 30 seconds and changes nothing in the vault, the backups or the public keys. Never
-delete the public sign-in files to get past a stop: they are the proof that a cluster existed.
+Never delete the public sign-in files to bypass a recovery stop. They establish that the cluster already existed.
+
+### start-empty
+
+If no cluster backup can be recovered, accept the permanent loss of cluster contents before running
+`platform.sh start-empty`. Recover product data separately.
 
 ### Set a damaged cluster aside
 
-A new database must never meet files of the old one, because SQLite would replay the old changes into it. The VM therefore recovers only
-when `/data/k3s` is gone. Move the whole folder, never single files. It stays on the disk in case you need it. Run this on the VM:
+Keep the entire damaged directory for investigation. Moving individual files risks replaying old SQLite
+changes into a restored database. Run on the VM.
 
 ```bash
 systemctl stop platform-save.timer platform-save.service platform-setup.service k3s.service
@@ -386,57 +268,47 @@ Then restart the VM.
 
 ### After a restore
 
-A backup holds the cluster's database, not the files that apps keep on the data disk. If apps started without those files, they would
-create new login keys, an empty message broker or an empty ledger, and send messages based on them. A restored cluster therefore waits,
-through restarts too, and saves nothing until you release it:
+Keep the recovery hold until product files are verified. Cluster backups exclude those files and their timestamps
+can differ. Starting early can regenerate login keys or create an empty broker or ledger.
 
-Some products have steps of their own before the release, because what the disks and the cluster say can be from different times. For
-Messages and RabbitMQ, follow **After a restored cluster** in `deploy/k3s/README.md` of Sankrav.Messages together with these steps:
+1. For Messages and RabbitMQ follow **After a restored cluster** in the Sankrav.Messages `deploy/k3s/README.md`
+   alongside this guide. Keep intact product disks. [Restore missing or damaged ones](#restore-a-products-files).
+   Investigate any missing file backups.
+2. Confirm no old VM runs another copy of any app, especially Worker.
 
-1. If the disks of the products are still on the data disk, keep them: they are newer than any backup. Follow **Restore a product's files**
-   only for a product whose disk is missing or damaged. If a product has files but no backup, find out why before you go on.
-2. Make sure that no other copy of an app is running, above all no Worker on an older VM.
-3. Run `platform.sh release` and name every app that has `files` in `cluster/products/`, such as
-   `platform.sh release broker/rabbitmq messaging/admin messaging/worker` and those of the other products. It
-   starts nothing if the disks hold other folders than these, or if a product has a backup of files but no disk. If an app has really
-   never kept files, leave it out. Without any such app, run it without names.
-4. Wait a minute, then run `platform.sh check`. Restore and verify [WireGuard](wireguard/) before any cluster workflow. If the restored cluster is older than a product, run **Deploy Platform Dev** with
-   `products`. Until then `platform-folders.service` fails, because it finds folders that the cluster does not list.
+#### release
 
-Replacing the VM with its original data disk needs no release.
+Run `platform.sh release` with every `PRODUCT/APP` that keeps files, including, for example,
+`broker/rabbitmq messaging/admin messaging/worker`. Reconcile unexpected directories and missing disks first.
+Omit only apps that never kept files. Use no arguments only if none did.
+
+After a minute run `platform.sh check`. [Restore and verify WireGuard](wireguard/) before cluster workflows.
+If the backup predates a product, run **Deploy Platform Dev → products** to reconcile its folders.
+A VM replacement retaining the original healthy disk needs no release.
 
 ### Restore a product's files
 
-This replaces all files of one product with those of a backup. Everything that the product stored after that backup is lost.
+**Restoring a product discards changes since the selected backup.**
 
-1. If the cluster runs, stop the product's apps: `kubectl scale deployment --all --replicas=0 --namespace PRODUCT`. Wait until its pods are
-   gone.
-2. If the product still has a disk, run `platform.sh set-aside PRODUCT`. It refuses while an app uses the disk. The disk keeps its room as
-   `/data/disks/PRODUCT.set-aside-TIME` until you delete it.
-3. Run `platform.sh restore-files PRODUCT`. It takes the newest backup and makes a disk of the same size. For an older backup, add its name
-   from the container `files`, such as `PRODUCT/20270101T201500Z-5Gi-VERSION.tar.gz.age`. If it fails, run it again: it removes what the
-   first attempt left. If it then says that the disk exists, the first attempt had finished. If the data disk has no room for both, copy the
-   disk that you set aside to another place, delete it, and run the command again.
-4. For an app with `export`, such as RabbitMQ, only its export came back. Import it as that app describes, before the app starts. Rehearse
-   this before the app moves here, because the platform cannot tell whether an export is complete.
-5. Release the product again, which starts its apps, and check them. Then delete the disk that you set aside.
+1. If the cluster is running, use `kubectl scale deployment --all --replicas=0 --namespace PRODUCT`.
+   Wait until all product pods are gone.
+2. For an existing disk run `platform.sh set-aside PRODUCT`. Retain `/data/disks/PRODUCT.set-aside-TIME`.
+   If space runs out, verify a copy elsewhere before deleting the local copy.
+3. Run `platform.sh restore-files PRODUCT` for the newest archive. To select another, append its name
+   from `files`, for example `PRODUCT/20270101T201500Z-5Gi-VERSION.tar.gz.age`. Retry an interrupted restore.
+   If the disk already exists, check whether the previous attempt completed.
+4. Import any `export` data before starting apps. If the backup predates an app, verify it can safely start
+   empty before creating a missing directory with `install -d -m 755 /data/products/PRODUCT/APP`.
+5. For a restored cluster complete [release](#release). Release and verify the product before deleting its old disk.
 
-If the backup is older than one of the product's apps, that app's folder is missing. No empty one is made, because the app would start
-without its data: `platform-folders.service` fails, and the product's new apps wait. If that app may really start empty, make its folder
-yourself: `install -d -m 755 /data/products/PRODUCT/APP`.
-
-To remove a product with files for good, delete its volumes in the cluster, its disk, and its backups in the container `files`. While one of
-them is left, the daily save fails, because it cannot tell a removed product from a lost one.
+Permanent removal requires retiring the cluster volumes, product disk and `files` backups together.
+Leftover copies can block daily backups. Check retention obligations first.
 
 ### If the join token or the owner's login leaks
 
-Either one gives full control of the cluster, of every secret in it, and possibly of the VM. k3s cannot cancel them, so treat the leak as
-used, whatever the logs say. The cluster gets a new name, and with it new keys, secrets, backups and a new issuer. Azure has never read
-keys at the new address, so a stolen key is worth nothing there. All products are down until step 9, and those with files until
-step 10. The owner does every step.
-
-Use Bash. If a command fails, stop and solve that before the next step. If you continue later, repeat the checks of steps 1 and 2 first.
-Until step 6, nobody may start **Deploy Platform Dev** or approve a product release. Cancel the ones that wait for approval.
+Assume full cluster and possible VM compromise. Expect an outage across all products. The owner must
+replace the issuer and credentials. Cancel pending approvals and freeze platform and product changes
+through step 6. Use Bash, stop on errors and repeat steps 1 and 2 checks before resuming.
 
 1. **Stop the VM now, without waiting for the apps, and keep it off.** Closing its port is not enough, because open connections and
    running containers would stay. The answer must be `PowerState/stopped`:
@@ -556,17 +428,12 @@ cluster again, except such a backup of files.
 
 ## Key Vault audit records
 
-After the Platform, Retail and Messaging vaults exist, the owner can apply the three
-`azurerm_monitor_diagnostic_setting.vault_audit` settings in the platform bootstrap root.
-For an initial platform install without the product vaults, set `-var=enable_product_vault_audit=false`
-for the bootstrap plan. Return to the default after creating both vaults and review the plan again.
-Do not use that flag in an established deployment because it removes both product exports.
-These settings export AuditEvent only to `stsankravplatformaudit`. No application gets a storage role.
-The firewall allows trusted Azure services. To investigate, use an approved network path and
-time-limited Blob Data Reader access to `insights-logs-auditevent`. Treat caller IPs and object names as sensitive.
-Verify new events under each vault resource ID after a known operation. A setting alone does not prove delivery.
-Lifecycle management expires those blobs after 30 days. Identity and Garage keep their own audit policies.
-This archive is mutable. Administrators with sufficient access can delete records. Use immutable storage for evidence that requires tamper resistance.
+Only for initial bootstrap before Retail and Messaging vaults exist, use `-var=enable_product_vault_audit=false`.
+Reapply with the default once both exist. Using the override later removes their exports.
+
+Verify a known operation under each vault ID in `stsankravplatformaudit/insights-logs-auditevent`. Use an
+approved network and temporary Storage Blob Data Reader access. Protect caller IPs and object names.
+Preserve evidence separately before the 30-day expiry. Use immutable storage for tamper resistance.
 
 ## Remove the platform
 

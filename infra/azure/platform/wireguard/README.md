@@ -1,47 +1,43 @@
 # POC Kubernetes access
 
-The platform owner maintains the peer inventory and tests recovery. Kubernetes clients must use the private route.
-Keep 80 and 443 public at all stages. The added NSG rule is Internet UDP 51820 only.
-The tunnel accepts only TCP 6443 at 10.250.64.1. Kubernetes still checks certificates or GitHub OIDC and RBAC.
+The platform owner maintains the inventory and rehearses recovery. Keep 80 and 443 public.
+Allow UDP 51820 for WireGuard. Keep Kubernetes on the private route to `10.250.64.1:6443`.
 
 ## Install or recover from a clean OS
 
-Use a reviewed main revision from this directory on the Mac. Confirm the POC subscription ID, working VM agent,
-current backups, platform disk on LUN 10 and successful `platform.sh check`. Drain deployments first.
-Export `POC_SUBSCRIPTION` explicitly. Never run this against a clone while the original endpoint exists.
+From this directory on reviewed main on the Mac, export `POC_SUBSCRIPTION` and verify the subscription,
+VM agent, backups, disk at LUN 10 and `platform.sh check`. Drain deployments. Never run against a clone
+while the original endpoint exists.
 
-1. Only on first installation, run `./restore.sh init`. It creates the key on the mounted disk and prints
-   **only the public key**. Verify and pin it in `server.pub` in a private operator inventory outside Git.
-   On a replacement use the existing independently pinned file. Never initialize a missing disk during recovery.
-2. Maintain `peers` next to it, one last octet and public key per line separated by a space. Use the latest
-   approved copy even if the retained disk has an older version. Keep an encrypted independent backup of the
-   inventory. Keep the server private key on the retained disk. If lost or compromised, explicitly rekey with
-   the endpoint stopped and update all seven pins before resuming. Never put a private key in Run Command.
-3. Run `./restore.sh restore "$inventory"` after verifying both files contain only public keys.
-   It installs wireguard-tools if needed and reconciles the service, firewall and peer list. This disconnects
-   existing tunnels. Reconnect clients after restart. It does not release a cluster from recovery hold.
-4. After every scheduled reboot or replacement, check `systemctl is-active sankrav-wg`,
-   `tc filter show dev wg-k3s ingress` (allow 6443 then drop), `nft list table inet sankrav_wg`, `ip address show wg-k3s`, `wg show wg-k3s listen-port` and
-   `k3s kubectl get --raw /readyz` via Azure Run Command. Investigate failures immediately with
-   `journalctl -u sankrav-wg`. The unit retries after 30 seconds. Tunnel monitoring is manual. Retest the Mac and check the six peer registrations,
-   HTTPS probes and backups before resuming releases. Never dump WireGuard configuration into logs.
+1. On first installation only, run `./restore.sh init`. Verify the public key independently and pin it as
+   `server.pub` in a private inventory outside Git. On replacement use the existing pin. Never initialize
+   a missing disk during recovery or pass private keys through Run Command.
+2. Keep `peers` beside the pin with one last octet and public key per line, separated by a space.
+   Use the latest approved inventory over any older disk copy. Back it up independently with encryption.
+   Keep the server private key on the retained disk. For loss or compromise follow [rekeying](#server-key-loss-or-compromise).
+3. Verify both files contain only public keys, then run `./restore.sh restore "$inventory"`. Reconnect clients.
+   Keep any recovery hold in place.
+4. After each reboot or replacement use Azure Run Command to check `systemctl is-active sankrav-wg`,
+   `tc filter show dev wg-k3s ingress` (allow 6443 then drop), `nft list table inet sankrav_wg`,
+   `ip address show wg-k3s`, `wg show wg-k3s listen-port` and `k3s kubectl get --raw /readyz`.
+   Investigate failures with `journalctl -u sankrav-wg`. Never log WireGuard configuration.
+   Monitor manually. Retest the Mac, six peer registrations, HTTPS probes and backups before resuming.
 
 ## Peers and release switch
 
-Use 10.250.64.X/32. Assign 2 to the Mac, 11 Identity, 12 Garage, 13 Retail, 14 Messages (all dev-k3s),
-15 Messages dev-k3s-broker and 16 Identity dev-platform. Generate unique keys with `wg genkey` and derive
-public keys with `wg pubkey` through stdin. Keep private keys only in the Mac profile or the matching
-main-only, reviewer-protected environment secret `WG_PRIVATE_KEY`. Review quarterly, rotate on personnel
-changes or suspected disclosure. Pause approvals and drain active runs before any reconciliation except emergency revocation. To revoke, remove the line and reconcile immediately, verify denial,
-then replace or remove the client secret. A new product requires a reviewed additional octet in host.sh,
-a separate protected peer and the same workflow checks. No VM replacement or K3s restart is needed.
+Assign `10.250.64.X/32` with 2 for Mac, 11 Identity, 12 Garage, 13 Retail and 14 Messages
+(`dev-k3s`), 15 Messages `dev-k3s-broker` and 16 Identity `dev-platform`. For a new product review
+the new octet in `host.sh` and allocate a separate protected peer.
 
-Keep `K3S_API_URL` and `K3S_CA_CERT` for TLS and public web checks. After registering the peer, set
-`WG_SERVER_PUBLIC_KEY` and finally `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` only on that environment.
-Drain old runs. Check the environment settings and peer mapping before approving a job from reviewed main.
-Each cluster job verifies its own private connection and identity before making changes.
-A missing or incorrect private URL stops the job. Never remove it as a fallback or approve old reruns.
-The platform VM plan and apply path remains independent of the tunnel.
+Use unique keys from `wg genkey` and derive public keys via stdin with `wg pubkey`. Store private keys
+only in the Mac profile or the matching main-only, reviewer-protected environment secret `WG_PRIVATE_KEY`.
+Review quarterly. Rotate on personnel changes or suspected disclosure. Drain approvals and runs before
+reconciling, except for emergency revocation. Revoke by removing the peer and reconciling immediately.
+Verify denial before removing or replacing its client secret.
+
+Keep `K3S_API_URL` and `K3S_CA_CERT` for public probes and TLS. Register the peer, set `WG_SERVER_PUBLIC_KEY`
+then `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` in that environment only. Verify the mapping and settings
+before approving reviewed main. Never remove the private URL as a fallback or approve historical reruns.
 
 ## Mac
 
@@ -112,27 +108,17 @@ gh variable set WG_PEERS_SHA256 -R chanakya-net/Sankrav.Identity --env dev-platf
   --body "$(shasum -a 256 "$inventory/peers" | cut -d' ' -f1)"
 ```
 
-The approved Azure apply job uses Run Command independently of Kubernetes and never needs a runner peer key.
-Before stopping the VM it verifies platform health, the mounted disk, stored and live keys, allowed addresses
-and local API readiness. On a new OS it waits for the platform, checks the inventory digest and server pin,
-then reinstalls WireGuard and verifies again. A disk reattachment on the original OS only verifies.
-The saved plan determines which path runs, including replacements triggered by cloud-init changes.
+For preflight failure repair the agent or tunnel via Azure. A timeout after apply can leave the VM running
+without a tunnel. Pause releases and check the VM agent, setup, hold, kernel modules and pins. For an
+interrupted install, confirm no package manager runs, inspect `dpkg --audit` and use `dpkg --configure -a`
+if necessary. Use [manual recovery](#install-or-recover-from-a-clean-os) after repairs, on first installation,
+on disk loss or after changes outside the workflow. An unchanged plan skips recovery. Never clear a hold to
+restore the tunnel.
 
-A preflight failure leaves the VM running. Repair a broken agent or tunnel through Azure before retry.
-A post-apply timeout or failure can leave a running VM without a tunnel. Keep releases paused, check VM
-agent health, platform setup, recovery hold, kernel modules and the two pins. Use the manual Mac restore
-above after correcting the cause. If a timeout interrupted a package install, first confirm no package
-manager is running, inspect `dpkg --audit` and use `dpkg --configure -a` if required. Re-dispatching an unchanged plan will skip recovery. Never clear a hold
-to get the tunnel back. Initial builds, disk loss and changes outside this workflow require manual recovery.
-
-A successful job checks the API locally on the VM. Before resuming releases, reconnect the Mac if needed,
-verify both contexts, check all six runner peer registrations and environment settings, check each product and confirm backups.
-Confirm the handshake on each subsequent approved job. Do not dispatch a release just to test connectivity.
-
-The temporary connectivity choices have been retired. Platform **check** exercises only peer 16.
-After a rekey or replacement the first approved operation for each product or broker peer is its first
-end-to-end test. A failed login can mark release history as interrupted. Review the last release record
-and peer settings first. Pause on failure and investigate before approving more work.
+Before resuming, verify both Mac contexts, all six runner registrations and settings, products and backups.
+Platform `check` covers only peer 16. Check each other handshake at its next approved operation.
+Inspect the last release record first because failed login can mark history interrupted. Stop on failure.
+Never dispatch a release solely to test access.
 
 After changing access rules, use an authorized owner context over WireGuard to review each affected
 GitHub OIDC user with `kubectl auth can-i --as=github:REPOSITORY_ID:ENVIRONMENT` and the appropriate
