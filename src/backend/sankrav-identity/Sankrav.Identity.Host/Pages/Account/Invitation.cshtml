@@ -43,11 +43,7 @@ else
                     <p class="panel-sub">@Model.T("security.mfa.scan")</p>
                 </div>
                 <div class="panel-body">
-                    <div class="qr-stage"><div class="qr-wrap">@Html.Raw(setup.InlineQrSvg)</div></div>
-                    <div class="setup-key-box">
-                        <span class="setup-key-label">@Model.T("security.mfa.manual_key")</span>
-                        <span class="mono" data-mfa-key="true">@setup.FormattedKey</span>
-                    </div>
+                    <partial name="_AuthenticatorSetup" model="new AuthenticatorSetup(Model, setup, Model.CanCopySetupKey)" />
                 </div>
             </section>
             <section class="panel">

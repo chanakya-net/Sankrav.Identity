@@ -120,6 +120,8 @@ public sealed class RecoveryEnrollmentTests(SharedPostgresFixture fixture) : IDi
             ["__RequestVerificationToken"] = StubOidcClient.ExtractAntiforgeryToken(form),
         });
         var beginHtml = await (await browser.PostAsync("/Account/RecoveryEnrollment?handler=Begin", begin)).Content.ReadAsStringAsync();
+        Assert.Contains("copy-setup-key", beginHtml, StringComparison.Ordinal);
+        Assert.Contains("otpauth://totp/", beginHtml, StringComparison.Ordinal);
         var token = ExtractInputValue(beginHtml, "enrollmentToken");
         var secret = ExtractSetupKey(beginHtml);
         var now = host.Services.GetRequiredService<TimeProvider>().GetUtcNow();

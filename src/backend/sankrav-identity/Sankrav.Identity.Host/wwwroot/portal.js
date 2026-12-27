@@ -14,7 +14,7 @@
         }
     }
 
-    // The server renders these controls only for guided setup on a private device.
+    // The server renders these controls only when local export is allowed.
     var status = document.getElementById("export-status");
     var key = document.querySelector("[data-mfa-key]");
     var codes = document.querySelector("[data-recovery-codes] .code-grid");

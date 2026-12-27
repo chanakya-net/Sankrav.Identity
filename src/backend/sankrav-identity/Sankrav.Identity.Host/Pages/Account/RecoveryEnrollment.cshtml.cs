@@ -15,6 +15,7 @@ public sealed class RecoveryEnrollmentModel(
     TimeProvider clock) : AccountPage(accounts, config.Value)
 {
     public MfaEnrollmentChallenge? Enrollment { get; private set; }
+    public bool AllowRecoverySetupExport { get; private set; }
     public string? EnrollmentToken { get; private set; }
     public IReadOnlyList<string> RecoveryCodes { get; private set; } = [];
 
@@ -66,6 +67,8 @@ public sealed class RecoveryEnrollmentModel(
     private async Task<PendingMfaSignIn?> EligiblePendingAsync()
     {
         var pending = PortalProtectedTokens.ReadPendingMfaSignIn(HttpContext, clock.GetUtcNow());
+        AllowRecoverySetupExport = pending is { SessionMode: not SessionModes.Shared }
+            && !SharedDeviceMode && ValidatedSession?.SessionMode != SessionModes.Shared;
         return pending is not null
             && await cases.RequiresRecoveryEnrollmentAsync(pending.AccountId, pending.Revision, HttpContext.RequestAborted)
             ? pending : null;

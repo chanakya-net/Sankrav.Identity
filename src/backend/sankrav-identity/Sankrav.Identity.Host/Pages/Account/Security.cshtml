@@ -78,19 +78,7 @@ else if (Model.PendingEnrollment is { } pending)
                 <p class="panel-sub">@Model.T("security.mfa.scan")</p>
             </div>
             <div class="panel-body">
-                <div class="qr-stage">
-                    <div class="qr-wrap">@Html.Raw(pending.InlineQrSvg)</div>
-                </div>
-                <div class="setup-key-box">
-                    <span class="setup-key-label">@Model.T("security.mfa.manual_key")</span>
-                    <span class="mono" data-mfa-key="true">@pending.FormattedKey</span>
-                    @if (Model.OfferLocalExport)
-                    {
-                        <button id="copy-setup-key" class="btn-secondary btn-compact" type="button"
-                                data-copied="@Model.T("security.mfa.copied")">@Model.T("security.mfa.copy")</button>
-                        <p id="export-status" role="status" class="field-hint" data-fallback="@Model.T("security.mfa.manual_copy")"></p>
-                    }
-                </div>
+                <partial name="_AuthenticatorSetup" model="new AuthenticatorSetup(Model, pending, Model.CanCopySetupKey)" />
             </div>
         </section>
 

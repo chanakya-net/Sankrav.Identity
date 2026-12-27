@@ -27,7 +27,7 @@ public sealed class SecurityModel(
     public string? StatusNotice { get; private set; }
     public string? ResumeAuthorization => SafeReturnUrl;
 
-    public bool OfferLocalExport => GuidedMfa && !SharedDeviceMode && ValidatedSession is { SessionMode: not SessionModes.Shared };
+    public bool OfferLocalExport => GuidedMfa && CanCopySetupKey;
 
     public async Task<IActionResult> OnGetAsync(
         DateTimeOffset? beforeTime = null,

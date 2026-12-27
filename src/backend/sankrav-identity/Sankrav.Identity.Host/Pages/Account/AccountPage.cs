@@ -31,6 +31,7 @@ public abstract class AccountPage(IAccountOperations accounts, AccountOptions op
     public string? CancelRedirectUrl { get; protected set; }
     public bool GuidedMfa { get; private set; }
     public bool BoundEnrollment { get; private set; }
+    public bool CanCopySetupKey => !SharedDeviceMode && ValidatedSession is { SessionMode: not SessionModes.Shared };
     public bool SharedDeviceMode { get; protected set; }
 
     public AuthenticatedCookieState? ValidatedSession =>
