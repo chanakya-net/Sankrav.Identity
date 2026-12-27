@@ -38,12 +38,21 @@ def api(path, *args):
     return json.loads(gh("api", f"repos/{REPO}/{path}", *args))
 
 
-def main_sha():
+def trusted_build(allow_ancestor=False):
     sha = os.environ["GITHUB_SHA"]
     require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == "refs/heads/main"
             and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Use a manual dispatch from main")
-    require(api("git/ref/heads/main")["object"]["sha"] == sha, "Main has advanced. Select its new successful build.")
-    return sha
+    tip = api("git/ref/heads/main")["object"]["sha"]
+    if sha != tip:
+        require(allow_ancestor and api(f"compare/{sha}...{tip}")["status"] == "ahead",
+                "Main has advanced. Select its new successful build or resume the reserved draft.")
+    build = os.environ["BUILD"]
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", build), "Expected a build run ID")
+    run = api(f"actions/runs/{build}")
+    require(run["path"] == ".github/workflows/build.yml" and run["event"] == "push" and run["head_branch"] == "main"
+            and run["conclusion"] == "success" and run["head_sha"] == sha and run["head_repository"]["full_name"] == REPO,
+            "Expected a successful push build of this repository's current main commit")
+    return sha, tip
 
 
 def select_version(releases, bump, sha):
@@ -63,14 +72,8 @@ def select_version(releases, bump, sha):
     return ".".join(map(str, max(tuple(version), SEED)))
 
 
-def resolve():
-    sha = main_sha()
-    build = os.environ["BUILD"]
-    require(re.fullmatch(r"[1-9][0-9]{0,19}", build), "Expected a build run ID")
-    run = api(f"actions/runs/{build}")
-    require(run["path"] == ".github/workflows/build.yml" and run["event"] == "push" and run["head_branch"] == "main"
-            and run["conclusion"] == "success" and run["head_sha"] == sha and run["head_repository"]["full_name"] == REPO,
-            "Expected a successful push build of this repository's current main commit")
+def resolve(resume=False):
+    sha, tip = trusted_build(allow_ancestor=resume)
     releases = [r for page in api("releases?per_page=100", "--paginate", "--slurp") for r in page]
     version = select_version(releases, os.environ["BUMP"], sha)
     tag = f"packages-v{version}"
@@ -78,6 +81,8 @@ def resolve():
     require(not drafts or (len(drafts) == 1 and drafts[0]["tag_name"] == tag and drafts[0]["target_commitish"] == sha),
             "Resolve the existing package draft before reserving another version")
     tags = api("git/matching-refs/tags/packages-v")
+    if sha != tip:
+        require(drafts and any(ref["ref"] == f"refs/tags/{tag}" for ref in tags), "No existing reservation for the earlier build")
     for ref in tags:
         if ref["ref"] == f"refs/tags/{tag}":
             require(drafts and ref["object"]["sha"] == sha, "Version already tagged outside the matching draft")
@@ -127,8 +132,19 @@ def asset_hashes(release):
     return {asset["name"]: asset["digest"] for asset in release["assets"]}
 
 
+def release_notes(checksum):
+    return (f"Packages built and tested from {os.environ['GITHUB_SHA']}. "
+            f"See the [successful build](https://github.com/{REPO}/actions/runs/{os.environ['BUILD']}).\n\n"
+            f"SHA256SUMS digest {checksum}")
+
+
+def check_tag(tag):
+    target = api(f"git/ref/tags/{tag}")["object"]
+    require(target["type"] == "commit" and target["sha"] == os.environ["GITHUB_SHA"], "Unexpected release tag target")
+
+
 def reserve(version, directory):
-    current, draft = resolve()
+    current, draft = resolve(resume=True)
     require(current == version, "Release version changed")
     tag = f"packages-v{version}"
     sums = validate(directory, version, os.environ["GITHUB_SHA"])
@@ -136,15 +152,20 @@ def reserve(version, directory):
     manifest.write_text(sums)
     files = [manifest, *directory.glob("*.nupkg")]
     expected = {p.name: digest(p) for p in files}
-    notes = (f"Packages built and tested from {os.environ['GITHUB_SHA']}. "
-             f"See the [successful build](https://github.com/{REPO}/actions/runs/{os.environ['BUILD']}).\n\n"
-             f"SHA256SUMS digest {expected['SHA256SUMS']}")
+    notes = release_notes(expected["SHA256SUMS"])
     if draft is None:
         draft = api("releases", "-X", "POST", "-f", "tag_name=" + tag, "-f", "name=" + tag,
                     "-f", "target_commitish=" + os.environ["GITHUB_SHA"], "-F", "draft=true", "-f", "body=" + notes)
     require(draft["body"] == notes, "Draft build or checksums differ. Do not replace any assets.")
     existing = asset_hashes(draft)
     require(existing.items() <= expected.items(), "Draft assets differ from this build")
+    # Reserve the lightweight tag on the current main commit before publishing any registry bytes.
+    # A subsequent main workflow edit can prevent GITHUB_TOKEN creating that tag retroactively.
+    refs = api(f"git/matching-refs/tags/{tag}")
+    if not any(ref["ref"] == f"refs/tags/{tag}" for ref in refs):
+        sha, _ = trusted_build()
+        api("git/refs", "-X", "POST", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={sha}")
+    check_tag(tag)
     for path in files:
         if path.name not in existing:
             gh("release", "upload", tag, str(path), "--repo", REPO)
@@ -207,6 +228,29 @@ def registry(directory, version, publish, retry=False):
             path.write_bytes(data)
 
 
+def finish(directory, version, checksum):
+    sha, _ = trusted_build(allow_ancestor=True)
+    tag = "packages-v" + version
+    release_id = os.environ["DRAFT"]
+    require(re.fullmatch(r"[1-9][0-9]*", release_id), "Invalid draft ID")
+    path = "releases/" + release_id
+    expected = {p.name: digest(p) for p in directory.iterdir()}
+    expected["SHA256SUMS"] = "sha256:" + checksum
+
+    def verified_release():
+        check_tag(tag)
+        release = api(path)
+        require(str(release["id"]) == release_id and release["target_commitish"] == sha
+                and release["tag_name"] == tag and not release["prerelease"], "Wrong release")
+        require(release["body"] == release_notes(expected["SHA256SUMS"]) and asset_hashes(release) == expected,
+                "Release assets or metadata changed after smoke test")
+        return release
+
+    if verified_release()["draft"]:
+        api(path, "-X", "PATCH", "-F", "draft=false", "-f", "make_latest=false")
+        require(not verified_release()["draft"], "Release is still a draft")
+
+
 def output(name, value):
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         print(f"{name}={value}", file=stream)
@@ -235,13 +279,7 @@ def run(command):
         output("draft", draft_id)
         registry(directory, version, True, retry)
     elif command == "finish":
-        current, draft = resolve()
-        require(current == version and draft and str(draft["id"]) == os.environ["DRAFT"], "Wrong release draft")
-        expected = {p.name: digest(p) for p in directory.iterdir()}
-        expected["SHA256SUMS"] = "sha256:" + checksum
-        require(asset_hashes(draft) == expected, "Release assets changed after smoke test")
-        api(f"releases/{draft['id']}", "-X", "PATCH", "-F", "draft=false", "-f", "make_latest=false")
-        require(api(f"git/ref/tags/packages-v{version}")["object"]["sha"] == sha, "Unexpected release tag target")
+        finish(directory, version, checksum)
     else:
         require(command in ("download", "validate"), "Unknown operation")
 

@@ -40,10 +40,27 @@ and the [independent consumer](src/samples/IdentityConsumer/README.md).
 4. Confirm all three packages are linked to Sankrav.Identity and public, then verify downloads using a consuming
    repository's Actions token before adopting the version. A public release alone does not establish registry access.
 
-If publication stops, rerun failed jobs on that same workflow and build while it is still current. The draft
-binds the version, build and hashes. Only missing assets or packages can be added. A conflict, a changed main
-commit or a different draft requires manual investigation. Never overwrite a tag, package or release asset.
-Check the draft and registry before taking any recovery action.
+### Recover an interrupted publication
+
+The workflow reserves the lightweight tag on the successful main commit before the first push. Only a completed
+GitHub Release signals readiness. If interrupted, use **Re-run failed jobs** on the original dispatch. This keeps
+the original tested artifact and version. If main has advanced since reservation, the original commit must remain
+an ancestor and the tag, draft, build and checksums must match. An already finalized identical release is safe
+to verify again. A fresh dispatch cannot take over a pending release.
+
+If the original workflow itself needs repair, a rerun will still use its old code. Keep the draft and tag.
+Have a maintainer review a temporary recovery workflow on current main, gated by the same `nuget-release`
+environment and repository permissions. Use the corrected publisher with the following constraints.
+
+1. Pin the original successful build, dispatch run ID, artifact ID, commit, version and draft ID. Download the
+   original candidate from that run, or retrieve the three original draft assets if the run artifact has expired.
+   Verify each with `gh attestation verify FILE --repo chanakya-net/Sankrav.Identity --signer-workflow chanakya-net/Sankrav.Identity/.github/workflows/packages.yml --source-ref refs/heads/main --source-digest ORIGINAL_SHA`.
+2. Confirm the tag targets that ancestor, the manifest matches its digest in the draft notes and the archives match
+   both the manifest and the original tested hashes. Keep the current trusted workflow SHA separate from the
+   original package SHA. Do not rebuild, re-attest or execute code from the old checkout in a privileged job.
+3. Publish only missing bytes, compare every registry download to the originals, and repeat the clean restore in
+   a read-only job. Finalize only that draft and remove the recovery workflow. Stop on any conflict or missing
+   proof. Never overwrite existing packages, tags or release assets.
 
 For local validation, run `bash scripts/packages/build.sh 1.2.0 artifacts/candidate` in a clean checkout and
 `bash scripts/dev/verify-sdk.sh 1.2.0 artifacts/candidate`. These commands use no publication credentials.

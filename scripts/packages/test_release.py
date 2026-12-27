@@ -1,4 +1,5 @@
 """Exercise publication boundaries with temporary ZIPs and no network access."""
+import hashlib
 import io
 import json
 import os
@@ -93,7 +94,8 @@ class ReleaseAssets(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly"):
             release.validate(self.directory, VERSION, SHA)
 
-    @patch.dict(os.environ, GITHUB_SHA=SHA, BUILD="123")
+    @patch.dict(os.environ, GITHUB_SHA=SHA, BUILD="123", GITHUB_REPOSITORY=release.REPO, GITHUB_REF="refs/heads/main",
+                GITHUB_EVENT_NAME="workflow_dispatch")
     @patch("release.gh")
     @patch("release.api")
     @patch("release.resolve")
@@ -101,7 +103,20 @@ class ReleaseAssets(unittest.TestCase):
         resolve.return_value = VERSION, None
         draft = {"id": 42, "assets": []}
 
+        tags = []
         def reserve_or_read(path, *args):
+            if path.startswith("git/matching-refs/tags/"):
+                return tags
+            if path == "git/ref/heads/main":
+                return {"object": {"sha": SHA}}
+            if path == "actions/runs/123":
+                return {"path": ".github/workflows/build.yml", "event": "push", "head_branch": "main",
+                        "head_sha": SHA, "conclusion": "success", "head_repository": {"full_name": release.REPO}}
+            if path == "git/refs":
+                tags.append({"ref": "refs/tags/packages-v1.2.0", "object": {"type": "commit", "sha": SHA}})
+                return tags[0]
+            if path.startswith("git/ref/tags/"):
+                return tags[0]
             if path == "releases":
                 draft["body"] = args[-1].removeprefix("body=")
             return draft
@@ -122,6 +137,38 @@ class ReleaseAssets(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differ"):
             release.reserve(VERSION, self.directory)
         self.assertEqual(5, gh.call_count)
+
+    @patch.dict(os.environ, GITHUB_SHA=SHA, BUILD="123", GITHUB_REPOSITORY=release.REPO, GITHUB_REF="refs/heads/main",
+                GITHUB_EVENT_NAME="workflow_dispatch", BUMP="patch", DRAFT="42")
+    @patch("release.api")
+    def test_main_can_advance_after_reservation_and_finish_is_idempotent(self, api):
+        manifest = release.validate(self.directory, VERSION, SHA)
+        checksum = hashlib.sha256(manifest.encode()).hexdigest()
+        assets = [{"name": p.name, "digest": release.digest(p)} for p in self.directory.iterdir()]
+        assets.append({"name": "SHA256SUMS", "digest": "sha256:" + checksum})
+        draft = record(VERSION, id=42, draft=True, target_commitish=SHA, assets=assets,
+                       body=release.release_notes("sha256:" + checksum))
+        tag = {"ref": "refs/tags/packages-v1.2.0", "object": {"type": "commit", "sha": SHA}}
+        build = {"path": ".github/workflows/build.yml", "event": "push", "head_branch": "main",
+                 "head_sha": SHA, "conclusion": "success", "head_repository": {"full_name": release.REPO}}
+        moved = [{"object": {"sha": "new"}}, {"status": "ahead"}, build]
+        api.side_effect = [*moved, [[]], []]
+        with self.assertRaisesRegex(ValueError, "No existing reservation"):
+            release.reserve(VERSION, self.directory)
+        api.side_effect = [*moved, [[draft]], [tag], [tag], tag, draft]
+        self.assertEqual((42, True), release.reserve(VERSION, self.directory))
+        done = {**draft, "draft": False}
+        api.side_effect = [*moved, tag, draft, done, tag, done]
+        release.finish(self.directory, VERSION, checksum)
+        api.side_effect = [*moved, tag, done]
+        release.finish(self.directory, VERSION, checksum)
+        self.assertEqual(1, sum("PATCH" in call.args for call in api.call_args_list))
+        api.side_effect = [*moved, tag, {**done, "assets": []}]
+        with self.assertRaisesRegex(ValueError, "changed"):
+            release.finish(self.directory, VERSION, checksum)
+        api.side_effect = [{"object": {"sha": "different-history"}}, {"status": "diverged"}]
+        with self.assertRaisesRegex(ValueError, "advanced"):
+            release.finish(self.directory, VERSION, checksum)
 
     @patch.dict(os.environ, GH_TOKEN="fake", GITHUB_ACTOR="owner")
     @patch("release.subprocess.run")
