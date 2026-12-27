@@ -1,0 +1,11 @@
+<Project>
+  <Import Project="../Directory.Build.targets" />
+  <!-- Use exact versions for the other libraries in this release, including transitive references. -->
+  <Target Name="PinIdentityPackageDependencies" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+</Project>

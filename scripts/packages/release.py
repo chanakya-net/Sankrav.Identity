@@ -1,0 +1,236 @@
+"""Publish only the tested package family from the current, successful main build."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from urllib import request, error
+from xml.etree import ElementTree
+import zipfile
+
+REPO = "chanakya-net/Sankrav.Identity"
+SEED = (1, 2, 0)
+PACKAGES = {
+    "Sankrav.Identity.Contracts": set(),
+    "Sankrav.Identity.Client": {"Sankrav.Identity.Contracts"},
+    "Sankrav.Identity.AspNetCore": {"Sankrav.Identity.Client"},
+}
+PREFIX = "Sankrav.Identity."
+FEED = "https://nuget.pkg.github.com/chanakya-net/"
+STABLE = re.compile(r"packages-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def gh(*args):
+    return subprocess.check_output(["gh", *args], text=True)
+
+
+def api(path, *args):
+    return json.loads(gh("api", f"repos/{REPO}/{path}", *args))
+
+
+def main_sha():
+    sha = os.environ["GITHUB_SHA"]
+    require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == "refs/heads/main"
+            and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Use a manual dispatch from main")
+    require(api("git/ref/heads/main")["object"]["sha"] == sha, "Main has advanced. Select its new successful build.")
+    return sha
+
+
+def select_version(releases, bump, sha):
+    versions = []
+    for release in releases:
+        match = STABLE.fullmatch(release["tag_name"])
+        if not match or release["draft"] or release["prerelease"]:
+            continue
+        require(release["target_commitish"] != sha, "Commit already released")
+        versions.append(tuple(map(int, match.groups())))
+    if not versions:
+        return ".".join(map(str, SEED))
+    version = list(max(versions))
+    index = ("major", "minor", "patch").index(bump)
+    version[index] += 1
+    version[index+1:] = [0] * (2-index)
+    return ".".join(map(str, max(tuple(version), SEED)))
+
+
+def resolve():
+    sha = main_sha()
+    build = os.environ["BUILD"]
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", build), "Expected a build run ID")
+    run = api(f"actions/runs/{build}")
+    require(run["path"] == ".github/workflows/build.yml" and run["event"] == "push" and run["head_branch"] == "main"
+            and run["conclusion"] == "success" and run["head_sha"] == sha and run["head_repository"]["full_name"] == REPO,
+            "Expected a successful push build of this repository's current main commit")
+    releases = [r for page in api("releases?per_page=100", "--paginate", "--slurp") for r in page]
+    version = select_version(releases, os.environ["BUMP"], sha)
+    tag = f"packages-v{version}"
+    drafts = [r for r in releases if r["draft"] and STABLE.fullmatch(r["tag_name"])]
+    require(not drafts or (len(drafts) == 1 and drafts[0]["tag_name"] == tag and drafts[0]["target_commitish"] == sha),
+            "Resolve the existing package draft before reserving another version")
+    tags = api("git/matching-refs/tags/packages-v")
+    require(all(ref["ref"] != f"refs/tags/{tag}" and ref["object"]["sha"] != sha for ref in tags),
+            "Version or commit already tagged")
+    return version, drafts[0] if drafts else None
+
+
+def validate(directory, version, sha):
+    require(STABLE.fullmatch("packages-v" + version), "Invalid release version")
+    names = {f"{package}.{version}.nupkg" for package in PACKAGES}
+    require({p.name for p in directory.iterdir()} == names, "Expected exactly the three release archives")
+    checksums = []
+    for package, dependencies in PACKAGES.items():
+        path = directory / f"{package}.{version}.nupkg"
+        require(path.is_file() and not path.is_symlink(), "Expected a regular archive")
+        with zipfile.ZipFile(path) as archive:
+            paths = archive.namelist()
+            require(len(paths) == len(set(paths)) and archive.testzip() is None, "Invalid ZIP entries")
+            require([n for n in paths if n.lower().endswith(".nuspec")] == [package + ".nuspec"], "Unexpected nuspec")
+            require(f"lib/net11.0/{package}.dll" in paths, "Missing package assembly")
+            metadata = ElementTree.fromstring(archive.read(package + ".nuspec")).find("{*}metadata")
+            require(metadata.findtext("{*}id") == package and metadata.findtext("{*}version") == version, "Wrong ID or version")
+            repo = metadata.find("{*}repository")
+            require(repo.get("url") == f"https://github.com/{REPO}" and repo.get("commit") == sha, "Wrong source repository or commit")
+            refs = [d for d in metadata.findall("./{*}dependencies//{*}dependency") if d.get("id").lower().startswith(PREFIX.lower())]
+            require({d.get("id") for d in refs} == dependencies and all(d.get("version") == f"[{version}]" for d in refs),
+                    "Package family dependencies must be exact and from this release")
+        checksums.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n")
+    return "".join(sorted(checksums, key=lambda line: line.split()[1]))
+
+
+def normalize(directory):
+    # NuGet writes wall-clock ZIP timestamps. Normalize before testing so a retry can reproduce the recorded bytes.
+    for path in directory.glob("*.nupkg"):
+        with zipfile.ZipFile(path) as source, zipfile.ZipFile(path.with_suffix(".tmp"), "w") as target:
+            for entry in source.infolist():
+                target.writestr(zipfile.ZipInfo(entry.filename), source.read(entry), compress_type=zipfile.ZIP_DEFLATED)
+        path.with_suffix(".tmp").replace(path)
+
+
+def digest(path):
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def asset_hashes(release):
+    return {asset["name"]: asset["digest"] for asset in release["assets"]}
+
+
+def reserve(version, directory):
+    current, draft = resolve()
+    require(current == version, "Release version changed")
+    tag = f"packages-v{version}"
+    sums = validate(directory, version, os.environ["GITHUB_SHA"])
+    manifest = directory.parent / "SHA256SUMS"
+    manifest.write_text(sums)
+    files = [manifest, *directory.glob("*.nupkg")]
+    expected = {p.name: digest(p) for p in files}
+    notes = (f"Packages built and tested from {os.environ['GITHUB_SHA']}. "
+             f"See the [successful build](https://github.com/{REPO}/actions/runs/{os.environ['BUILD']}).\n\n"
+             f"SHA256SUMS digest {expected['SHA256SUMS']}")
+    if draft is None:
+        draft = api("releases", "-X", "POST", "-f", "tag_name=" + tag, "-f", "name=" + tag,
+                    "-f", "target_commitish=" + os.environ["GITHUB_SHA"], "-F", "draft=true", "-f", "body=" + notes)
+    require(draft["body"] == notes, "Draft build or checksums differ. Do not replace any assets.")
+    existing = asset_hashes(draft)
+    require(existing.items() <= expected.items(), "Draft assets differ from this build")
+    for path in files:
+        if path.name not in existing:
+            gh("release", "upload", tag, str(path), "--repo", REPO)
+    require(asset_hashes(api(f"releases/{draft['id']}")) == expected, "Incomplete draft")
+    return draft["id"], bool(existing)
+
+
+class SafeRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        require(newurl.startswith("https://"), "Unexpected registry redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def read_registry(url, missing_ok=False):
+    require(url.startswith(FEED), "Unexpected NuGet source")
+    credentials = os.environ["GITHUB_ACTOR"] + ":" + os.environ["GH_TOKEN"]
+    req = request.Request(url)
+    req.add_unredirected_header("Authorization", "Basic " + base64.b64encode(credentials.encode()).decode())
+    try:
+        with request.build_opener(SafeRedirect).open(req, timeout=60) as response:
+            return response.read()
+    except error.HTTPError as exc:
+        if missing_ok and exc.code == 404:
+            return None
+        raise
+
+
+def registry(directory, version, publish, retry=False):
+    index = json.loads(read_registry(FEED + "index.json"))
+    base = next(r["@id"] for r in index["resources"] if r["@type"].startswith("PackageBaseAddress/"))
+    for package in PACKAGES:
+        path = directory / f"{package}.{version}.nupkg"
+        url = f"{base.rstrip('/')}/{package.lower()}/{version}/{path.name.lower()}"
+        if publish:
+            existing = read_registry(url, missing_ok=True)
+            if existing is None:
+                # Avoid a CalledProcessError containing the command line and token.
+                result = subprocess.run(["dotnet", "nuget", "push", str(path), "--source", FEED + "index.json",
+                                         "--api-key", os.environ["GH_TOKEN"], "--no-symbols"])
+                require(result.returncode == 0, f"Publication failed for {package}")
+            else:
+                require(retry and existing == path.read_bytes(), f"Registry conflict for {package}")
+        else:
+            for _ in range(12):
+                data = read_registry(url, missing_ok=True)
+                if data is not None:
+                    break
+                time.sleep(5)
+            require(data is not None, f"{package} missing in registry")
+            path.write_bytes(data)
+
+
+def output(name, value):
+    with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+        print(f"{name}={value}", file=stream)
+
+
+def run(command):
+    directory = Path("packages")
+    if command == "resolve":
+        output("version", resolve()[0])
+        return
+    version = os.environ["VERSION"]
+    sha = os.environ["GITHUB_SHA"]
+    if command == "normalize":
+        normalize(directory)
+    if command == "download":
+        directory.mkdir()
+        registry(directory, version, False)
+    sums = validate(directory, version, sha)
+    checksum = hashlib.sha256(sums.encode()).hexdigest()
+    if command == "normalize":
+        output("checksum", checksum)
+        return
+    require(checksum == os.environ["CHECKSUM"], "Archives differ from the tested build")
+    if command == "publish":
+        draft_id, retry = reserve(version, directory)
+        output("draft", draft_id)
+        registry(directory, version, True, retry)
+    elif command == "finish":
+        current, draft = resolve()
+        require(current == version and draft and str(draft["id"]) == os.environ["DRAFT"], "Wrong release draft")
+        expected = {p.name: digest(p) for p in directory.iterdir()}
+        expected["SHA256SUMS"] = "sha256:" + checksum
+        require(asset_hashes(draft) == expected, "Release assets changed after smoke test")
+        api(f"releases/{draft['id']}", "-X", "PATCH", "-F", "draft=false", "-f", "make_latest=false")
+        require(api(f"git/ref/tags/packages-v{version}")["object"]["sha"] == sha, "Unexpected release tag target")
+    else:
+        require(command in ("download", "validate"), "Unknown operation")
+
+
+if __name__ == "__main__":
+    run(sys.argv[1])

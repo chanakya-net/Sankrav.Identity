@@ -13,6 +13,7 @@ on:
       - ".config/dotnet-tools.json"
       - ".editorconfig"
       - ".github/workflows/build.yml"
+      - ".github/workflows/packages.yml"
   push:
     branches: [main]
   workflow_dispatch:
@@ -193,18 +194,10 @@ jobs:
           for package in Contracts Client AspNetCore; do
             dotnet pack "src/backend/shared/Sankrav.Identity.$package" --configuration Release --no-build --output artifacts/contracts
           done
-          bash scripts/dev/verify-sdk.sh
+          python3 -m unittest discover -s scripts/packages
+          bash scripts/dev/verify-sdk.sh 1.1.0-preview.11 artifacts/contracts
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v1 artifacts/contracts/v1
           cp -R src/backend/shared/Sankrav.Identity.Contracts/v2 artifacts/contracts/v2
-
-      - name: Keep the packages for a release
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: identity-packages-${{ github.sha }}
-          path: artifacts/contracts/*.nupkg
-          if-no-files-found: error
-          retention-days: 90
 
       - name: Free disk space for deployment images and their archive
         run: |

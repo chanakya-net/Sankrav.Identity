@@ -1,74 +1,152 @@
 name: Release Identity Packages
 
-# Started by hand. It attaches the packages of a tested main build to a GitHub release, and never replaces a released version.
 on:
   workflow_dispatch:
     inputs:
       build:
-        description: Number (ID) of a successful "Build and Verify Identity" run on main
+        description: Run ID of the successful Build and Verify Identity push on current main
         required: true
         type: string
+      bump:
+        description: Stable version increase after the first release
+        type: choice
+        default: patch
+        options: [patch, minor, major]
 
-permissions:
-  contents: read
-
+permissions: {}
 concurrency:
-  group: identity-packages
+  group: nuget-release
   cancel-in-progress: false
 
+env:
+  BUILD: ${{ inputs.build }}
+  BUMP: ${{ inputs.bump }}
+
 jobs:
-  release:
-    name: Release the tested packages
-    if: github.ref == 'refs/heads/main'
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'chanakya-net/Sankrav.Identity'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      checksum: ${{ steps.pack.outputs.checksum }}
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: resolve
+        name: Require the current successful main build and reserve its next version locally
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/packages/release.py resolve
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - id: pack
+        name: Rebuild, test and restore the exact stable archives
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          bash scripts/packages/build.sh "$VERSION" packages
+          python3 scripts/packages/release.py normalize
+          bash scripts/dev/verify-sdk.sh "$VERSION" packages
+      - id: save
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: packages/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    environment: nuget-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read
+      packages: write
+      id-token: write
+      attestations: write
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      BUILD: ${{ inputs.build }}
+      VERSION: ${{ needs.build.outputs.version }}
+      CHECKSUM: ${{ needs.build.outputs.checksum }}
+    outputs:
+      draft: ${{ steps.publish.outputs.draft }}
     steps:
-      - name: Confirm that this build passed on main
-        id: build
-        run: |
-          set -euo pipefail
-          [[ "$BUILD" =~ ^[0-9]{1,20}$ ]] || { echo '::error::Enter the number of a build.'; exit 1; }
-          gh api "repos/$GH_REPO/actions/runs/$BUILD" > run.json
-          jq --exit-status '.path == ".github/workflows/build.yml" and .event == "push" and .head_branch == "main"
-            and .conclusion == "success"' run.json > /dev/null || { echo '::error::That is not a successful build of main.'; exit 1; }
-          echo "commit=$(jq --raw-output .head_sha run.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Download its packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: identity-packages-${{ steps.build.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
           path: packages
-          run-id: ${{ inputs.build }}
-          github-token: ${{ github.token }}
-
-      - name: Release them once
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Validate exact candidate hashes and metadata before attestation
+        run: python3 scripts/packages/release.py validate
+      - name: Attest the tested packages
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: packages/*.nupkg
+      - id: publish
+        name: Save the immutable checksums and draft assets before publishing to GitHub Packages
         env:
-          COMMIT: ${{ steps.build.outputs.commit }}
-        run: |
-          set -euo pipefail
-          cd packages
-          files=(*.nupkg)
-          version=${files[0]#Sankrav.Identity.AspNetCore.}
-          version=${version%.nupkg}
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]] || { echo '::error::Unexpected package version.'; exit 1; }
-          expected=(Sankrav.Identity.{AspNetCore,Client,Contracts}."$version.nupkg")
-          [ "${files[*]}" = "${expected[*]}" ] || { echo '::error::Expected three packages of one version.'; exit 1; }
-          sha256sum "${files[@]}" > SHA256SUMS
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/packages/release.py publish
 
-          tag="packages-v$version"
-          if gh api "repos/$GH_REPO/git/ref/tags/$tag" --silent 2> /dev/null; then
-            echo "::error::Version $version is already released. Raise the version in the three projects instead."
-            exit 1
-          fi
-          prerelease=false
-          [[ "$version" != *-* ]] || prerelease=true
-          gh release create "$tag" "${files[@]}" SHA256SUMS --target "$COMMIT" --title "Identity packages $version" --latest=false \
-            --prerelease="$prerelease" --notes "Built and tested from commit $COMMIT. Copy the three packages and SHA256SUMS into the product's repository."
-          { echo "### Released $version"; echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  verify:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      CHECKSUM: ${{ needs.build.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Compare GitHub Packages downloads to tested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/packages/release.py download
+      - name: Restore and build a clean consumer against registry bytes
+        run: bash scripts/dev/verify-sdk.sh "$VERSION" packages
+
+  finish:
+    needs: [build, publish, verify]
+    environment: nuget-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: packages
+      - name: Confirm the draft still matches and publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ needs.publish.outputs.draft }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+        run: python3 scripts/packages/release.py finish

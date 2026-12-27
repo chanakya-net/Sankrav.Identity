@@ -23,9 +23,30 @@ Identity provides three .NET 11 packages for applications integrating with the s
 - **`Sankrav.Identity.Client`** — A relying-party and product-service client for sign-in, token validation, status, invitations and lifecycle messages; it depends on Contracts.
 - **`Sankrav.Identity.AspNetCore`** — ASP.NET Core browser and receiver integration endpoints and adapters; it depends on Client, which brings in Contracts.
 
-The package projects currently specify version `1.1.0-preview.11`. See each package's README under `src/backend/shared/` and the `src/samples/IdentityConsumer` sample for integration details. The project version does not by itself indicate that a package has been released.
+The three libraries target .NET 11. Each package pins the exact version of its Identity dependencies.
+The checked-in preview version is for local development. See each library README under `src/backend/shared/`
+and the [independent consumer](src/samples/IdentityConsumer/README.md).
 
-To release a version, raise it in the three projects and merge. After the build of `main` passes, start the "Release Identity Packages" workflow with the number of that build. It attaches the three packages and `SHA256SUMS` to a GitHub release named `packages-v<version>`. Products keep these files in their own repository, so no feed or login is needed. A released version is never replaced.
+### Publish from main
+
+1. Configure the GitHub environment `nuget-release` with a deployment branch policy allowing only `main`.
+   After the current main push passes Build and Verify Identity, copy the numeric run ID from its URL.
+2. On main, manually start **Release Identity Packages** with that build ID. The first release is `1.2.0`.
+   Later releases increment patch by default, or minor or major when selected. Each commit can ship only once.
+3. The workflow rebuilds and tests the SDK at the selected version, restores a clean sample, attests the packages,
+   and reserves a draft containing the exact archives and `SHA256SUMS`. It publishes only to GitHub Packages
+   under `chanakya-net`. Once the downloaded bytes match and a fresh sample builds, the draft becomes
+   `packages-vX.Y.Z` at the tested SHA. No application is deployed.
+4. Confirm all three packages are linked to Sankrav.Identity and public, then verify downloads using a consuming
+   repository's Actions token before adopting the version. A public release alone does not establish registry access.
+
+If publication stops, rerun failed jobs on that same workflow and build while it is still current. The draft
+binds the version, build and hashes. Only missing assets or packages can be added. A conflict, a changed main
+commit or a different draft requires manual investigation. Never overwrite a tag, package or release asset.
+Check the draft and registry before taking any recovery action.
+
+For local validation, run `bash scripts/packages/build.sh 1.2.0 artifacts/candidate` in a clean checkout and
+`bash scripts/dev/verify-sdk.sh 1.2.0 artifacts/candidate`. These commands use no publication credentials.
 
 ## Run locally
 

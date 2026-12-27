@@ -2,11 +2,12 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <IdentityVersion Condition="'$(IdentityVersion)' == ''">1.1.0-preview.11</IdentityVersion>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Sankrav.Identity.AspNetCore" Version="[1.1.0-preview.11]" />
+    <PackageReference Include="Sankrav.Identity.AspNetCore" Version="[$(IdentityVersion)]" />
   </ItemGroup>
 </Project>
